@@ -1,0 +1,98 @@
+import { once } from "node:events";
+import { chmodSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { AnalysisService } from "./analysis-service.js";
+import { DocumentStore } from "./documents.js";
+import { appServer } from "./http.js";
+import { MediaService } from "./media.js";
+import { RecoveryService } from "./recovery.js";
+import { SecretaryService } from "./secretary.js";
+import { SQLiteStore } from "./store.js";
+import type { Sessions } from "./sessions.js";
+
+export function validateServiceHost(host: string) {
+  if (!["127.0.0.1", "::1", "localhost"].includes(host))
+    throw new Error("Bind to loopback and place a TLS reverse proxy in front of the service.");
+}
+
+/** One owned local runtime. Callers supply their authentication and independent data directory. */
+export async function startService(options: {
+  data: string;
+  webRoot: string;
+  accessKey: string;
+  sessions: Sessions;
+  host?: string;
+  port?: number;
+  cookieName?: string;
+  documentsDirectory?: string;
+  portableDocumentNames?: boolean;
+}) {
+  const host = options.host ?? "127.0.0.1";
+  validateServiceHost(host);
+  const { data } = options;
+  mkdirSync(data, { recursive: true, mode: 0o700 });
+  chmodSync(data, 0o700);
+  const store = new SQLiteStore(join(data, "ledger.sqlite"));
+  let analysis: AnalysisService | undefined,
+    media: MediaService | undefined,
+    secretary: SecretaryService | undefined,
+    recovery: RecoveryService | undefined;
+  let server: ReturnType<typeof appServer> | undefined;
+  let closing: Promise<void> | undefined;
+  const close = () =>
+    (closing ??= (async () => {
+      media?.close();
+      const recoveryStopped = recovery?.close();
+      secretary?.close();
+      analysis?.close();
+      if (server?.listening) {
+        const stopped = once(server, "close");
+        server.close();
+        server.closeIdleConnections();
+        const deadline = setTimeout(() => server?.closeAllConnections(), 5000);
+        deadline.unref();
+        try {
+          await stopped;
+        } finally {
+          clearTimeout(deadline);
+        }
+      }
+      await recoveryStopped;
+      store.close();
+    })());
+  try {
+    const documents = new DocumentStore(
+      join(data, "document-storage.json"),
+      join(data, "documents"),
+      options.documentsDirectory,
+      options.portableDocumentNames,
+    );
+    await documents.settings();
+    recovery = new RecoveryService(store, documents, data);
+    await recovery.status();
+    analysis = new AnalysisService(store, documents, data);
+    media = new MediaService(store, documents, data);
+    secretary = new SecretaryService(store, analysis, data, undefined, true, media);
+    server = appServer(
+      store,
+      options.accessKey,
+      options.webRoot,
+      options.sessions,
+      options.cookieName,
+      documents,
+      recovery,
+      analysis,
+      secretary,
+      media,
+    );
+    server.listen(options.port ?? 0, host);
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Local service did not acquire a port.");
+    return { server, port: address.port, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}

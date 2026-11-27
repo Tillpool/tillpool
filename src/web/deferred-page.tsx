@@ -1,0 +1,57 @@
+import { createElement, useEffect, useState, type ComponentType } from "react";
+
+/** Share module loads while keeping failures and retries local to an unopened page. */
+export function deferredPage<P extends object>(load: () => Promise<ComponentType<P>>) {
+  let component: ComponentType<P> | undefined;
+  let pending: Promise<ComponentType<P>> | undefined;
+  function read() {
+    return (pending ??= Promise.resolve()
+      .then(load)
+      .then(
+        (loaded) => (component = loaded),
+        (error: unknown) => {
+          pending = undefined;
+          throw error;
+        },
+      ));
+  }
+  return function DeferredPage(props: P) {
+    const [view, setView] = useState(() => ({ component, failed: false }));
+    const [attempt, setAttempt] = useState(0);
+    useEffect(() => {
+      let active = true;
+      void read().then(
+        (loaded) => {
+          if (active) setView({ component: loaded, failed: false });
+        },
+        () => {
+          if (active) setView({ component: undefined, failed: true });
+        },
+      );
+      return () => {
+        active = false;
+      };
+    }, [attempt]);
+    if (view.component) return createElement(view.component, props);
+    return (
+      <section className="panel" aria-label="Opening page">
+        {view.failed ? (
+          <>
+            <p role="alert">Could not open this page. Check your connection and try again.</p>
+            <button
+              className="secondary"
+              onClick={() => {
+                setView({ component: undefined, failed: false });
+                setAttempt((value) => value + 1);
+              }}
+            >
+              Try opening page again
+            </button>
+          </>
+        ) : (
+          <p role="status">Opening page…</p>
+        )}
+      </section>
+    );
+  };
+}

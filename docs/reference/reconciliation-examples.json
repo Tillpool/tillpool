@@ -1,0 +1,98 @@
+{
+  "purpose": "Synthetic reconciliation design examples, not vendor schemas or tax calculations.",
+  "currency": "USD",
+  "amount_encoding": "Exact decimal strings",
+  "cases": [
+    {
+      "id": "etsy_statement",
+      "assumptions": [
+        "Opening platform balance is zero.",
+        "Seller sales exclude platform-collected buyer tax.",
+        "No other adjustments or cost of goods are included."
+      ],
+      "inputs": {
+        "opening_balance": "0.00",
+        "seller_sales": "1000.00",
+        "refunds": "100.00",
+        "fees": "70.00",
+        "shipping_labels": "30.00",
+        "payout": "600.00",
+        "platform_collected_tax_evidence": "60.00"
+      },
+      "expected": {
+        "closing_platform_balance": "200.00",
+        "net_seller_sales": "900.00",
+        "listed_expenses": "100.00",
+        "bank_receipt": "600.00",
+        "seller_tax_payable_from_platform_evidence": "0.00"
+      },
+      "check": "opening_balance + seller_sales - refunds - fees - shipping_labels - payout = closing_platform_balance",
+      "note": "Held balance is an asset balance, not another expense. Recognition dates require the reviewed policy."
+    },
+    {
+      "id": "steam_partner_payment",
+      "assumptions": [
+        "Consumer sales measures are analytics.",
+        "A fictional agreement gives the partner 70% of adjusted revenue.",
+        "The reviewed book treatment recognizes partner earnings; no withholding or bank fees."
+      ],
+      "inputs": {
+        "consumer_gross": "1000.00",
+        "consumer_taxes": "100.00",
+        "refunds": "50.00",
+        "partner_share": "0.70",
+        "bank_payment": "595.00"
+      },
+      "expected": {
+        "adjusted_consumer_revenue": "850.00",
+        "partner_earnings": "595.00",
+        "settlement_difference": "0.00",
+        "additional_income_when_matching_payment": "0.00"
+      },
+      "check": "(consumer_gross - consumer_taxes - refunds) * partner_share = partner_earnings",
+      "note": "The example share is not a claim about the owner's agreement or a recommended tax mapping."
+    },
+    {
+      "id": "partial_invoice",
+      "assumptions": [
+        "Reviewed cash-basis policy recognizes the amount available from this payment.",
+        "A processor fee is separately recorded."
+      ],
+      "inputs": {
+        "invoice_total": "1000.00",
+        "payment_received": "400.00",
+        "processor_fee": "12.00",
+        "bank_payout": "388.00"
+      },
+      "expected": {
+        "unpaid_invoice": "600.00",
+        "recognized_receipt": "400.00",
+        "fee_expense": "12.00",
+        "bank_receipt": "388.00",
+        "processor_balance": "0.00"
+      },
+      "check": "payment_received - processor_fee - bank_payout = processor_balance",
+      "note": "Unpaid amount remains forecast/invoice status; it is not automatically cash-basis income."
+    },
+    {
+      "id": "main_account_purchase",
+      "assumptions": [
+        "Main account is a household account.",
+        "All of the purchase is a reviewed business expense.",
+        "Repayment is expected and recorded."
+      ],
+      "inputs": {
+        "household_purchase": "80.00",
+        "business_repayment": "80.00"
+      },
+      "expected": {
+        "business_expense": "80.00",
+        "owner_balance_after_repayment": "0.00",
+        "additional_expense_for_repayment": "0.00",
+        "combined_cash_cost": "80.00"
+      },
+      "check": "household_purchase - business_repayment = owner_balance_after_repayment",
+      "note": "Different source-account ownership or personal fractions require explicit allocation."
+    }
+  ]
+}

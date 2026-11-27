@@ -1,0 +1,42 @@
+[
+  {
+    "source_id": "R06",
+    "url": "https://dor.mo.gov/forms/MO-1040ES_2026.pdf",
+    "resolved_url": "https://dor.mo.gov/forms/MO-1040ES_2026.pdf",
+    "file": "mo-1040es-2026.pdf",
+    "retrieved_on": "2026-10-12",
+    "content_type": "application/pdf",
+    "bytes": 136518,
+    "sha256": "660f9c44610bb911f5652c42710cf86d49f693eb151dff35640932e7cae58793"
+  },
+  {
+    "source_id": "R07",
+    "url": "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "resolved_url": "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "file": "irs-revenue-procedure-2025-32.pdf",
+    "retrieved_on": "2026-10-12",
+    "content_type": "application/pdf",
+    "bytes": 260406,
+    "sha256": "e9ada115fb43a4af5ea326ca91edd40ab0bf29b9be01d2c13d7b8fa96214635b"
+  },
+  {
+    "source_id": "R12",
+    "url": "https://s1.sos.mo.gov/cmsimages/adrules/csr/current/12csr/12c10-109.pdf",
+    "resolved_url": "https://s1.sos.mo.gov/cmsimages/adrules/csr/current/12csr/12c10-109.pdf",
+    "file": "missouri-software-tax-rule.pdf",
+    "retrieved_on": "2026-10-12",
+    "content_type": "application/pdf",
+    "bytes": 57741,
+    "sha256": "5f217072737f7e189f87b815397e1c46074068ea8a3bce230700523281629182"
+  },
+  {
+    "source_id": "R18",
+    "url": "https://www.irs.gov/pub/irs-drop/rp-25-28.pdf",
+    "resolved_url": "https://www.irs.gov/pub/irs-drop/rp-25-28.pdf",
+    "file": "irs-revenue-procedure-2025-28.pdf",
+    "retrieved_on": "2026-10-12",
+    "content_type": "application/pdf",
+    "bytes": 262688,
+    "sha256": "63f66f9d9a40d22d336ea5d7dfe487092b9b85c67bd9907aba168ccbcdc618d0"
+  }
+]

@@ -1,0 +1,68 @@
+/** Public, year-pinned references. No household URLs or identifiers belong here. */
+export const TAX_REFERENCE_REVIEWED = "2026-10-30";
+export const TAX_REFERENCES = [
+  {
+    id: "w2",
+    title: "W-2 wage and withholding instructions",
+    authority: "IRS",
+    year: 2026,
+    href: "https://www.irs.gov/pub/irs-prior/iw2w3--2026.pdf",
+    purpose: "Annual wage statements and separate federal/state withholding evidence.",
+  },
+  {
+    id: "schedule-c",
+    title: "Schedule C instructions",
+    authority: "IRS",
+    year: 2025,
+    href: "https://www.irs.gov/pub/irs-prior/i1040sc--2025.pdf",
+    purpose: "Business income, costs and preparation workpapers.",
+  },
+  {
+    id: "schedule-e",
+    title: "Schedule E instructions",
+    authority: "IRS",
+    year: 2025,
+    href: "https://www.irs.gov/pub/irs-prior/i1040se--2025.pdf",
+    purpose: "Property-level rental income and expenses; related schedules.",
+  },
+  {
+    id: "rental",
+    title: "Residential rental property · Publication 527",
+    authority: "IRS",
+    year: 2025,
+    href: "https://www.irs.gov/pub/irs-prior/p527--2025.pdf",
+    purpose: "Deposits, property use, expenses and depreciation records.",
+  },
+  {
+    id: "losses",
+    title: "Passive activity losses · Form 8582 instructions",
+    authority: "IRS",
+    year: 2025,
+    href: "https://www.irs.gov/pub/irs-prior/i8582--2025.pdf",
+    purpose: "Allowed losses and activity-level carryforwards.",
+  },
+  {
+    id: "federal-payments",
+    title: "Withholding and estimated tax · Publication 505",
+    authority: "IRS",
+    year: 2026,
+    href: "https://www.irs.gov/pub/irs-prior/p505--2026.pdf",
+    purpose: "Payment targets, withholding and installment timing.",
+  },
+  {
+    id: "missouri-payments",
+    title: "Missouri estimated tax · MO-1040ES",
+    authority: "Missouri DOR",
+    year: 2026,
+    href: "https://dor.mo.gov/forms/MO-1040ES_2026.pdf",
+    purpose: "Missouri's own estimated-payment instructions and worksheet.",
+  },
+  {
+    id: "missouri-return",
+    title: "Missouri individual income tax instructions",
+    authority: "Missouri DOR",
+    year: 2025,
+    href: "https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf",
+    purpose: "State adjustments and the business-income deduction worksheet.",
+  },
+] as const;

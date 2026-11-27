@@ -1,0 +1,524 @@
+import type { MediaService } from "./media.js";
+import { mediaRecord, mediaEntries, retainedMediaDocuments } from "../shared/media.js";
+import type { AnalysisService } from "./analysis-service.js";
+import type { SecretaryService } from "./secretary.js";
+import type { RecoveryService } from "./recovery.js";
+import { analyzeDocument, documentAnalysisCapabilities } from "./document-analysis.js";
+import { MAX_ANALYSIS_BYTES } from "../shared/document-review.js";
+import { workspaceData } from "../shared/workspace.js";
+import { toUSVString } from "node:util";
+import { pipeline } from "node:stream/promises";
+import { DocumentStore, DOCUMENT_CHUNK_BYTES } from "./documents.js";
+import { validateDocument } from "../shared/workspace.js";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { readFile, realpath } from "node:fs/promises";
+import { resolve, extname, sep } from "node:path";
+import {
+  DomainError,
+  MAX_STATE_BYTES,
+  SCHEMA_VERSION,
+  validateState,
+  type Command,
+  type Setup,
+} from "../shared/domain.js";
+import type { Storage } from "../shared/storage.js";
+import { MemorySessions, type Sessions } from "./sessions.js";
+
+const hash = (s: string) => createHash("sha256").update(s).digest();
+export function appServer(
+  store: Storage,
+  accessKey: string,
+  webRoot: string,
+  sessions: Sessions = new MemorySessions(),
+  cookieName = "tillpool_session",
+  documents?: DocumentStore,
+  recovery?: RecoveryService,
+  analysis?: AnalysisService,
+  secretary?: SecretaryService,
+  media?: MediaService,
+) {
+  if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(cookieName))
+    throw new Error("Invalid session cookie name.");
+  let analysisRunning = false;
+  const attempts = new Map<string, { count: number; start: number }>();
+  return createServer((req, res) => {
+    void handle(req, res).catch((error) => {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      json(res, error instanceof DomainError ? (error.code === "conflict" ? 409 : 400) : 500, {
+        error:
+          error instanceof DomainError
+            ? error.message
+            : "Unable to complete the request. Refresh to check the current state before retrying.",
+      });
+    });
+  });
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    );
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname === "/health") {
+      json(res, 200, { ok: true, schemaVersion: SCHEMA_VERSION });
+      return;
+    }
+    if (url.pathname.startsWith("/api/")) {
+      res.setHeader("Cache-Control", "no-store");
+      const post = req.method === "POST";
+      if (
+        post &&
+        (req.headers["x-tillpool-request"] !== "1" ||
+          (req.headers["content-type"] !== "application/json" &&
+            !(
+              url.pathname.match(/^\/api\/documents\/[a-zA-Z0-9-]+\/chunk$/) &&
+              req.headers["content-type"] === "application/octet-stream"
+            )))
+      ) {
+        json(res, 403, { error: "Use the application to submit changes." });
+        return;
+      }
+      if (
+        req.headers.origin &&
+        req.headers.origin !==
+          `${req.headers["x-forwarded-proto"] === "https" ? "https" : "http"}://${req.headers.host}`
+      ) {
+        json(res, 403, { error: "Cross-origin requests are not allowed." });
+        return;
+      }
+      if (url.pathname === "/api/login" && post) {
+        const b = await body(req, 4096),
+          now = Date.now();
+        if (typeof b.key !== "string" || !timingSafeEqual(hash(b.key), hash(accessKey))) {
+          // A proxy shares one socket address across clients. Failed attempts
+          // must not prevent a household with the correct key from unlocking.
+          const address = req.socket.remoteAddress ?? "local";
+          const attempt = attempts.get(address) ?? { count: 0, start: now };
+          if (now - attempt.start > 60000) {
+            attempt.count = 0;
+            attempt.start = now;
+          }
+          attempts.set(address, attempt);
+          if (++attempt.count > 12) {
+            json(res, 429, { error: "Too many unlock attempts. Try again in a minute." });
+            return;
+          }
+          json(res, 401, { error: "Access key was not recognized." });
+          return;
+        }
+        sessions.purge(now);
+        const token = randomBytes(32).toString("hex");
+        sessions.set(token, now + 12 * 3600000);
+        res.setHeader(
+          "Set-Cookie",
+          `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${req.headers["x-forwarded-proto"] === "https" ? "; Secure" : ""}`,
+        );
+        json(res, 200, { ok: true });
+        return;
+      }
+      const token = new RegExp(`(?:^|;\\s*)${cookieName}=([a-f0-9]{64})(?:;|$)`).exec(
+        req.headers.cookie ?? "",
+      )?.[1];
+      if (!token || (sessions.get(token) ?? 0) <= Date.now()) {
+        json(res, 401, { error: "Service is locked." });
+        return;
+      }
+      if (media && req.method === "GET" && url.pathname === "/api/media/status") {
+        json(res, 200, await media.status());
+        return;
+      }
+      const analysisRoute = /^\/api\/analysis\/jobs\/([a-f0-9-]+)(?:\/(cancel))?$/.exec(
+        url.pathname,
+      );
+      if (secretary && req.method === "GET") {
+        if (url.pathname === "/api/secretary/status") {
+          json(res, 200, await secretary.status());
+          return;
+        }
+        const report = /^\/api\/secretary\/reports\/([a-zA-Z0-9-]+)$/.exec(url.pathname);
+        if (report) {
+          json(res, 200, await secretary.reportDetails(report[1]!));
+          return;
+        }
+      }
+      if (analysis && req.method === "GET") {
+        if (url.pathname === "/api/analysis/settings") {
+          json(res, 200, analysis.status());
+          return;
+        }
+        if (url.pathname === "/api/analysis/jobs") {
+          json(res, 200, await analysis.list(url.searchParams.get("itemId")));
+          return;
+        }
+        if (analysisRoute && !analysisRoute[2]) {
+          json(res, 200, await analysis.get(analysisRoute[1]!));
+          return;
+        }
+      }
+      if (recovery && url.pathname === "/api/recovery/status" && req.method === "GET") {
+        json(res, 200, await recovery.status());
+        return;
+      }
+      if (
+        documents &&
+        url.pathname === "/api/document-analysis/capabilities" &&
+        req.method === "GET"
+      ) {
+        json(res, 200, await documentAnalysisCapabilities());
+        return;
+      }
+      if (documents && url.pathname === "/api/document-storage" && req.method === "GET") {
+        json(res, 200, await documents.settings());
+        return;
+      }
+      const documentRoute = /^\/api\/documents\/([a-zA-Z0-9-]+)(?:\/(chunk|finish|cancel))?$/.exec(
+        url.pathname,
+      );
+      if (documents && documentRoute && req.method === "GET" && !documentRoute[2]) {
+        const workspace = await store.load();
+        // A historical original may also be a still-retained replacement. Its
+        // original-role lifecycle must not hide bytes required by that other role.
+        const retainedReplacement =
+          workspace &&
+          mediaEntries(workspace.state).some((e) => e.record.replacement?.id === documentRoute[1]);
+        const record =
+          workspace && !retainedReplacement
+            ? mediaRecord(workspace.state, documentRoute[1]!)
+            : null;
+        if (record?.deletedAt && !record.replacement)
+          throw new DomainError(
+            "This original was permanently deleted. Its deletion history and any retained text are available in Storage & media.",
+          );
+        const { doc, stream } = await documents.download(
+          record?.deletedAt && record.replacement ? record.replacement.id : documentRoute[1]!,
+        );
+        res.setHeader("Content-Type", "application/octet-stream");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename*=UTF-8''${encodeURIComponent(toUSVString(doc.name)).replace(
+            /['()*]/g,
+            (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+          )}`,
+        );
+        res.setHeader("Content-Length", doc.size);
+        await pipeline(stream, res);
+        return;
+      }
+      if (documents && documentRoute && post && documentRoute[2] === "chunk") {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > DOCUMENT_CHUNK_BYTES)
+            throw new DomainError("Upload chunks must be at most 4 MB.");
+          chunks.push(Buffer.from(chunk));
+        }
+        const offset = Number(url.searchParams.get("offset") ?? "invalid");
+        json(res, 200, await documents.append(documentRoute[1]!, offset, Buffer.concat(chunks)));
+        return;
+      }
+      if (url.pathname === "/api/workspace" && req.method === "GET") {
+        json(res, 200, await store.load());
+        return;
+      }
+      if (
+        req.method === "GET" &&
+        url.pathname === "/api/workspace-history" &&
+        store.workspaceHistory
+      ) {
+        json(res, 200, await store.workspaceHistory());
+        return;
+      }
+      const workspaceCopy = /^\/api\/workspace-history\/([^/]+)$/.exec(url.pathname);
+      if (req.method === "GET" && workspaceCopy && store.readWorkspaceCopy) {
+        let slotId: string;
+        try {
+          slotId = decodeURIComponent(workspaceCopy[1]!);
+        } catch {
+          throw new DomainError("Invalid retained copy ID.");
+        }
+        json(res, 200, await store.readWorkspaceCopy(slotId));
+        return;
+      }
+      if (!post) {
+        json(res, 405, { error: "Unsupported request method." });
+        return;
+      }
+      const b = await body(req);
+      if (media) {
+        if (url.pathname === "/api/media/jobs") {
+          json(res, 202, await media.start(b));
+          return;
+        }
+        if (url.pathname === "/api/media/policy") {
+          json(res, 200, await media.policy(b));
+          return;
+        }
+        const cancel = /^\/api\/media\/jobs\/([a-f0-9-]+)\/cancel$/.exec(url.pathname);
+        if (cancel) {
+          json(res, 200, await media.cancel(cancel[1]!));
+          return;
+        }
+      }
+      if (secretary) {
+        if (url.pathname === "/api/secretary/permissions") {
+          json(res, 200, await secretary.suggestPermissions(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/instructions") {
+          json(res, 200, await secretary.instruct(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/queue") {
+          json(res, 200, await secretary.enqueue(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/queue-action") {
+          json(res, 200, await secretary.changeQueuedTask(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/session") {
+          json(res, 200, await secretary.session(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/settings") {
+          json(res, 200, await secretary.configure(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/templates") {
+          json(res, 200, await secretary.template(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/import-templates") {
+          json(res, 200, await secretary.importTemplates(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/retry") {
+          json(res, 200, await secretary.retry(b));
+          return;
+        }
+        if (url.pathname === "/api/secretary/reply") {
+          json(res, 200, await secretary.reply(b));
+          return;
+        }
+      }
+      if (analysis) {
+        if (url.pathname === "/api/analysis/models") {
+          json(res, 200, await analysis.models(b));
+          return;
+        }
+        if (url.pathname === "/api/analysis/settings") {
+          json(res, 200, await analysis.configure(b));
+          return;
+        }
+        if (url.pathname === "/api/analysis/check-runner") {
+          json(res, 200, await analysis.checkRunner());
+          return;
+        }
+        if (url.pathname === "/api/analysis/jobs") {
+          json(res, 202, await analysis.start(b));
+          return;
+        }
+        if (analysisRoute?.[2] === "cancel") {
+          json(res, 200, await analysis.cancel(analysisRoute[1]!));
+          return;
+        }
+      }
+      if (recovery && url.pathname === "/api/recovery/settings") {
+        json(res, 200, await recovery.configure(b as Parameters<RecoveryService["configure"]>[0]));
+        return;
+      }
+      if (recovery && url.pathname === "/api/recovery/backup-now") {
+        await recovery.backupNow();
+        json(res, 200, await recovery.status());
+        return;
+      }
+      if (documents && url.pathname === "/api/document-analysis") {
+        if (analysis)
+          throw new DomainError(
+            "Use Read documents in the inbox to start a background analysis job.",
+          );
+        if (analysisRunning) {
+          json(res, 429, { error: "Another document is being analyzed. Retry shortly." });
+          return;
+        }
+        const current = await store.load();
+        const ref =
+          current &&
+          workspaceData(current.state)
+            .inbox.flatMap((i) => i.documents)
+            .find((d) => d.id === b.documentId);
+        if (!ref) throw new DomainError("Choose a document saved in the active workspace inbox.");
+        if (ref.size > MAX_ANALYSIS_BYTES)
+          throw new DomainError(
+            "Analysis is limited to 50 MB per file. The complete original remains stored.",
+          );
+        analysisRunning = true;
+        try {
+          await documents.verify(ref);
+          const { stream } = await documents.download(ref.id);
+          const chunks: Buffer[] = [];
+          let size = 0;
+          const digest = createHash("sha256");
+          for await (const chunk of stream) {
+            size += chunk.length;
+            if (size > MAX_ANALYSIS_BYTES)
+              throw new DomainError("Document exceeds analysis limit.");
+            digest.update(chunk);
+            chunks.push(Buffer.from(chunk));
+          }
+          if (size !== ref.size || digest.digest("hex") !== ref.sha256)
+            throw new DomainError(
+              "Document checksum failed. Review the stored original or a backup.",
+            );
+          json(
+            res,
+            200,
+            await analyzeDocument(ref, new Blob(chunks.map((chunk) => Uint8Array.from(chunk)))),
+          );
+        } finally {
+          analysisRunning = false;
+        }
+        return;
+      }
+      if (documents && url.pathname === "/api/document-storage") {
+        json(res, 200, await documents.configure(b.directory));
+        return;
+      }
+      if (documents && url.pathname === "/api/documents/start") {
+        json(res, 200, await documents.start(b.document));
+        return;
+      }
+      if (documents && documentRoute && documentRoute[2] === "finish") {
+        json(res, 200, await documents.finish(documentRoute[1]!));
+        return;
+      }
+      if (documents && documentRoute && documentRoute[2] === "cancel") {
+        await documents.cancel(documentRoute[1]!);
+        json(res, 200, { ok: true });
+        return;
+      }
+      if (documents && url.pathname === "/api/command") {
+        const command = b.command as Command;
+        if (command?.type === "workspace-change" && command.payload.kind === "intake") {
+          for (const doc of command.payload.value.documents) {
+            const current = await store.load();
+            if (!current || !mediaRecord(current.state, doc.id).deletedAt)
+              await documents.verify(validateDocument(doc));
+          }
+        }
+      }
+      if (url.pathname === "/api/logout") {
+        sessions.delete(token);
+        res.setHeader("Set-Cookie", `${cookieName}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+        json(res, 200, { ok: true });
+      } else if (url.pathname === "/api/create")
+        json(res, 200, await store.create(b.setup as Setup));
+      else if (url.pathname === "/api/command")
+        json(res, 200, await store.execute(b.slotId as string, b.command as Command));
+      else if (url.pathname === "/api/restore") {
+        const state = validateState(b.state),
+          activate = () =>
+            store.restore(
+              state,
+              b.expectedSlot as string | null,
+              b.expectedRevision as number | null,
+            );
+        if (b.verifyDocuments === true) {
+          if (!documents) throw new DomainError("Complete recovery requires document storage.");
+          json(
+            res,
+            200,
+            await documents.withVerifiedDocuments(retainedMediaDocuments(state), activate),
+          );
+        } else json(res, 200, await activate());
+      } else json(res, 404, { error: "Unknown API request." });
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405);
+      res.end();
+      return;
+    }
+    let path: string;
+    try {
+      path = decodeURIComponent(url.pathname);
+    } catch {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+    if (path.split("/").some((part) => part.startsWith("."))) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    const root = await realpath(resolve(webRoot));
+    let file = resolve(root, `.${path.endsWith("/") ? `${path}index.html` : path}`);
+    if (!file.startsWith(`${root}${sep}`)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    let content: Buffer;
+    try {
+      file = await realpath(file);
+      if (!file.startsWith(`${root}${sep}`)) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      content = await readFile(file);
+    } catch {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
+    const types: Record<string, string> = {
+      ".html": "text/html; charset=utf-8",
+      ".js": "text/javascript; charset=utf-8",
+      ".mjs": "text/javascript; charset=utf-8",
+      ".wasm": "application/wasm",
+      ".css": "text/css; charset=utf-8",
+      ".json": "application/json",
+      ".svg": "image/svg+xml",
+      ".webmanifest": "application/manifest+json",
+    };
+    res.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream");
+    res.setHeader(
+      "Cache-Control",
+      file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
+    );
+    res.writeHead(200);
+    res.end(req.method === "HEAD" ? undefined : content);
+  }
+}
+function json(res: ServerResponse, status: number, value: unknown) {
+  res.setHeader("Content-Type", "application/json");
+  res.writeHead(status);
+  res.end(JSON.stringify(value));
+}
+async function body(
+  req: IncomingMessage,
+  maxBytes = MAX_STATE_BYTES + 65536,
+): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) throw new DomainError("Request is too large.");
+    chunks.push(Buffer.from(chunk));
+  }
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error();
+    return value as Record<string, unknown>;
+  } catch {
+    throw new DomainError("Invalid JSON request.");
+  }
+}

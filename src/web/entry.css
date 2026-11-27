@@ -1,0 +1,48 @@
+.entry-draft-status {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 18px;
+  background: var(--surface);
+}
+.entry-draft-status p {
+  margin: 0 0 8px;
+}
+.entry-extra {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.entry-extra summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+.entry-suggestion {
+  grid-column: 1 / -1;
+  padding: 12px;
+  background: var(--surface-soft);
+  border-radius: 8px;
+}
+.entry-suggestion p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.entry-save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.entry-save-actions p {
+  margin: 0;
+}
+.entry-save-feedback {
+  display: block;
+}
+.entry-save-feedback summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.entry-save-feedback details[open] > summary {
+  margin-bottom: 10px;
+}

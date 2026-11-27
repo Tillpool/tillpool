@@ -1,0 +1,126 @@
+.modal.share-dialog {
+  width: min(540px, calc(100% - 32px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  font-weight: 400;
+}
+.share-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.share-heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px 16px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.share-heading h2 {
+  min-width: 0;
+  margin: 0;
+  letter-spacing: -0.4px;
+}
+.share-heading .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.share-body {
+  min-height: 0;
+  padding: 20px 24px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.share-description {
+  margin: 0 0 20px;
+  font-size: 12px;
+}
+.share-dialog .field {
+  margin-bottom: 14px;
+}
+.share-dialog .field small {
+  font-size: 11px;
+}
+.share-dialog .field textarea {
+  min-width: 0;
+  resize: none;
+  overflow-wrap: anywhere;
+  background: var(--surface-soft);
+  font: 12px/1.6 var(--mono);
+}
+.share-dialog .primary,
+.share-dialog .secondary,
+.share-access-actions .text-button {
+  min-height: 44px;
+}
+.share-access {
+  margin-top: 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.share-access > summary {
+  padding: 14px 16px;
+  border-radius: 11px;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.share-access > summary:hover {
+  background: var(--surface-soft);
+}
+.share-access > summary:focus-visible {
+  outline-offset: -3px;
+}
+.share-access-body {
+  padding: 0 16px 16px;
+}
+.share-access-note {
+  margin: 0 0 18px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--sand-soft);
+  color: var(--sand-ink);
+  font-size: 12px;
+}
+.share-key-masked {
+  -webkit-text-security: disc;
+}
+.share-access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.share-access-actions .text-button {
+  padding: 8px 0;
+  font-size: 12px;
+}
+.share-feedback {
+  margin-top: 14px;
+}
+.share-feedback > p {
+  margin: 0;
+  color: var(--accent);
+  font-size: 12px;
+}
+.share-feedback .field {
+  margin: 12px 0 0;
+}
+@media (max-width: 450px) {
+  .share-heading {
+    padding: 12px 12px 12px 18px;
+  }
+  .share-body {
+    padding: 18px;
+  }
+  .share-body > .primary,
+  .share-access-actions .secondary {
+    width: 100%;
+  }
+}

@@ -1,0 +1,91 @@
+.today-summary {
+  margin-bottom: var(--overview-gap, 24px);
+  overflow-wrap: anywhere;
+}
+.today-summary .overview-panel-heading {
+  background: var(--seafoam);
+}
+.today-summary .field {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.today-summary h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.today-summary p,
+.today-summary small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.today-summary p {
+  margin: 8px 0;
+}
+.today-cash {
+  padding: 20px;
+}
+.today-account-list,
+.today-source-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.today-account-list li,
+.today-source-list li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.today-account-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 20px;
+  font-size: 13px;
+}
+.today-account-heading strong {
+  font-family: var(--mono);
+}
+.today-summary .today-warning {
+  color: var(--coral-ink);
+}
+.today-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+}
+.today-columns > section {
+  padding: 20px;
+  min-width: 0;
+}
+.today-columns > section + section {
+  border-left: 1px solid var(--line);
+}
+.today-source-list a {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 13px;
+}
+.today-note {
+  padding: 0 20px;
+}
+.today-columns .today-note {
+  padding: 0;
+}
+@media (max-width: 650px) {
+  .today-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .today-columns > section + section {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .today-cash,
+  .today-columns > section {
+    padding: 14px;
+  }
+}

@@ -1,0 +1,63 @@
+import { readFileSync } from "node:fs";
+import { defineConfig } from "vite";
+
+export default defineConfig(({ mode }) => ({
+  base: "./",
+  define: { __TILLPOOL_PAGES__: JSON.stringify(mode === "pages") },
+  plugins: [
+    {
+      name: "release-files",
+      generateBundle() {
+        for (const fileName of ["icon.svg", "robots.txt"]) {
+          this.emitFile({
+            type: "asset",
+            fileName,
+            source: readFileSync(new URL(`./public/${fileName}`, import.meta.url)),
+          });
+        }
+        this.emitFile({
+          type: "asset",
+          fileName: "assets/TILLPOOL_LICENSE.txt",
+          source: readFileSync(new URL("./LICENSE", import.meta.url), "utf8"),
+        });
+      },
+    },
+    {
+      name: "pages-privacy",
+      transformIndexHtml() {
+        if (mode !== "pages") return;
+        return [
+          {
+            tag: "meta",
+            attrs: { name: "referrer", content: "no-referrer" },
+            injectTo: "head-prepend",
+          },
+          {
+            tag: "meta",
+            attrs: {
+              "http-equiv": "Content-Security-Policy",
+              content:
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
+            },
+            injectTo: "head-prepend",
+          },
+        ];
+      },
+    },
+  ],
+  build: {
+    copyPublicDir: false,
+    license: { fileName: "assets/THIRD_PARTY_LICENSES.md" },
+    outDir:
+      mode === "pages"
+        ? "dist/pages"
+        : mode === "desktop"
+          ? "dist/desktop"
+          : mode === "service"
+            ? "dist/web"
+            : "dist/static",
+    emptyOutDir: true,
+    target: "es2022",
+  },
+  server: { host: "127.0.0.1" },
+}));

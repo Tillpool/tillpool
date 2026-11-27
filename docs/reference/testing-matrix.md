@@ -1,0 +1,52 @@
+# Release testing matrix
+
+Use disposable synthetic records for release verification. Keep raw exports,
+credentials, screenshots and machine-specific logs outside Git. Record the date,
+revision, platform, commands and scope for each candidate.
+
+## Status key
+
+| Status | Meaning |
+| --- | --- |
+| `planned` | A specific check is queued; no passing result is implied. |
+| `in progress` | A check is running or actively being exercised; record its owner/run. |
+| `untested` | No qualifying result is recorded for this scope/revision. |
+| `labbed` | Agent-driven use or automated checks confirmed the stated scope working. |
+| `verified` | Accepted through human QA, or explicitly judged reliable from labbed evidence. Record which basis, the acceptance date and reason for any inference. |
+| `failed` | The check completed with an unresolved failure. Keep the failure evidence. |
+| `blocked` | The check could not finish; record the obstacle, not a pass. |
+| `out of scope` | Excluded from this release's promised/tested targets; state why. |
+
+These are labels, not an automatic promotion ladder. CI/agent passes below start
+as `labbed`; they do not assert human QA. A `verified` inference must stay within
+the labbed platform, workflow and relevant code/runtime boundaries. A passing
+test suite does not verify every UI path, native dialog or provider model.
+
+## Repeatable checks
+
+| Scope | How to check |
+| --- | --- |
+| Source and both web editions | Run `npm ci` and `npm run verify` with the pinned Node version. This covers types, lint, formatting, financial invariants, authenticated service contracts, data ownership, backup, restore and audit replay. |
+| Locked dependencies | Run `npm run audit:dependencies` and `npm run audit:signatures`. Check the [dependency review](dependency-policy.md) when the locked graph changes. |
+| Chromium and Firefox | Follow the [browser support matrix](browser-support.md) for service and browser-only coverage. Include synthetic workspace creation, record and document flows, reload, navigation and the relevant failure cases. |
+| Backup and transfer between editions | Run `npm run check:transfers` and the [restore drill](upgrade-and-restore.md#repeatable-synthetic-drill). Verify exact ledger history and checksums for retained originals. |
+| Offline GitHub Pages | Run `npm run build:pages` and `npm run test:pages`. Rehearse the [Pages workflow](public-release.md#github-pages) before enabling deployment. Check the uploaded artifact against the tested build. |
+| Linux and Windows x64 Desktop | Build both native artifacts and follow the [desktop checks](desktop.md#runtime-boundary-and-validation). Exercise real file dialogs, restore, save, interruption and profile reopen with disposable data. |
+| Release downloads | Verify checksums, metadata, dependency review, exact ZIP contents, package permissions and fuses for each downloaded candidate. Check signatures and OS trust prompts when distributing signed packages. |
+| Public source | Review the complete [public repository tree and refs](public-release.md). Check commit metadata and exclude private build records and household data. |
+
+Windows native file pickers and platform signing need separate acceptance. Safari
+and macOS release builds are outside the default target set. The browser checks
+do not cover every installed derivative, real phone, assistive technology, storage
+quota or operating system dialog.
+
+## Tillpool release evidence
+
+| Date | Candidate | Status | Evidence and scope |
+| --- | --- | --- | --- |
+| 2026-11-26 | 0.1.0-test.3 | `labbed` | Node 24.22.3 and Vite 8.4.0 on Linux x64. Clean locked install, 882 tests, typecheck, lint, formatting, and both web builds passed. The full-tree advisory audit found zero advisories. Verified 180 registry signatures and 58 attestations. |
+| 2026-11-26 | 0.1.0-test.3 | `labbed` | Chromium 159 and Firefox 159 passed the Pages project-path install, cache inventory, offline cold reopen, mixed PDF OCR, and update with a saved workspace. |
+| 2026-11-26 | 0.1.0-test.3 offline optimization | `labbed` | Linux x64, Chromium 159 and Firefox 159. The full Pages precache went from 24.56 MB to 21.70 MB after removing a duplicate WASM file. A synthetic HTML-only release fetched 1.1 KB of app assets plus about 26 KB for the worker, down from 24.56 MB of app assets. Measured raw response bodies with `npm run test:pages`. Both browsers rejected inconsistent release bytes, deferred manual activation while a second tab was open, and reopened the updated app offline with the saved workspace intact. |
+| 2026-11-26 | 0.1.0-test.3 source refactor | `labbed` | Linux x64 and Node 24.22.3. `npm run verify` passed all 882 tests and both web builds. Chromium 159 and Firefox 159 passed forecast boundaries, transaction repayment cancel/save, and Secretary payment linking and retries in the service and browser-only editions. Both engines passed the Pages project-path install, offline OCR, inconsistent release rejection, and single-tab incremental updates with the extracted worker. |
+| 2026-11-26 | 0.1.0-test.3 source refactor | `labbed` | Chromium 159 and Firefox 159 passed workspace setup, service unlock, search and income/expense entry in the applicable editions. Both browsers updated a synthetic workspace from the previous Pages artifact, fetched only 30 changed app assets plus the worker, and reopened the workspace offline. All 268 files in the GitHub Actions Pages artifact matched the tested local build. |
+| 2026-11-27 | 0.1.0-test.3 public source rehearsal | `labbed` | A clean checkout of the single-commit public bundle passed a locked install, dependency audits and all 882 tests on Linux x64 with Node 24.22.3. The service started with production dependencies alone and served exact entry assets for both editions. Chromium 159 and Firefox 159 exported and restored an encrypted recovery bundle across separate offline Pages profiles and verified the ledger and original attachment. The static fixture received no cookies or referrers and saw no requests outside its origin. |

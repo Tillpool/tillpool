@@ -1,0 +1,40 @@
+.attention-page .attention-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+.attention-page .attention-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-top: 1px solid var(--line);
+  padding-block: 16px;
+}
+.attention-page .attention-list h3 {
+  margin: 6px 0;
+  font-size: 16px;
+}
+.attention-page .attention-list p {
+  margin: 6px 0;
+}
+.attention-page .attention-list li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attention-page .attention-list a {
+  flex-shrink: 0;
+}
+.attention-page .attention-setup li {
+  margin-block: 16px;
+}
+.attention-page table {
+  min-width: 650px;
+}
+@media (max-width: 480px) {
+  .attention-page .attention-list li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+}

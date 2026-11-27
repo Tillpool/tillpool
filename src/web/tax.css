@@ -1,0 +1,450 @@
+.tax-page {
+  --tax-accent: #2c6767;
+  overflow-wrap: anywhere;
+}
+.tax-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tax-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+.tax-page .page-heading h1 {
+  margin-top: 12px;
+}
+.tax-toolbar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 20px;
+  justify-content: space-between;
+}
+.tax-toolbar .field {
+  min-width: 160px;
+  margin: 0;
+}
+.tax-scope,
+.tax-caption {
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 0;
+}
+.tax-scope {
+  padding: 0 4px;
+}
+.tax-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tax-scope-warning {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+}
+.tax-scope-warning > a {
+  display: inline-flex;
+  align-items: center;
+}
+.tax-page button,
+.tax-page .quick-choices button,
+.tax-page summary,
+.tax-links a {
+  min-height: 44px;
+}
+.tax-page button[aria-pressed="true"] {
+  border-color: var(--tax-accent);
+  background: #e9f3f1;
+  color: #234f50;
+}
+.tax-page h2 {
+  margin-top: 0;
+}
+.tax-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  border: 0;
+  padding: 0;
+  margin: 20px 0;
+}
+.tax-form-grid > * {
+  min-width: 0;
+  margin-bottom: 0;
+}
+.tax-wide {
+  grid-column: 1/-1;
+}
+.tax-form-grid > .field:last-child {
+  grid-column: 1/-1;
+}
+.tax-person {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 44px;
+}
+.tax-page .tax-person input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  margin: 0;
+}
+.tax-source {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  display: grid;
+  gap: 16px;
+}
+.tax-source h3 {
+  margin: 0;
+}
+.tax-evidence {
+  padding: 18px;
+  background: var(--surface-soft);
+  border-left: 3px solid var(--tax-accent);
+  border-radius: 4px;
+}
+.tax-evidence h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.tax-evidence-note {
+  max-height: 16rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.tax-evidence ul {
+  margin-bottom: 0;
+  padding-left: 20px;
+}
+.tax-evidence li {
+  padding: 4px 0;
+}
+.tax-evidence small {
+  display: block;
+  margin-top: 12px;
+}
+.tax-source .alert {
+  margin: 0;
+}
+.tax-source .alert button {
+  margin-top: 10px;
+}
+.tax-activities {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.tax-activities button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.tax-activities button span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tax-activities svg {
+  flex-shrink: 0;
+}
+.tax-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  padding: 20px 0;
+  margin: 0;
+}
+.tax-page dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.tax-page dd {
+  margin: 7px 0 0;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.tax-page table {
+  min-width: 650px;
+}
+.tax-page th {
+  text-align: left;
+}
+.tax-page td {
+  vertical-align: top;
+}
+.tax-page td:not(.number) {
+  text-align: left;
+  font-family: var(--sans);
+  white-space: normal;
+  min-width: 120px;
+}
+.tax-page .number {
+  text-align: right;
+  white-space: nowrap;
+}
+.tax-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.tax-links a {
+  display: inline-flex;
+  align-items: center;
+}
+.tax-page a {
+  color: #316967;
+}
+.tax-page .table-wrap {
+  margin: 18px 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.tax-reference-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
+}
+.tax-reference-grid article {
+  padding: 24px 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.tax-reference-grid h3 {
+  font-size: 16px;
+  line-height: 1.5;
+  margin: 10px 0;
+}
+.tax-reference-grid p {
+  line-height: 1.6;
+  margin: 0;
+}
+.tax-page .tax-external {
+  white-space: nowrap;
+}
+.tax-property-facts {
+  padding: 18px 0;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.tax-property-facts summary,
+.tax-audit summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 600;
+}
+.tax-property-facts dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.tax-property-facts dd {
+  font-size: 16px;
+}
+.tax-review li {
+  margin: 12px 0;
+  line-height: 1.6;
+}
+.tax-payment-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.tax-payment-totals dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: baseline;
+  margin: 12px 0;
+}
+.tax-payment-totals dd {
+  font-size: 18px;
+  margin: 0;
+}
+.tax-empty {
+  padding: 36px;
+}
+.tax-empty > p {
+  max-width: 62ch;
+  line-height: 1.7;
+}
+.tax-empty .planning-actions {
+  align-items: flex-end;
+  margin-top: 24px;
+}
+.tax-empty .field {
+  max-width: 170px;
+}
+.tax-preserve {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 60ch;
+}
+.tax-audit > div {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.tax-audit > div > span {
+  display: block;
+  margin: 6px 0;
+}
+.tax-entry-help {
+  border-left: 3px solid var(--tax-accent);
+  padding: 4px 18px;
+  background: var(--surface-soft);
+}
+.tax-entry-help h3,
+.tax-findings h3 {
+  font-size: 16px;
+  margin: 12px 0;
+}
+.tax-entry-help p,
+.tax-entry-guide p,
+.tax-secretary p,
+.tax-secretary-report p {
+  line-height: 1.65;
+}
+.tax-secretary > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tax-secretary > summary::after {
+  content: "+";
+  margin-left: auto;
+  font-size: 24px;
+}
+.tax-secretary[open] > summary::after {
+  content: "−";
+}
+.tax-secretary summary,
+.tax-entry-guide > summary {
+  min-height: 44px;
+  padding: 12px 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+.tax-secretary fieldset {
+  display: grid;
+  gap: 18px;
+  border: 0;
+  padding: 0;
+  margin: 18px 0;
+  min-width: 0;
+}
+.tax-secretary fieldset > .field,
+.tax-secretary fieldset > p {
+  margin: 0;
+}
+.tax-secretary fieldset > button {
+  justify-self: start;
+}
+.tax-review-reports,
+.tax-entry-guide {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+}
+.tax-review-reports > details {
+  border-top: 1px solid var(--line);
+}
+.tax-findings {
+  padding-left: 24px;
+}
+.tax-findings > li {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.tax-findings > li > small {
+  overflow-wrap: anywhere;
+}
+.tax-secretary-report .tax-links {
+  margin-bottom: 12px;
+}
+.tax-secretary .alert {
+  display: block;
+}
+@media (max-width: 700px) {
+  .tax-toolbar,
+  .tax-toolbar .planning-actions {
+    align-items: stretch;
+    width: 100%;
+  }
+  .tax-toolbar .field,
+  .tax-toolbar button {
+    width: 100%;
+  }
+  .tax-tabs button {
+    flex: 1 1 150px;
+  }
+  .tax-form-grid,
+  .tax-reference-grid,
+  .tax-activities,
+  .tax-payment-totals,
+  .tax-property-facts dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tax-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+  }
+  .tax-totals dd {
+    font-size: 18px;
+  }
+  .tax-wage-totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tax-page .planning-actions {
+    width: 100%;
+  }
+  .tax-page .planning-actions button {
+    flex: 1 1 150px;
+  }
+  .tax-source {
+    padding: 14px;
+  }
+  .tax-empty {
+    padding: 24px;
+  }
+}
+.tax-projection-checks,
+.tax-projection-activity {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  margin: 18px 0;
+  min-width: 0;
+}
+.tax-projection-checks > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  line-height: 1.6;
+}
+.tax-projection-checks input {
+  flex-shrink: 0;
+  margin-top: 5px;
+}
+.tax-projection .tax-totals dd {
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .tax-projection .tax-totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

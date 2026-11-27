@@ -1,0 +1,1025 @@
+import { refundDueReduction, returnedAmount } from "./returns-finance.js";
+import type { State, Account, Entry, Posting } from "./domain.js";
+import { paymentAccount } from "./accounts.js";
+import { workspaceData } from "./workspace.js";
+import { parseMoney } from "./money.js";
+import { check, object, id, text, validDate, canonical, integer } from "./validation.js";
+
+export interface Owner {
+  id: string;
+  name: string;
+  personId: string;
+  archived: boolean;
+}
+export interface Ownership {
+  id: string;
+  bookId: string;
+  effectiveDate: string;
+  shares: { ownerId: string; percent: string }[];
+  taxClassification: string;
+  notes: string;
+}
+export interface AllocationTemplate {
+  id: string;
+  name: string;
+  shares: { bookId: string; percent: string; category: string }[];
+  archived: boolean;
+}
+export interface OwnerMovement {
+  id: string;
+  bookId: string;
+  ownerId: string;
+  date: string;
+  kind: "contribution" | "distribution" | "loan-in" | "loan-out" | "reimbursement" | "expense-paid";
+  amount: string;
+  accountId: string;
+  householdAccountId: string;
+  memo: string;
+}
+export interface SharedExpense {
+  id: string;
+  date: string;
+  payee: string;
+  fundingAccountId: string;
+  total: string;
+  memo: string;
+  allocations: { bookId: string; amount: string; category: string }[];
+}
+export interface InterbookPayment {
+  id: string;
+  expenseId: string;
+  bookId: string;
+  date: string;
+  amount: string;
+  fromAccountId: string;
+  toAccountId: string;
+  memo: string;
+}
+export interface Settlement {
+  id: string;
+  bookId: string;
+  date: string;
+  payer: string;
+  reference: string;
+  category: string;
+  gross: string;
+  refunds: string;
+  fees: string;
+  reserveHeld: string;
+  reserveReleased: string;
+  net: string;
+  accountId: string;
+  memo: string;
+}
+export interface Invoice {
+  id: string;
+  bookId: string;
+  payer: string;
+  reference: string;
+  issuedDate: string;
+  dueDate: string;
+  amount: string;
+  status: "open" | "cancelled";
+  notes: string;
+}
+export interface InvoicePayment {
+  id: string;
+  invoiceId: string;
+  transactionId: string;
+  amount: string;
+}
+export interface CashGoal {
+  id: string;
+  bookId: string;
+  name: string;
+  target: string;
+  reserved: string;
+  dueDate: string;
+  kind: "reserve" | "tax" | "annual-bill" | "goal";
+  archived: boolean;
+  notes: string;
+}
+export interface ForecastEvent {
+  id: string;
+  bookId: string;
+  name: string;
+  date: string;
+  amount: string;
+  direction: "in" | "out";
+  scenario: "base" | "optimistic" | "conservative";
+  active: boolean;
+}
+export interface Paycheck {
+  id: string;
+  employmentId: string;
+  date: string;
+  gross: string;
+  withholding: string;
+  deductions: string;
+  net: string;
+  transactionId: string;
+  notes: string;
+  contributions: { benefitId: string; employee: string; employer: string }[];
+  voided: boolean;
+}
+export interface PortfolioValues {
+  owner: Owner;
+  ownership: Ownership;
+  "allocation-template": AllocationTemplate;
+  "owner-movement": OwnerMovement;
+  "shared-expense": SharedExpense;
+  "interbook-payment": InterbookPayment;
+  settlement: Settlement;
+  invoice: Invoice;
+  "invoice-payment": InvoicePayment;
+  goal: CashGoal;
+  "forecast-event": ForecastEvent;
+  paycheck: Paycheck;
+}
+export type PortfolioEvent = {
+  [K in keyof PortfolioValues]: { id: string; type: K; value: PortfolioValues[K] };
+}[keyof PortfolioValues];
+export type PortfolioCommand = {
+  [K in keyof PortfolioValues]: {
+    id: string;
+    expectedRevision: number;
+    type: "portfolio-change";
+    payload: { kind: K; value: PortfolioValues[K] };
+  };
+}[keyof PortfolioValues];
+export const FINANCIAL_PORTFOLIO_KINDS = [
+  "owner-movement",
+  "shared-expense",
+  "interbook-payment",
+  "settlement",
+] as const;
+export function portfolioData(state: Pick<State, "portfolioEvents">) {
+  const latest = <K extends keyof PortfolioValues>(kind: K): PortfolioValues[K][] => {
+    const values = new Map<string, PortfolioValues[K]>();
+    for (const event of state.portfolioEvents)
+      if (event.type === kind) values.set(event.value.id, event.value as PortfolioValues[K]);
+    return [...values.values()];
+  };
+  return {
+    owners: latest("owner"),
+    ownership: latest("ownership"),
+    templates: latest("allocation-template"),
+    movements: latest("owner-movement"),
+    expenses: latest("shared-expense"),
+    payments: latest("interbook-payment"),
+    settlements: latest("settlement"),
+    invoices: latest("invoice"),
+    invoicePayments: latest("invoice-payment"),
+    goals: latest("goal"),
+    forecastEvents: latest("forecast-event"),
+    paychecks: latest("paycheck"),
+  };
+}
+export function ownershipAt(state: State, bookId: string, date: string): Ownership | undefined {
+  return portfolioData(state)
+    .ownership.filter((o) => o.bookId === bookId && o.effectiveDate <= date)
+    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
+}
+export function ownershipLabel(state: State, bookId: string, date: string) {
+  const ownership = ownershipAt(state, bookId, date),
+    data = portfolioData(state);
+  return ownership
+    ? ownership.shares
+        .map(
+          (s) => `${data.owners.find((o) => o.id === s.ownerId)?.name ?? s.ownerId} ${s.percent}%`,
+        )
+        .join(" · ")
+    : (state.books.find((b) => b.id === bookId)?.owner ?? "");
+}
+export function percentage(value: string): bigint {
+  check(
+    typeof value === "string" && /^\d{1,3}(\.\d{1,2})?$/.test(value),
+    "Use a percentage from 0 to 100 with at most two decimal places.",
+  );
+  const parts = value.split(".");
+  const n = BigInt(parts[0]!) * 100n + BigInt((parts[1] ?? "").padEnd(2, "0"));
+  check(n <= 10000n, "A percentage cannot exceed 100%.");
+  return n;
+}
+export function allocateAmount(
+  total: string,
+  shares: { bookId: string; percent: string; category: string }[],
+) {
+  const n = parseMoney(total);
+  check(n > 0n && shares.length > 0, "Enter a positive total and allocation shares.");
+  const weights = shares.map((s) => percentage(s.percent));
+  check(weights.reduce((a, b) => a + b, 0n) === 10000n, "Allocation percentages must total 100%.");
+  const amounts = weights.map((w) => (n * w) / 10000n);
+  let remaining = n - amounts.reduce((a, b) => a + b, 0n);
+  // Largest remainders, stable ties: every cent goes to one book without hidden rounding loss.
+  const order = weights
+    .map((w, i) => ({ i, r: (n * w) % 10000n }))
+    .sort((a, b) => (a.r === b.r ? a.i - b.i : a.r > b.r ? -1 : 1));
+  for (const { i } of order)
+    if (remaining > 0n) {
+      amounts[i] = amounts[i]! + 1n;
+      remaining--;
+    }
+  return shares
+    .map((s, i) => ({ bookId: s.bookId, category: s.category, amount: decimalAmount(amounts[i]!) }))
+    .filter((s) => parseMoney(s.amount) > 0n);
+}
+function decimalAmount(n: bigint) {
+  return `${n / 100n}.${(n % 100n).toString().padStart(2, "0")}`;
+}
+function active(state: State, target: string) {
+  return !state.voids.some((v) => v.targetId === target);
+}
+function cashAmount(value: unknown, positive = false): bigint {
+  const n = parseMoney(text(value, "Amount", 30));
+  check(!positive || n > 0n, "Enter a positive amount.");
+  return n;
+}
+function book(state: State, value: string, business = false) {
+  id(value);
+  const b = state.books.find((b) => b.id === value);
+  check(
+    b && (!business || b.kind === "business"),
+    "Choose an existing business or household book.",
+  );
+  return b;
+}
+function unique(values: string[]) {
+  check(new Set(values).size === values.length, "Do not repeat an allocation or reference.");
+}
+function common(value: unknown) {
+  const v = object(value);
+  id(v.id);
+  return v;
+}
+export function sharedOutstanding(
+  state: State,
+  expenseId: string,
+  bookId: string,
+  through?: string,
+): bigint {
+  const data = portfolioData(state),
+    e = data.expenses.find((e) => e.id === expenseId);
+  if (!e || !active(state, e.id) || (through && e.date > through)) return 0n;
+  const share = e.allocations.find((s) => s.bookId === bookId);
+  if (!share || state.accounts.find((a) => a.id === e.fundingAccountId)?.bookId === bookId)
+    return 0n;
+  return (
+    parseMoney(share.amount) -
+    refundDueReduction(state, expenseId, bookId, through) -
+    data.payments
+      .filter(
+        (p) =>
+          p.expenseId === expenseId &&
+          p.bookId === bookId &&
+          active(state, p.id) &&
+          (!through || p.date <= through),
+      )
+      .reduce((sum, p) => sum + parseMoney(p.amount), 0n)
+  );
+}
+export function invoiceOutstanding(state: State, invoiceId: string): bigint {
+  const data = portfolioData(state),
+    invoice = data.invoices.find((i) => i.id === invoiceId);
+  if (!invoice || invoice.status === "cancelled") return 0n;
+  return (
+    parseMoney(invoice.amount) -
+    data.invoicePayments
+      .filter(
+        (p) => p.invoiceId === invoiceId && active(state, p.id) && active(state, p.transactionId),
+      )
+      .reduce((sum, p) => sum + parseMoney(p.amount), 0n)
+  );
+}
+export function validatePortfolioValue(
+  state: State,
+  kind: keyof PortfolioValues,
+  value: unknown,
+  operationId: string,
+) {
+  const v = common(value),
+    data = portfolioData(state);
+  check(
+    Object.hasOwn(
+      {
+        owner: 1,
+        ownership: 1,
+        "allocation-template": 1,
+        "owner-movement": 1,
+        "shared-expense": 1,
+        "interbook-payment": 1,
+        settlement: 1,
+        invoice: 1,
+        "invoice-payment": 1,
+        goal: 1,
+        "forecast-event": 1,
+        paycheck: 1,
+      },
+      kind,
+    ),
+    "Unknown portfolio change.",
+  );
+  const financial = (FINANCIAL_PORTFOLIO_KINDS as readonly string[]).includes(kind);
+  if (financial || kind === "invoice-payment") {
+    check(v.id === operationId, "Financial records must use their operation ID.");
+    check(
+      !state.portfolioEvents.some((e) => e.value.id === v.id),
+      "Financial records cannot be overwritten. Void and replace them.",
+    );
+  } else
+    check(
+      !state.portfolioEvents.some((e) => e.type !== kind && e.value.id === v.id),
+      "Record ID already belongs to another record type.",
+    );
+  if (kind === "owner") {
+    const o = value as Owner;
+    text(o.name, "Owner name");
+    check(typeof o.archived === "boolean", "Invalid owner status.");
+    check(
+      o.personId === "" || workspaceData(state).people.some((p) => p.id === o.personId),
+      "Choose a household member or an outside owner record.",
+    );
+    const prior = data.owners.find((p) => p.id === o.id);
+    check(
+      !prior || prior.personId === o.personId || !data.movements.some((m) => m.ownerId === o.id),
+      "An owner with financial history cannot be reassigned to another household member.",
+    );
+  } else if (kind === "ownership") {
+    const o = value as Ownership;
+    book(state, o.bookId, true);
+    validDate(o.effectiveDate);
+    text(o.taxClassification, "Tax classification", 140, true);
+    text(o.notes, "Notes", 2000, true);
+    check(
+      Array.isArray(o.shares) && o.shares.length > 0 && o.shares.length <= 100,
+      "Add at least one owner.",
+    );
+    unique(o.shares.map((s) => s.ownerId));
+    let total = 0n;
+    for (const s of o.shares) {
+      object(s);
+      check(
+        data.owners.some((p) => p.id === s.ownerId),
+        "Choose an existing owner.",
+      );
+      const n = percentage(s.percent);
+      check(n > 0n, "Ownership shares must be positive.");
+      total += n;
+    }
+    check(total === 10000n, "Ownership shares must total 100%.");
+    const prior = data.ownership.find((p) => p.id === o.id);
+    check(
+      !prior,
+      "Ownership history is append-only. Add a new effective date to change ownership.",
+    );
+    check(
+      !data.ownership.some((p) => p.bookId === o.bookId && p.effectiveDate === o.effectiveDate),
+      "An ownership snapshot already exists for this date.",
+    );
+  } else if (kind === "allocation-template") {
+    const t = value as AllocationTemplate;
+    text(t.name, "Template name");
+    check(typeof t.archived === "boolean", "Invalid template status.");
+    check(
+      Array.isArray(t.shares) && t.shares.length > 0 && t.shares.length <= 100,
+      "Use 1–100 allocation shares.",
+    );
+    unique(t.shares.map((s) => s.bookId));
+    let total = 0n;
+    for (const s of t.shares) {
+      object(s);
+      book(state, s.bookId);
+      text(s.category, "Category");
+      const p = percentage(s.percent);
+      check(p > 0n, "Allocation shares must be positive.");
+      total += p;
+    }
+    check(total === 10000n, "Allocation percentages must total 100%.");
+  } else if (kind === "owner-movement") {
+    const m = value as OwnerMovement;
+    book(state, m.bookId, true);
+    validDate(m.date);
+    cashAmount(m.amount, true);
+    text(m.memo, "Memo", 200, true);
+    const owner = data.owners.find((o) => o.id === m.ownerId);
+    check(owner, "Choose an existing owner.");
+    check(
+      [
+        "contribution",
+        "distribution",
+        "loan-in",
+        "loan-out",
+        "reimbursement",
+        "expense-paid",
+      ].includes(m.kind),
+      "Choose an owner transaction type.",
+    );
+    const ownership = ownershipAt(state, m.bookId, m.date);
+    check(
+      !ownership || ownership.shares.some((s) => s.ownerId === m.ownerId),
+      "This owner is not in the ownership snapshot effective on this date.",
+    );
+    if (m.kind === "expense-paid")
+      check(
+        m.accountId === "" && m.householdAccountId === "",
+        "Use shared expenses for payments from a household account; this records an owner-paid expense outside the tracked accounts.",
+      );
+    else paymentAccount(state, m.accountId, m.bookId, "bank");
+    if (m.householdAccountId) {
+      check(owner.personId, "Only a household member can use a household bank account.");
+      paymentAccount(state, m.householdAccountId, "household", "bank");
+    }
+    if (m.kind === "loan-in" || m.kind === "loan-out") {
+      const owed = balance(state, ownerAccount(m.bookId, m.ownerId, "loan").id, m.date),
+        mirrored = balance(state, `household.loan.${m.bookId}.${m.ownerId}`, m.date);
+      check(
+        m.kind === "loan-in"
+          ? owed === 0n || (m.householdAccountId ? mirrored === owed : mirrored === 0n)
+          : Boolean(m.householdAccountId) === mirrored > 0n,
+        "Keep the owner loan repayment route consistent with its funding, or correct dependent payments first.",
+      );
+    }
+    if (m.kind === "loan-out" || m.kind === "reimbursement") {
+      const accountId = ownerAccount(
+        m.bookId,
+        m.ownerId,
+        m.kind === "loan-out" ? "loan" : "due",
+      ).id;
+      check(
+        balance(state, accountId, m.date) >= parseMoney(m.amount),
+        "Payment exceeds the amount owed to this owner on this date.",
+      );
+    }
+  } else if (kind === "shared-expense") {
+    const e = value as SharedExpense;
+    validDate(e.date);
+    text(e.payee, "Payee");
+    text(e.memo, "Memo", 200, true);
+    const n = cashAmount(e.total, true);
+    paymentAccount(state, e.fundingAccountId);
+    check(
+      Array.isArray(e.allocations) && e.allocations.length > 0 && e.allocations.length <= 100,
+      "Allocate the expense to 1–100 books.",
+    );
+    unique(e.allocations.map((a) => a.bookId));
+    let total = 0n;
+    for (const a of e.allocations) {
+      object(a);
+      book(state, a.bookId);
+      text(a.category, "Category");
+      total += cashAmount(a.amount, true);
+    }
+    check(total === n, "Allocated amounts must equal the full expense, down to the cent.");
+  } else if (kind === "interbook-payment") {
+    const p = value as InterbookPayment;
+    validDate(p.date);
+    text(p.memo, "Memo", 200, true);
+    const n = cashAmount(p.amount, true);
+    const e = data.expenses.find((e) => e.id === p.expenseId);
+    check(e && active(state, e.id), "Choose an active shared expense.");
+    check(p.date >= e.date, "Repayment cannot precede the shared expense.");
+    const payer = paymentAccount(state, e.fundingAccountId).bookId;
+    check(p.bookId !== payer, "This book paid the original expense.");
+    paymentAccount(state, p.fromAccountId, p.bookId, "bank");
+    paymentAccount(state, p.toAccountId, payer, "bank");
+    check(
+      n <= sharedOutstanding(state, e.id, p.bookId),
+      "Repayment exceeds this book's remaining share.",
+    );
+  } else if (kind === "settlement") {
+    const s = value as Settlement;
+    book(state, s.bookId, true);
+    validDate(s.date);
+    text(s.payer, "Payer");
+    text(s.reference, "Reference", 140, true);
+    text(s.category, "Category");
+    text(s.memo, "Memo", 200, true);
+    paymentAccount(state, s.accountId, s.bookId, "bank");
+    const gross = cashAmount(s.gross),
+      refunds = cashAmount(s.refunds),
+      fees = cashAmount(s.fees),
+      held = cashAmount(s.reserveHeld),
+      released = cashAmount(s.reserveReleased),
+      net = cashAmount(s.net);
+    check(
+      gross + released > 0n && gross - refunds - fees - held + released === net,
+      "Net deposit must equal gross less refunds, fees, and reserves held, plus reserves released.",
+    );
+    check(
+      released <= balance(state, `${s.bookId}.settlement-reserve`, s.date),
+      "Reserve release exceeds funds previously held on this date.",
+    );
+  } else if (kind === "invoice") {
+    const i = value as Invoice;
+    book(state, i.bookId, true);
+    text(i.payer, "Customer");
+    text(i.reference, "Invoice reference");
+    validDate(i.issuedDate);
+    validDate(i.dueDate);
+    check(i.dueDate >= i.issuedDate, "Due date cannot precede issue date.");
+    cashAmount(i.amount, true);
+    text(i.notes, "Notes", 2000, true);
+    check(["open", "cancelled"].includes(i.status), "Invalid invoice status.");
+    const prior = data.invoices.find((p) => p.id === i.id);
+    const linked = data.invoicePayments
+      .filter((p) => p.invoiceId === i.id && active(state, p.id) && active(state, p.transactionId))
+      .reduce((a, p) => a + parseMoney(p.amount), 0n);
+    check(
+      linked <= parseMoney(i.amount) && !(i.status === "cancelled" && linked > 0n),
+      "Remove payment links before cancelling or reducing this invoice below payments.",
+    );
+    check(
+      !prior ||
+        !data.invoicePayments.some((p) => p.invoiceId === i.id) ||
+        prior.bookId === i.bookId,
+      "An invoice with payment history cannot move to another book.",
+    );
+  } else if (kind === "invoice-payment") {
+    const p = value as InvoicePayment;
+    const i = data.invoices.find((i) => i.id === p.invoiceId);
+    check(i && i.status === "open", "Choose an open invoice.");
+    const n = cashAmount(p.amount, true);
+    const income = state.incomes.find((t) => t.id === p.transactionId),
+      settlement = data.settlements.find((t) => t.id === p.transactionId);
+    check(
+      (income || settlement) && active(state, p.transactionId),
+      "Link an active recorded income or settlement.",
+    );
+    check(
+      (income || settlement)!.bookId === i.bookId,
+      "Payment and invoice must belong to the same book.",
+    );
+    const available = income
+      ? BigInt(income.grossCents) - returnedAmount(state, income.id)
+      : parseMoney(settlement!.gross) - parseMoney(settlement!.refunds);
+    const linked = data.invoicePayments
+      .filter(
+        (p) => p.transactionId === (value as InvoicePayment).transactionId && active(state, p.id),
+      )
+      .reduce((s, p) => s + parseMoney(p.amount), 0n);
+    check(
+      n <= invoiceOutstanding(state, i.id) && n + linked <= available,
+      "Payment allocation exceeds the invoice balance or recorded gross payment.",
+    );
+  } else if (kind === "goal") {
+    const g = value as CashGoal;
+    book(state, g.bookId);
+    text(g.name, "Fund name");
+    cashAmount(g.target);
+    cashAmount(g.reserved);
+    if (g.dueDate) validDate(g.dueDate);
+    check(["reserve", "tax", "annual-bill", "goal"].includes(g.kind), "Invalid fund type.");
+    check(typeof g.archived === "boolean", "Invalid fund status.");
+    text(g.notes, "Notes", 2000, true);
+  } else if (kind === "forecast-event") {
+    const f = value as ForecastEvent;
+    book(state, f.bookId);
+    text(f.name, "Event name");
+    validDate(f.date);
+    cashAmount(f.amount, true);
+    check(
+      ["in", "out"].includes(f.direction) &&
+        ["base", "optimistic", "conservative"].includes(f.scenario) &&
+        typeof f.active === "boolean",
+      "Invalid forecast event.",
+    );
+  } else if (kind === "paycheck") {
+    const p = value as Paycheck;
+    validDate(p.date);
+    const w = workspaceData(state),
+      job = w.employments.find((j) => j.id === p.employmentId);
+    check(job, "Choose an employment record.");
+    check(
+      p.date >= job.startDate,
+      "Paycheck date must be on or after this employment's start date.",
+    );
+    check(
+      Array.isArray(p.contributions) && p.contributions.length <= 100,
+      "Invalid paycheck contributions.",
+    );
+    unique(p.contributions.map((c) => c.benefitId));
+    let employee = 0n;
+    for (const c of p.contributions) {
+      object(c);
+      const b = w.benefits.find((b) => b.id === c.benefitId);
+      check(
+        b &&
+          b.personId === job.personId &&
+          (!b.employmentId || b.employmentId === job.id) &&
+          b.year === Number(p.date.slice(0, 4)),
+        "Choose this employee's benefit plan for the paycheck year.",
+      );
+      employee += cashAmount(c.employee);
+      cashAmount(c.employer);
+    }
+    check(
+      cashAmount(p.gross, true) ===
+        cashAmount(p.withholding) + cashAmount(p.deductions) + employee + cashAmount(p.net),
+      "Gross pay must equal withholding, other deductions, employee contributions, and take-home pay. Employer contributions are separate.",
+    );
+    text(p.notes, "Notes", 2000, true);
+    check(typeof p.voided === "boolean", "Invalid paycheck status.");
+    if (p.transactionId) {
+      const t = state.householdTransactions.find((t) => t.id === p.transactionId);
+      check(
+        t &&
+          t.type === "income" &&
+          t.recipient === job.personId &&
+          BigInt(t.cents) === parseMoney(p.net) &&
+          t.date === p.date &&
+          active(state, t.id),
+        "Choose a matching take-home income record for this person, date, and net amount.",
+      );
+      check(
+        !data.paychecks.some(
+          (t) => t.id !== p.id && !t.voided && t.transactionId === p.transactionId,
+        ),
+        "This take-home income is already linked to a paycheck.",
+      );
+    }
+  }
+}
+function post(accountId: string, side: Posting["side"], n: bigint): Posting[] {
+  return n === 0n ? [] : [{ accountId, side, cents: n.toString() }];
+}
+function ownerAccount(bookId: string, ownerId: string, kind: "equity" | "loan" | "due"): Account {
+  return {
+    id: `${bookId}.o.${ownerId}.${kind}`,
+    bookId,
+    name: `Owner ${kind}: ${ownerId}`,
+    kind: kind === "equity" ? "equity" : "liability",
+  };
+}
+function dueAccounts(payer: string, beneficiary: string): [Account, Account] {
+  if (payer === "household")
+    return [
+      {
+        id: `household.due.${beneficiary}`,
+        bookId: payer,
+        name: `Due from ${beneficiary}`,
+        kind: "asset",
+      },
+      {
+        id: `${beneficiary}.owner-due`,
+        bookId: beneficiary,
+        name: "Owed to household",
+        kind: "liability",
+      },
+    ];
+  return [
+    {
+      id: `${payer}.due-from.${beneficiary}`,
+      bookId: payer,
+      name: `Due from ${beneficiary}`,
+      kind: "asset",
+    },
+    {
+      id: `${beneficiary}.due-to.${payer}`,
+      bookId: beneficiary,
+      name: `Due to ${payer}`,
+      kind: "liability",
+    },
+  ];
+}
+function entry(
+  event: PortfolioEvent,
+  bookId: string,
+  date: string,
+  memo: string,
+  postings: Posting[],
+): Entry {
+  return {
+    id: `${event.id}.${bookId}`,
+    bookId,
+    date,
+    memo,
+    linkId: event.id,
+    kind: "portfolio",
+    postings,
+  };
+}
+export function portfolioAccounts(state: State): Account[] {
+  const accounts = new Map<string, Account>();
+  for (const event of state.portfolioEvents) {
+    if (event.type === "owner-movement") {
+      const m = event.value;
+      for (const kind of ["equity", "loan", "due"] as const) {
+        const a = ownerAccount(m.bookId, m.ownerId, kind);
+        accounts.set(a.id, a);
+      }
+      if (m.householdAccountId && m.kind.startsWith("loan")) {
+        const a: Account = {
+          id: `household.loan.${m.bookId}.${m.ownerId}`,
+          bookId: "household",
+          name: `Owner loan to ${m.bookId}: ${m.ownerId}`,
+          kind: "asset",
+        };
+        accounts.set(a.id, a);
+      }
+    }
+    if (event.type === "shared-expense") {
+      const e = event.value,
+        payer = state.accounts.find((a) => a.id === e.fundingAccountId)?.bookId;
+      check(payer, "Shared expense funding account is missing.");
+      for (const s of e.allocations)
+        if (s.bookId !== payer) for (const a of dueAccounts(payer, s.bookId)) accounts.set(a.id, a);
+    }
+    if (event.type === "settlement") {
+      const s = event.value;
+      accounts.set(`${s.bookId}.settlement-reserve`, {
+        id: `${s.bookId}.settlement-reserve`,
+        bookId: s.bookId,
+        name: "Processor reserves held",
+        kind: "asset",
+      });
+    }
+  }
+  return [...accounts.values()].filter(
+    (a) => !(a.id.startsWith("household.due.") || a.id.endsWith(".owner-due")),
+  );
+}
+export function portfolioEntries(state: State, event: PortfolioEvent): Entry[] {
+  if (event.type === "owner-movement") {
+    const m = event.value,
+      n = parseMoney(m.amount),
+      inflow = m.kind === "contribution" || m.kind === "loan-in",
+      paid = m.kind === "expense-paid";
+    const kind = m.kind.startsWith("loan")
+      ? "loan"
+      : m.kind === "reimbursement" || paid
+        ? "due"
+        : "equity";
+    const owner = ownerAccount(m.bookId, m.ownerId, kind).id;
+    const result = [
+      entry(
+        event,
+        m.bookId,
+        m.date,
+        m.memo || `${m.kind}: ${m.ownerId}`,
+        paid
+          ? [...post(`${m.bookId}.expense`, "debit", n), ...post(owner, "credit", n)]
+          : [
+              ...post(m.accountId, inflow ? "debit" : "credit", n),
+              ...post(owner, inflow ? "credit" : "debit", n),
+            ],
+      ),
+    ];
+    if (m.householdAccountId)
+      result.push(
+        entry(event, "household", m.date, m.memo || `${m.kind}: ${m.ownerId}`, [
+          ...post(m.householdAccountId, inflow ? "credit" : "debit", n),
+          ...post(
+            m.kind.startsWith("loan")
+              ? `household.loan.${m.bookId}.${m.ownerId}`
+              : "household.equity",
+            inflow ? "debit" : "credit",
+            n,
+          ),
+        ]),
+      );
+    return result;
+  }
+  if (event.type === "shared-expense") {
+    const e = event.value,
+      payer = paymentAccount(state, e.fundingAccountId).bookId;
+    const posts: Posting[] = [];
+    const entries: Entry[] = [];
+    for (const s of e.allocations) {
+      const n = parseMoney(s.amount);
+      if (s.bookId === payer) posts.push(...post(`${payer}.expense`, "debit", n));
+      else {
+        const [from, to] = dueAccounts(payer, s.bookId);
+        posts.push(...post(from.id, "debit", n));
+        entries.push(
+          entry(event, s.bookId, e.date, e.payee, [
+            ...post(`${s.bookId}.expense`, "debit", n),
+            ...post(to.id, "credit", n),
+          ]),
+        );
+      }
+    }
+    posts.push(...post(e.fundingAccountId, "credit", parseMoney(e.total)));
+    return [entry(event, payer, e.date, e.payee, posts), ...entries];
+  }
+  if (event.type === "interbook-payment") {
+    const p = event.value,
+      e = portfolioData(state).expenses.find((e) => e.id === p.expenseId)!;
+    const payer = paymentAccount(state, e.fundingAccountId).bookId,
+      [from, to] = dueAccounts(payer, p.bookId),
+      n = parseMoney(p.amount);
+    return [
+      entry(event, p.bookId, p.date, p.memo || "Shared expense repayment", [
+        ...post(to.id, "debit", n),
+        ...post(p.fromAccountId, "credit", n),
+      ]),
+      entry(event, payer, p.date, p.memo || "Shared expense repayment", [
+        ...post(p.toAccountId, "debit", n),
+        ...post(from.id, "credit", n),
+      ]),
+    ];
+  }
+  if (event.type === "settlement") {
+    const s = event.value;
+    return [
+      entry(event, s.bookId, s.date, s.payer, [
+        ...post(s.accountId, "debit", parseMoney(s.net)),
+        ...post(`${s.bookId}.income`, "debit", parseMoney(s.refunds)),
+        ...post(`${s.bookId}.expense`, "debit", parseMoney(s.fees)),
+        ...post(`${s.bookId}.settlement-reserve`, "debit", parseMoney(s.reserveHeld)),
+        ...post(`${s.bookId}.settlement-reserve`, "credit", parseMoney(s.reserveReleased)),
+        ...post(`${s.bookId}.income`, "credit", parseMoney(s.gross)),
+      ]),
+    ];
+  }
+  return [];
+}
+function balance(state: State, accountId: string, through: string) {
+  const a = state.accounts.find((a) => a.id === accountId);
+  if (!a) return 0n;
+  const sign = ["liability", "equity", "income"].includes(a.kind) ? -1n : 1n;
+  return state.entries
+    .filter((e) => e.date <= through)
+    .flatMap((e) => e.postings)
+    .filter((p) => p.accountId === accountId)
+    .reduce((n, p) => n + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) * sign, 0n);
+}
+export function applyPortfolio(
+  state: State,
+  operationId: string,
+  payload: Record<string, unknown>,
+) {
+  const kind = payload.kind as keyof PortfolioValues;
+  validatePortfolioValue(state, kind, payload.value, operationId);
+  const event = {
+    id: operationId,
+    type: kind,
+    value: structuredClone(payload.value),
+  } as PortfolioEvent;
+  state.portfolioEvents.push(event);
+  for (const a of portfolioAccounts(state))
+    if (!state.accounts.some((b) => b.id === a.id)) state.accounts.push(a);
+  state.entries.push(...portfolioEntries(state, event));
+}
+export function validatePortfolio(state: State): Entry[] {
+  if (!state.portfolioEvents.length) return [];
+  const order = new Map(state.operations.map((o, i) => [o.id, i]));
+  let last = -1;
+  const replay: State = { ...state, portfolioEvents: [], entries: [], voids: [] };
+  const expected: Entry[] = [];
+  const entriesByOperation = new Map<string, Entry[]>();
+  for (const e of state.entries) {
+    if (e.kind === "opening") replay.entries.push(e);
+    else {
+      const group = entriesByOperation.get(e.linkId) ?? [];
+      group.push(e);
+      entriesByOperation.set(e.linkId, group);
+    }
+  }
+  let replayIndex = 0;
+  const bookCreations = new Map(
+    state.workspaceChanges
+      .filter((c) => c.type === "book")
+      .map((c) => [c.value.id, order.get(c.id)!]),
+  );
+  const accountCreations = new Map(
+    state.accountChanges
+      .filter((c) => c.type === "create")
+      .map((c) => [c.accountId, order.get(c.id)!]),
+  );
+  for (const event of state.portfolioEvents) {
+    object(event);
+    id(event.id);
+    const index = order.get(event.id);
+    check(index !== undefined && index > last, "Invalid portfolio event order.");
+    last = index;
+    replay.voids = state.voids.filter((v) => order.get(v.id)! < index);
+    // Reconstruct balances from the actual earlier ledger only; full canonical entry verification follows.
+    while (replayIndex < index) {
+      replay.entries.push(...(entriesByOperation.get(state.operations[replayIndex]!.id) ?? []));
+      replayIndex++;
+    }
+    if (
+      event.type === "invoice-payment" ||
+      (event.type === "paycheck" && event.value.transactionId)
+    ) {
+      check(
+        order.has(event.value.transactionId) && order.get(event.value.transactionId)! < index,
+        "A payment link must follow its recorded income.",
+      );
+    }
+    replay.financeEvents = state.financeEvents.filter((e) => order.get(e.id)! < index);
+    replay.workspaceChanges = state.workspaceChanges.filter((c) => order.get(c.id)! < index);
+    replay.books = state.books.filter(
+      (b) => !bookCreations.has(b.id) || bookCreations.get(b.id)! < index,
+    );
+    const availableBooks = new Set(replay.books.map((b) => b.id));
+    replay.accounts = state.accounts.filter(
+      (a) =>
+        availableBooks.has(a.bookId) &&
+        (!accountCreations.has(a.id) || accountCreations.get(a.id)! < index),
+    );
+    validatePortfolioValue(replay, event.type, event.value, event.id);
+    check(
+      state.operations[index]!.fingerprint ===
+        canonical({ type: "portfolio-change", payload: { kind: event.type, value: event.value } }),
+      "Portfolio history fingerprint does not match its records.",
+    );
+    replay.portfolioEvents.push(event);
+    expected.push(...portfolioEntries(replay, event));
+  }
+  for (const v of state.voids) {
+    const e = state.portfolioEvents.find((e) => e.value.id === v.targetId);
+    if (!e) continue;
+    if (e.type === "shared-expense")
+      check(
+        portfolioData(state)
+          .payments.filter((p) => p.expenseId === e.id)
+          .every((p) => {
+            const reversal = state.voids.find((v) => v.targetId === p.id);
+            return reversal && order.get(reversal.id)! < order.get(v.id)!;
+          }),
+        "Void all shared-expense repayments before voiding the expense.",
+      );
+  }
+  validateTrackedBalances(state, entriesByOperation);
+  return expected;
+}
+// Group by operation so paired book entries are checked atomically, including reversals.
+// Only revisit date histories for touched accounts; unrelated accounts need no work.
+function validateTrackedBalances(state: State, entries: Map<string, Entry[]>) {
+  const accounts = new Map(
+    portfolioAccounts(state)
+      .filter(
+        (a) =>
+          a.id.endsWith(".loan") ||
+          a.id.endsWith(".due") ||
+          a.id.endsWith(".settlement-reserve") ||
+          a.id.startsWith("household.loan."),
+      )
+      .map((a) => [a.id, a]),
+  );
+  const mirrors = new Map<string, string>();
+  for (const e of state.portfolioEvents)
+    if (e.type === "owner-movement" && e.value.kind.startsWith("loan")) {
+      const m = e.value,
+        loan = ownerAccount(m.bookId, m.ownerId, "loan").id,
+        mirror = `household.loan.${m.bookId}.${m.ownerId}`;
+      mirrors.set(loan, mirror);
+      mirrors.set(mirror, loan);
+    }
+  const histories = new Map<string, Map<string, bigint>>();
+  for (const { id: operationId } of state.operations) {
+    const touched = new Set<string>();
+    for (const e of entries.get(operationId) ?? [])
+      for (const p of e.postings) {
+        const account = accounts.get(p.accountId);
+        if (!account) continue;
+        const dates = histories.get(account.id) ?? new Map<string, bigint>();
+        const sign = account.kind === "liability" ? -1n : 1n;
+        dates.set(
+          e.date,
+          (dates.get(e.date) ?? 0n) + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) * sign,
+        );
+        histories.set(account.id, dates);
+        touched.add(account.id);
+      }
+    for (const accountId of touched) {
+      const dates = histories.get(accountId)!,
+        paired = histories.get(mirrors.get(accountId) ?? "");
+      let total = 0n,
+        other = 0n;
+      for (const date of [...new Set([...dates.keys(), ...(paired?.keys() ?? [])])].sort()) {
+        total += dates.get(date) ?? 0n;
+        other += paired?.get(date) ?? 0n;
+        check(
+          total >= 0n,
+          "Reversal or date would overdraw an owner debt or processor reserve. Correct its dependent payments first.",
+        );
+        if (mirrors.has(accountId)) {
+          const mirrored = accountId.startsWith("household.loan.") ? total : other,
+            owed = accountId.startsWith("household.loan.") ? other : total;
+          check(
+            mirrored === 0n || mirrored === owed,
+            "Keep the owner loan repayment route consistent with its funding, or correct dependent payments first.",
+          );
+        }
+      }
+    }
+  }
+}
+export function paycheckContributions(state: State, benefitId: string) {
+  return portfolioData(state)
+    .paychecks.filter((p) => !p.voided)
+    .flatMap((p) => p.contributions.filter((c) => c.benefitId === benefitId))
+    .reduce(
+      (sum, c) => ({
+        employee: sum.employee + parseMoney(c.employee),
+        employer: sum.employer + parseMoney(c.employer),
+      }),
+      { employee: 0n, employer: 0n },
+    );
+}
+// Check only bounded integer input at API boundaries; forecast helpers work in exact cents.
+export function forecastHorizon(value: number) {
+  return integer(value, 1, 3660);
+}

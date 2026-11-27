@@ -1,0 +1,16 @@
+[Unit]
+Description=Tillpool household ledger
+After=network.target
+
+[Service]
+Type=simple
+# Adjust both paths for this installation; Node must match .node-version.
+WorkingDirectory=%h/tillpool
+ExecStart=/usr/bin/node build/src/server/main.js --host 127.0.0.1 --port 3000
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,141 @@
+import {
+  DomainError,
+  MAX_RECEIPT_BYTES,
+  MAX_STATE_BYTES,
+  validateReceipt,
+  validateState,
+  type Receipt,
+  type State,
+} from "./domain.js";
+const encoder = new TextEncoder();
+const ITERATIONS = 600000;
+export function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 16384)
+    s += String.fromCharCode(...bytes.subarray(i, i + 16384));
+  return btoa(s);
+}
+export function fromBase64(s: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+export async function checksum(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+export async function makeReceipt(
+  file: { name: string; type: string; size?: number; arrayBuffer(): Promise<ArrayBuffer> },
+  id: string,
+): Promise<Receipt> {
+  if (
+    file.size !== undefined &&
+    (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > MAX_RECEIPT_BYTES)
+  )
+    throw new DomainError("Choose a nonempty evidence file no larger than 2 MB.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length < 1 || bytes.length > MAX_RECEIPT_BYTES)
+    throw new DomainError("Choose a nonempty evidence file no larger than 2 MB.");
+  return validateReceipt({
+    id,
+    name: file.name,
+    type: file.type || "application/octet-stream",
+    size: bytes.length,
+    sha256: await checksum(bytes),
+    data: toBase64(bytes),
+  });
+}
+export async function verifyReceipts(state: State): Promise<void> {
+  for (const source of state.imports)
+    if ((await checksum(new TextEncoder().encode(source.sourceText))) !== source.sha256)
+      throw new DomainError(`CSV checksum failed: ${source.fileName}`);
+  for (const r of state.receipts)
+    if ((await checksum(fromBase64(r.data))) !== r.sha256)
+      throw new DomainError(`Receipt checksum failed: ${r.name}`);
+}
+async function key(
+  password: string,
+  salt: Uint8Array<ArrayBuffer>,
+  usage: KeyUsage[],
+): Promise<CryptoKey> {
+  if (password.length < 12 || password.length > 1024)
+    throw new DomainError("Use a backup passphrase with at least 12 characters.");
+  const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, [
+    "deriveKey",
+  ]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256" },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    usage,
+  );
+}
+export async function encryptBackup(state: State, password: string): Promise<string> {
+  state = validateState(state);
+  await verifyReceipts(state);
+  const salt = crypto.getRandomValues(new Uint8Array(16)),
+    iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode("tillpool-backup:1") },
+    await key(password, salt, ["encrypt"]),
+    encoder.encode(JSON.stringify(state)),
+  );
+  return JSON.stringify(
+    {
+      format: "tillpool-encrypted-backup",
+      version: 1,
+      algorithm: "AES-256-GCM",
+      kdf: "PBKDF2-SHA256",
+      iterations: ITERATIONS,
+      salt: toBase64(salt),
+      iv: toBase64(iv),
+      data: toBase64(new Uint8Array(data)),
+    },
+    null,
+    2,
+  );
+}
+export async function decryptBackup(input: string, password: string): Promise<State> {
+  if (input.length > MAX_STATE_BYTES * 2)
+    throw new DomainError("Backup is too large for this slice.");
+  let e: Record<string, unknown>;
+  try {
+    e = JSON.parse(input) as Record<string, unknown>;
+  } catch {
+    throw new DomainError("Choose a Tillpool encrypted backup file.");
+  }
+  if (
+    !e ||
+    e.format !== "tillpool-encrypted-backup" ||
+    e.version !== 1 ||
+    e.algorithm !== "AES-256-GCM" ||
+    e.kdf !== "PBKDF2-SHA256" ||
+    e.iterations !== ITERATIONS ||
+    typeof e.salt !== "string" ||
+    typeof e.iv !== "string" ||
+    typeof e.data !== "string"
+  )
+    throw new DomainError("Unsupported backup format.");
+  let clear: ArrayBuffer;
+  try {
+    const salt = fromBase64(e.salt),
+      iv = fromBase64(e.iv);
+    if (salt.length !== 16 || iv.length !== 12) throw new Error("Invalid encryption parameters");
+    clear = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv, additionalData: encoder.encode("tillpool-backup:1") },
+      await key(password, salt, ["decrypt"]),
+      fromBase64(e.data),
+    );
+  } catch {
+    throw new DomainError("Could not unlock backup. Check the passphrase and file integrity.");
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(clear));
+  } catch {
+    throw new DomainError("Backup contents are not valid.");
+  }
+  const state = validateState(value);
+  await verifyReceipts(state);
+  return state;
+}

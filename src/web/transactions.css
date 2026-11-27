@@ -1,0 +1,494 @@
+.panel.transaction-filters {
+  padding: 20px;
+  margin-bottom: 24px;
+}
+.transaction-filter-grid .field,
+.transaction-date-filter .field,
+.transaction-search .field {
+  margin-bottom: 0;
+}
+.transaction-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.transaction-date-filter,
+.transaction-search {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin-top: 16px;
+}
+.transaction-search .field {
+  flex: 1;
+}
+.transaction-date-filter .field {
+  min-width: 0;
+}
+.transaction-browser {
+  min-width: 760px;
+  table-layout: fixed;
+}
+.transaction-results {
+  container-type: inline-size;
+}
+.transaction-browser thead th:first-child {
+  width: 110px;
+}
+.transaction-browser thead th:nth-child(n + 5) {
+  width: 145px;
+  text-align: right;
+}
+.transaction-browser :is(.transaction-description, .transaction-accounts, .transaction-category) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.transaction-browser :is(.transaction-accounts, .transaction-category) {
+  font-family: var(--sans);
+}
+.transaction-browser .date-cell {
+  color: var(--muted);
+  text-align: left;
+}
+.transaction-browser .numeric-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.transaction-browser .voided .transaction-amount {
+  text-decoration: none;
+}
+.transaction-browser .voided .transaction-amount > span:last-child {
+  text-decoration: line-through;
+}
+.transaction-summary {
+  margin-bottom: 24px;
+}
+.transaction-summary > .panel-heading > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.transaction-total-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0 0 20px;
+}
+.transaction-total-grid > div {
+  min-width: 0;
+  border-top: 3px solid var(--sand);
+  padding-top: 12px;
+}
+.transaction-total-grid > div:first-child {
+  border-color: #92c4b2;
+  color: var(--seafoam-ink);
+}
+.transaction-total-grid > div:nth-child(2) {
+  border-color: var(--coral);
+  color: var(--coral-ink);
+}
+.transaction-total-grid > div:nth-child(3) {
+  border-color: #8db9d7;
+  color: var(--ocean-ink);
+}
+.transaction-total-grid dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.transaction-total-grid dd {
+  margin: 8px 0 0;
+  font: 500 22px var(--mono);
+  letter-spacing: -0.6px;
+  overflow-wrap: anywhere;
+}
+.transaction-summary p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.transaction-record-amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.transaction-record-amounts span {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.transaction-record-amounts strong {
+  color: var(--ink);
+  font: 500 20px var(--mono);
+}
+.transaction-browser td,
+.transaction-browser th {
+  vertical-align: top;
+}
+.transaction-browser small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.transaction-browser-detail {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.transaction-mobile-label {
+  display: none;
+}
+.transaction-page-actions,
+.transaction-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.transaction-page-actions > :is(a, button),
+.transaction-empty-actions > a {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.transaction-empty-actions {
+  justify-content: center;
+}
+.transaction-more {
+  padding: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.transaction-more p {
+  margin: 0;
+}
+@container (max-width: 760px) {
+  .transaction-browser,
+  .transaction-browser tbody {
+    display: block;
+    min-width: 0;
+    white-space: normal;
+  }
+  /* Keep column headers available to assistive technology in the stacked view. */
+  .transaction-browser thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .transaction-browser .transaction-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    grid-template-areas:
+      "date amount"
+      "description description"
+      "accounts accounts"
+      "category category"
+      "change change";
+    gap: 10px 16px;
+    padding: 18px var(--section-inset, 17px);
+    border-top: 1px solid var(--line);
+  }
+  .transaction-browser .transaction-row:first-child {
+    border-top: 0;
+  }
+  .transaction-browser .transaction-row.voided {
+    background: var(--surface-soft);
+  }
+  .transaction-browser .transaction-row > :is(th, td) {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+    background: transparent;
+  }
+  .transaction-browser .date-cell {
+    grid-area: date;
+    color: var(--muted);
+    font-size: 12px;
+    padding-top: 2px;
+  }
+  .transaction-browser .transaction-description {
+    grid-area: description;
+  }
+  .transaction-browser .payee-button {
+    width: 100%;
+    min-height: 44px;
+    justify-content: space-between;
+    font-size: 14px;
+    padding: 4px 0;
+  }
+  .transaction-browser .payee-button span {
+    flex-shrink: 0;
+    font-size: 18px;
+  }
+  .transaction-browser .transaction-accounts {
+    grid-area: accounts;
+    font-family: var(--sans);
+    line-height: 1.5;
+  }
+  .transaction-browser small {
+    font-size: 12px;
+  }
+  .transaction-browser .transaction-mobile-label {
+    display: block;
+    color: var(--muted);
+    font: 11px var(--sans);
+  }
+  .transaction-browser .transaction-category {
+    grid-area: category;
+    display: grid;
+    gap: 4px;
+    font-family: var(--sans);
+    line-height: 1.5;
+  }
+  .transaction-browser .transaction-amount {
+    grid-area: amount;
+    text-align: right;
+    font-size: 16px;
+  }
+  .transaction-browser .transaction-amount > span:last-child {
+    display: block;
+    margin-top: 4px;
+  }
+  .transaction-browser .transaction-account-change {
+    grid-area: change;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    gap: 0 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    text-align: right;
+  }
+  .transaction-browser .transaction-account-change > .transaction-mobile-label {
+    text-align: left;
+  }
+  .transaction-browser .transaction-account-change small {
+    grid-column: 1 / -1;
+    text-align: right;
+  }
+  .transaction-browser .detail-row,
+  .transaction-browser .detail-row > td {
+    display: block;
+  }
+  .transaction-browser .detail-row > td {
+    padding: 16px var(--section-inset, 17px);
+  }
+  .transaction-browser .transaction-browser-detail {
+    padding: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transaction-browser-detail .entry-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transaction-browser-detail .entry > div {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+}
+@media (max-width: 700px) {
+  .transaction-page-actions {
+    width: 100%;
+  }
+  .transaction-page-actions > :is(a, button) {
+    flex: 1 1 auto;
+  }
+  .transaction-applied-filters > button {
+    min-height: 44px;
+  }
+  .transaction-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .panel.transaction-filters {
+    padding: 16px;
+  }
+  .transaction-date-filter,
+  .transaction-search {
+    flex-wrap: wrap;
+  }
+  .transaction-date-filter .field {
+    flex: 1 1 100px;
+  }
+  .transaction-search .field {
+    flex-basis: 100%;
+  }
+  .transaction-browser-detail {
+    grid-template-columns: 1fr;
+  }
+  .transaction-total-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 16px;
+  }
+}
+@media (max-width: 420px) {
+  .transaction-total-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .transaction-total-grid dd {
+    margin-top: 4px;
+  }
+  .transaction-filter-grid .field:nth-child(1),
+  .transaction-filter-grid .field:nth-child(2),
+  .transaction-filter-grid .field:nth-child(5),
+  .transaction-filter-grid .field:nth-child(6) {
+    grid-column: 1 / -1;
+  }
+}
+.transaction-record {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.transaction-record-heading {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 0 12px 12px;
+}
+.transaction-record-heading h3 {
+  font-size: 17px;
+  margin-bottom: 4px;
+}
+.transaction-record-heading p {
+  margin-bottom: 4px;
+}
+.transaction-record .transaction-browser-detail {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.transaction-record .entry-list {
+  min-width: 0;
+}
+.transaction-record .entry div {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 700px) {
+  .transaction-record .transaction-browser-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.transaction-primary-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(140px, 1fr));
+  gap: 16px;
+  align-items: end;
+}
+.transaction-primary-filters .field {
+  margin: 0;
+  min-width: 0;
+}
+.transaction-primary-filters .transaction-search {
+  margin: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.transaction-primary-filters .transaction-search .field {
+  flex-basis: 100%;
+}
+.transaction-filters-empty .transaction-primary-filters {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 320px;
+}
+.transaction-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.transaction-filter-actions > button {
+  font-size: 11px;
+  padding: 5px 9px;
+}
+.transaction-applied-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.transaction-applied-filters > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--ocean-ink);
+  background: var(--ocean-soft);
+  font-size: 12px;
+  text-align: left;
+}
+.transaction-applied-filters > button:hover {
+  border-color: var(--accent);
+}
+.transaction-applied-filters > button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.transaction-more-filters {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.transaction-more-filters > summary {
+  display: list-item;
+  cursor: pointer;
+  color: var(--accent);
+  padding: 12px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.transaction-more-filters > summary > span {
+  margin-left: 10px;
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
+}
+.transaction-more-filters[open] > summary {
+  margin-bottom: 18px;
+}
+.transaction-more-filters .transaction-filter-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.transaction-total-help {
+  font-size: 12px;
+}
+.transaction-total-help > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 6px 0;
+}
+@media (max-width: 900px) {
+  .transaction-primary-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .transaction-primary-filters .transaction-search {
+    grid-column: 1 / -1;
+  }
+  .transaction-more-filters .transaction-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 420px) {
+  .transaction-more-filters .transaction-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transaction-primary-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

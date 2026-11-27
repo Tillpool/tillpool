@@ -1,0 +1,28 @@
+book_scope,template_key,kind,normal_balance,purpose,tax_workpaper
+any,bank,asset,debit,Actual bank account,no direct tax total
+any,cash,asset,debit,Cash on hand,no direct tax total
+any,credit_card,liability,credit,Actual card liability,no direct tax total
+business,channel_balance,asset,debit,Funds controlled or owed by a channel,recognition review
+business,inventory,asset,debit,Inventory under the selected book policy,COGS workpaper
+business,equipment,asset,debit,Equipment and placed-in-service history,asset workpaper
+business,loan,liability,credit,Borrowed principal,no direct expense total
+business,seller_tax_due,liability,credit,Tax the business controls and owes,sales and use tax workpaper
+business,due_to_owner,liability,credit,Owner-paid costs expected to be reimbursed,no second deduction
+household,due_from_business,asset,debit,Household funding expected to be repaid,no household income total
+business,owner_contribution,equity,credit,Capital contributed by the owner,no revenue total
+business,owner_draw,equity,debit,Funds removed by the owner,no expense total
+business,physical_sales,income,credit,Recognized physical-product revenue,business income workpaper
+business,service_receipts,income,credit,Recognized client service revenue,business income workpaper
+business,partner_royalties,income,credit,Partner earnings under reviewed agreement,business income mapping review
+business,sales_returns,income,debit,Refunds reducing recognized seller revenue,returns workpaper
+business,platform_fees,expense,debit,Platform fees controlled by the business,expense workpaper
+business,payment_fees,expense,debit,Processor and bank charges,expense workpaper
+business,shipping,expense,debit,Shipping costs under reviewed policy,expense or COGS review
+business,supplies,expense,debit,Ordinary consumable costs under reviewed policy,expense or inventory review
+business,advertising,expense,debit,Advertising and promotion,expense workpaper
+business,software_subscriptions,expense,debit,Recurring software service costs,expense review
+business,contractors,expense,debit,Outside services with project and location evidence,expense or development review
+business,development_costs,expense,debit,Book development costs under reviewed policy,development tax adjustment workpaper
+business,loan_interest,expense,debit,Interest separated from principal,interest review
+household,employment,income,credit,Employment income linked to payroll and bank evidence,wage workpaper
+household,living_costs,expense,debit,Personal spending with optional subcategories,no automatic business deduction

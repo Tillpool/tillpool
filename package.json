@@ -1,0 +1,81 @@
+{
+  "name": "tillpool",
+  "version": "0.1.0-test.3",
+  "private": true,
+  "description": "Private financial planning with portable, owner-controlled data",
+  "license": "Apache-2.0",
+  "author": "Tillpool contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bluehexagons/tillpool.git"
+  },
+  "type": "module",
+  "main": "build/src/desktop/main.js",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build:server": "node scripts/clean-server.mjs && tsc -p tsconfig.server.json",
+    "build:web": "vite build --mode service && node scripts/ocr-assets.mjs dist/web && node scripts/precache.mjs dist/web",
+    "build:static": "vite build --mode browser && node scripts/ocr-assets.mjs dist/static && node scripts/precache.mjs dist/static",
+    "build": "npm run build:server && npm run build:ui",
+    "start": "node build/src/server/main.js",
+    "checkpoint": "node scripts/checkpoint.mjs",
+    "test": "npm run build:server && node scripts/test.mjs",
+    "lint": "oxlint --deny-warnings src test scripts vite.config.ts forge.config.mjs",
+    "fmt": "oxfmt src test scripts public vite.config.ts index.html package.json tsconfig*.json .oxlintrc.json .oxfmtrc.json forge.config.mjs",
+    "fmt:check": "oxfmt --check src test scripts public vite.config.ts index.html package.json tsconfig*.json .oxlintrc.json .oxfmtrc.json forge.config.mjs",
+    "check": "npm run typecheck && npm run lint && npm run fmt:check && npm test",
+    "check:browsers": "npm run build && node scripts/browser-check.mjs && node scripts/monthly-browser-check.mjs && node scripts/projection-browser-check.mjs",
+    "check:monthly-browsers": "npm run build && node scripts/monthly-browser-check.mjs",
+    "check:projection-browsers": "npm run build && node scripts/projection-browser-check.mjs",
+    "check:transfers": "npm run build && node scripts/data-transfer-browser-check.mjs",
+    "build:desktop": "node scripts/clean-server.mjs && tsc -p tsconfig.desktop.json && vite build --mode desktop && node scripts/ocr-assets.mjs dist/desktop && node scripts/desktop-assets.mjs",
+    "desktop:install": "node node_modules/electron/install.js",
+    "desktop:dev": "npm run build:desktop && electron .",
+    "desktop:package": "npm run build:desktop && electron-forge package",
+    "desktop:make": "npm run build:desktop && electron-forge make",
+    "check:desktop": "node scripts/desktop-check.mjs",
+    "test:compiled": "node scripts/test.mjs",
+    "build:ui": "npm run build:web && npm run build:static && node scripts/browser-copy.mjs",
+    "verify": "npm run check && npm run build:ui",
+    "audit:dependencies": "npm audit --audit-level=low --include=dev --include=optional --include=peer --registry=https://registry.npmjs.org/",
+    "build:pages": "vite build --mode pages && node scripts/ocr-assets.mjs dist/pages && node scripts/precache.mjs dist/pages --anonymous",
+    "test:pages": "node scripts/pages-browser-check.mjs",
+    "audit:signatures": "node scripts/audit-signatures.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "@noble/hashes": "2.4.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tesseract.js": "7.0.0"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "8.0.1",
+    "@electron-forge/maker-zip": "8.0.1",
+    "@electron-forge/plugin-fuses": "8.0.1",
+    "@electron/asar": "4.3.4",
+    "@electron/fuses": "2.1.3",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.5.0",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "playwright": "1.65.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  },
+  "overrides": {
+    "@electron/asar": {
+      "glob": "14.0.3",
+      "minimatch": "11.0.3"
+    }
+  },
+  "engines": {
+    "node": ">=24.22.3 <25"
+  },
+  "productName": "Tillpool"
+}

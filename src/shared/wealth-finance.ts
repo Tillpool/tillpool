@@ -1,0 +1,541 @@
+import { accountBalance, type Account, type Entry, type Posting, type State } from "./domain.js";
+import { openingFor, paymentAccount, paymentAccounts } from "./accounts.js";
+import type { FinanceEvent, FinanceModule } from "./finance-types.js";
+import { parseMoney } from "./money.js";
+import { check, id, integer, object, text, validDate } from "./validation.js";
+
+export const DEBT_KINDS = ["mortgage", "vehicle", "student", "other"] as const;
+export const ASSET_KINDS = ["retirement", "investment", "property", "vehicle", "other"] as const;
+interface Editable {
+  id: string;
+  /** Last definition operation seen by the editor, or null when creating. */
+  beforeVersion: string | null;
+}
+export interface DebtDefinition extends Editable {
+  name: string;
+  kind: (typeof DEBT_KINDS)[number];
+  lender: string;
+  openingDate: string;
+  openingPrincipal: string;
+  ratePercent: string;
+  termMonths: string;
+  plannedPayment: string;
+  notes: string;
+  archived: boolean;
+}
+export interface AssetDefinition extends Editable {
+  name: string;
+  kind: (typeof ASSET_KINDS)[number];
+  acquiredDate: string;
+  includeInNetWorth: boolean;
+  notes: string;
+  archived: boolean;
+}
+export interface DebtOpening {
+  id: string;
+  debtId: string;
+  date: string;
+  principal: string;
+  memo: string;
+}
+export interface DebtDraw {
+  id: string;
+  debtId: string;
+  date: string;
+  amount: string;
+  accountId: string;
+  memo: string;
+}
+export interface DebtPayment {
+  id: string;
+  debtId: string;
+  date: string;
+  principal: string;
+  interest: string;
+  fees: string;
+  total: string;
+  accountId: string;
+  memo: string;
+}
+export interface AssetValuation extends Editable {
+  assetId: string;
+  date: string;
+  amount: string;
+  notes: string;
+  excluded: boolean;
+}
+export interface AssetContribution extends Editable {
+  assetId: string;
+  date: string;
+  employee: string;
+  employer: string;
+  notes: string;
+  excluded: boolean;
+}
+export interface WealthValues {
+  "wealth-debt": DebtDefinition;
+  "wealth-asset": AssetDefinition;
+  "debt-opening": DebtOpening;
+  "debt-draw": DebtDraw;
+  "debt-payment": DebtPayment;
+  "asset-valuation": AssetValuation;
+  "asset-contribution": AssetContribution;
+}
+export type WealthKind = keyof WealthValues;
+const financialKinds = ["debt-opening", "debt-draw", "debt-payment"] as const;
+type MovementKind = (typeof financialKinds)[number];
+type Movement = {
+  [K in MovementKind]: { id: string; type: K; value: WealthValues[K] };
+}[MovementKind];
+const fields: Record<WealthKind, readonly string[]> = {
+  "wealth-debt": [
+    "id",
+    "beforeVersion",
+    "name",
+    "kind",
+    "lender",
+    "openingDate",
+    "openingPrincipal",
+    "ratePercent",
+    "termMonths",
+    "plannedPayment",
+    "notes",
+    "archived",
+  ],
+  "wealth-asset": [
+    "id",
+    "beforeVersion",
+    "name",
+    "kind",
+    "acquiredDate",
+    "includeInNetWorth",
+    "notes",
+    "archived",
+  ],
+  "debt-opening": ["id", "debtId", "date", "principal", "memo"],
+  "debt-draw": ["id", "debtId", "date", "amount", "accountId", "memo"],
+  "debt-payment": [
+    "id",
+    "debtId",
+    "date",
+    "principal",
+    "interest",
+    "fees",
+    "total",
+    "accountId",
+    "memo",
+  ],
+  "asset-valuation": ["id", "beforeVersion", "assetId", "date", "amount", "notes", "excluded"],
+  "asset-contribution": [
+    "id",
+    "beforeVersion",
+    "assetId",
+    "date",
+    "employee",
+    "employer",
+    "notes",
+    "excluded",
+  ],
+};
+const isFinancial = (kind: string): kind is MovementKind =>
+  (financialKinds as readonly string[]).includes(kind);
+/** Typed projections of validated event values. */
+function latest<K extends WealthKind>(
+  state: Pick<State, "financeEvents">,
+  kind: K,
+): WealthValues[K][] {
+  const rows = new Map<string, WealthValues[K]>();
+  for (const e of state.financeEvents)
+    if (e.type === kind) rows.set(String(e.value.id), e.value as unknown as WealthValues[K]);
+  return [...rows.values()];
+}
+export function wealthData(state: Pick<State, "financeEvents">) {
+  return {
+    debts: latest(state, "wealth-debt"),
+    assets: latest(state, "wealth-asset"),
+    valuations: latest(state, "asset-valuation"),
+    contributions: latest(state, "asset-contribution"),
+    openings: latest(state, "debt-opening"),
+    draws: latest(state, "debt-draw"),
+    payments: latest(state, "debt-payment"),
+  };
+}
+export function wealthVersion(
+  state: Pick<State, "financeEvents">,
+  kind: WealthKind,
+  entityId: string,
+) {
+  for (let i = state.financeEvents.length - 1; i >= 0; i--) {
+    const e = state.financeEvents[i]!;
+    if (e.type === kind && e.value.id === entityId) return e.id;
+  }
+  return null;
+}
+export const debtAccountId = (debtId: string) => `household.debt.${debtId}`;
+const active = (s: Pick<State, "voids">, eventId: string) =>
+  !s.voids.some((v) => v.targetId === eventId);
+function movements(state: Pick<State, "financeEvents">): Movement[] {
+  return state.financeEvents.filter((e) => isFinancial(e.type)) as unknown as Movement[];
+}
+function amount(value: unknown, positive = false) {
+  const n = parseMoney(text(value, "USD amount", 30));
+  check(!positive || n > 0n, "Amount must be greater than zero.");
+  return n;
+}
+function bool(value: unknown) {
+  check(typeof value === "boolean", "Expected a boolean.");
+}
+function dated(state: State, value: unknown) {
+  const date = validDate(value);
+  check(date >= state.openingDate, "Date precedes this workspace's opening date.");
+  return date;
+}
+function editable(state: State, event: FinanceEvent, kind: WealthKind) {
+  const p = event.value;
+  check(
+    p.beforeVersion === null || typeof p.beforeVersion === "string",
+    "Invalid editor baseline.",
+  );
+  if (p.beforeVersion !== null) id(p.beforeVersion);
+  check(
+    p.beforeVersion === wealthVersion(state, kind, String(p.id)),
+    "This definition changed. Reopen it before saving.",
+  );
+  check(
+    !state.financeEvents.some((e) => e.type !== kind && e.value.id === p.id),
+    "This record ID is already in use.",
+  );
+  check(p.id !== event.id, "Use a separate operation ID for editable records.");
+}
+function validate(state: State, event: FinanceEvent) {
+  const kind = event.type as WealthKind;
+  check(Object.hasOwn(fields, kind), "Unknown wealth workflow.");
+  const p = object(event.value),
+    expected = fields[kind];
+  check(
+    Object.keys(p).length === expected.length && expected.every((key) => Object.hasOwn(p, key)),
+    "Invalid wealth fields.",
+  );
+  id(p.id);
+  if (isFinancial(kind)) {
+    check(p.id === event.id, "Financial record identity must match its operation.");
+    check(
+      !state.financeEvents.some((e) => e.value.id === p.id),
+      "This financial record ID is already in use.",
+    );
+  } else editable(state, event, kind);
+  const data = wealthData(state);
+  if (kind === "wealth-debt") {
+    check(String(p.id).length <= 60, "Debt ID is too long.");
+    text(p.name, "Debt name", 100);
+    text(p.lender, "Lender", 140);
+    check(DEBT_KINDS.includes(p.kind as DebtDefinition["kind"]), "Choose a debt type.");
+    dated(state, p.openingDate);
+    amount(p.openingPrincipal);
+    text(p.ratePercent, "Rate", 8, true);
+    check(
+      p.ratePercent === "" ||
+        /^(0|[1-9]\d?)(\.\d{1,4})?$/.test(String(p.ratePercent)) ||
+        p.ratePercent === "100",
+      "Use a rate between 0 and 100 percent, with at most four decimals.",
+    );
+    text(p.termMonths, "Term", 4, true);
+    if (p.termMonths !== "") {
+      check(/^[1-9]\d{0,3}$/.test(String(p.termMonths)), "Use a term in whole months.");
+      integer(Number(p.termMonths), 1, 1200);
+    }
+    if (p.plannedPayment !== "") amount(p.plannedPayment);
+    else text(p.plannedPayment, "Planned payment", 30, true);
+    text(p.notes, "Notes", 2000, true);
+    bool(p.archived);
+    const before = data.debts.find((d) => d.id === p.id);
+    if (before && data.openings.some((o) => o.debtId === p.id))
+      check(
+        before.openingDate === p.openingDate && before.openingPrincipal === p.openingPrincipal,
+        "Opening terms are locked after recording the liability; void and replace a mistaken debt.",
+      );
+  } else if (kind === "wealth-asset") {
+    text(p.name, "Asset name", 100);
+    check(ASSET_KINDS.includes(p.kind as AssetDefinition["kind"]), "Choose an asset type.");
+    dated(state, p.acquiredDate);
+    bool(p.includeInNetWorth);
+    bool(p.archived);
+    text(p.notes, "Notes", 2000, true);
+    const before = data.assets.find((a) => a.id === p.id);
+    if (before)
+      check(
+        before.acquiredDate === p.acquiredDate,
+        "The asset start date is immutable; archive and create a replacement if needed.",
+      );
+    if (data.contributions.some((c) => c.assetId === p.id))
+      check(
+        p.kind === "investment" || p.kind === "retirement",
+        "Assets with contribution history must remain investment or retirement assets.",
+      );
+  } else if (isFinancial(kind)) {
+    id(p.debtId);
+    const debt = data.debts.find((d) => d.id === p.debtId);
+    check(debt && !debt.archived, "Choose an active household debt.");
+    const date = dated(state, p.date);
+    check(date >= debt.openingDate, "Debt activity cannot precede its opening.");
+    text(p.memo, "Memo", 2000, true);
+    if (kind === "debt-opening") {
+      amount(p.principal);
+      check(
+        p.date === debt.openingDate && p.principal === debt.openingPrincipal,
+        "Opening must match the debt definition's date and principal.",
+      );
+      check(
+        !data.openings.some((o) => o.debtId === debt.id && active(state, o.id)),
+        "This debt already has an active opening.",
+      );
+    } else {
+      id(p.accountId);
+      const account = paymentAccount(state, p.accountId, "household", "bank");
+      check(
+        date >= openingFor(state, account).date,
+        "Debt activity precedes the bank account opening.",
+      );
+      if (kind === "debt-draw") amount(p.amount, true);
+      else {
+        const principal = amount(p.principal),
+          interest = amount(p.interest),
+          fees = amount(p.fees);
+        check(
+          amount(p.total, true) === principal + interest + fees,
+          "Payment total must equal principal plus interest plus fees exactly.",
+        );
+      }
+    }
+    checkDebtTimeline(
+      [...movements(state).filter((e) => active(state, e.id)), event as unknown as Movement],
+      debt.id,
+    );
+  } else {
+    id(p.assetId);
+    const asset = data.assets.find((a) => a.id === p.assetId);
+    check(asset && !asset.archived, "Choose an active household asset.");
+    const date = dated(state, p.date);
+    check(date >= asset.acquiredDate, "Asset history cannot precede its start date.");
+    text(p.notes, "Notes", 2000, true);
+    bool(p.excluded);
+    const prior =
+      kind === "asset-valuation"
+        ? data.valuations.find((v) => v.id === p.id)
+        : data.contributions.find((v) => v.id === p.id);
+    if (prior) check(prior.assetId === p.assetId, "A snapshot cannot be moved to another asset.");
+    if (kind === "asset-valuation") {
+      amount(p.amount);
+      check(
+        p.excluded ||
+          !data.valuations.some(
+            (v) => v.id !== p.id && v.assetId === p.assetId && v.date === date && !v.excluded,
+          ),
+        "An included valuation already exists on this date. Edit that snapshot.",
+      );
+    } else {
+      check(
+        asset.kind === "investment" || asset.kind === "retirement",
+        "Contribution metadata belongs to investment or retirement assets.",
+      );
+      check(
+        amount(p.employee) + amount(p.employer) > 0n,
+        "Enter an employee or employer contribution.",
+      );
+    }
+  }
+}
+/** Check every dated prefix, including zero-principal openings and interest-only payments. */
+function checkDebtTimeline(rows: Movement[], debtId: string) {
+  const relevant = rows.filter((e) => e.value.debtId === debtId);
+  check(
+    relevant.filter((e) => e.type === "debt-opening").length <= 1,
+    "Duplicate active debt opening.",
+  );
+  let opened = false,
+    balance = 0n;
+  for (const e of relevant.sort((a, b) => a.value.date.localeCompare(b.value.date))) {
+    if (e.type === "debt-opening") {
+      opened = true;
+      balance += parseMoney(e.value.principal);
+    } else {
+      check(
+        opened,
+        "Record the debt opening first; void dependent payments and draws before its opening.",
+      );
+      balance +=
+        e.type === "debt-draw" ? parseMoney(e.value.amount) : -parseMoney(e.value.principal);
+    }
+    check(balance >= 0n, "Debt principal would be overpaid. Correct dependent payments first.");
+  }
+}
+function validateHistory(state: State) {
+  const byId = new Map(movements(state).map((e) => [e.id, e])),
+    reversals = new Map(state.voids.map((v) => [v.id, v.targetId])),
+    visible = new Map<string, Movement>();
+  // Replay reversals in operation order: a later reversal cannot excuse an invalid earlier one.
+  for (const operation of state.operations) {
+    const event = byId.get(operation.id),
+      target = byId.get(reversals.get(operation.id) ?? "");
+    if (event) visible.set(event.id, event);
+    if (target) visible.delete(target.id);
+    const debtId = event?.value.debtId ?? target?.value.debtId;
+    if (debtId) checkDebtTimeline([...visible.values()], debtId);
+  }
+}
+function accounts(state: State): Account[] {
+  return wealthData(state).debts.map((d) => ({
+    id: debtAccountId(d.id),
+    bookId: "household",
+    name: `Debt principal: ${d.id}`,
+    kind: "liability" as const,
+  }));
+}
+function entries(_state: State, event: FinanceEvent): Entry[] {
+  if (!isFinancial(event.type)) return [];
+  const e = event as unknown as Movement,
+    v = e.value,
+    debt = debtAccountId(v.debtId),
+    postings: Posting[] = [];
+  const post = (accountId: string, side: Posting["side"], value: string) => {
+    const n = parseMoney(value);
+    if (n) postings.push({ accountId, side, cents: n.toString() });
+  };
+  if (e.type === "debt-opening") {
+    post(debt, "credit", e.value.principal);
+    post("household.equity", "debit", e.value.principal);
+  } else if (e.type === "debt-draw") {
+    post(e.value.accountId, "debit", e.value.amount);
+    post(debt, "credit", e.value.amount);
+  } else {
+    post(debt, "debit", e.value.principal);
+    post("household.expense", "debit", e.value.interest);
+    post("household.expense", "debit", e.value.fees);
+    post(e.value.accountId, "credit", e.value.total);
+  }
+  if (!postings.length) return [];
+  return [
+    {
+      id: `${e.id}.wealth`,
+      bookId: "household",
+      date: v.date,
+      memo:
+        v.memo.trim().slice(0, 200) ||
+        (e.type === "debt-opening"
+          ? "Opening household debt"
+          : e.type === "debt-draw"
+            ? "Household debt draw"
+            : "Household debt payment"),
+      kind: "portfolio",
+      linkId: e.id,
+      postings,
+    },
+  ];
+}
+export function debtBalance(state: State, debtId: string, through: string): bigint {
+  validDate(through);
+  return movements(state)
+    .filter((e) => e.value.debtId === debtId && e.value.date <= through && active(state, e.id))
+    .reduce(
+      (sum, e) =>
+        sum +
+        (e.type === "debt-opening"
+          ? parseMoney(e.value.principal)
+          : e.type === "debt-draw"
+            ? parseMoney(e.value.amount)
+            : -parseMoney(e.value.principal)),
+      0n,
+    );
+}
+export function valuationAt(state: State, assetId: string, through: string) {
+  validDate(through);
+  return wealthData(state)
+    .valuations.filter((v) => v.assetId === assetId && !v.excluded && v.date <= through)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+}
+export function contributionBalance(state: State, assetId: string, through: string) {
+  validDate(through);
+  return wealthData(state)
+    .contributions.filter((v) => v.assetId === assetId && !v.excluded && v.date <= through)
+    .reduce(
+      (sum, v) => ({
+        employee: sum.employee + parseMoney(v.employee),
+        employer: sum.employer + parseMoney(v.employer),
+      }),
+      { employee: 0n, employer: 0n },
+    );
+}
+export function netWorth(state: State, through: string) {
+  validDate(through);
+  const data = wealthData(state),
+    cashAccounts = paymentAccounts(state, "household");
+  const bank = cashAccounts
+      .filter((a) => a.kind === "asset")
+      .reduce((n, a) => n + accountBalance(state, a.id, { through }), 0n),
+    cards = cashAccounts
+      .filter((a) => a.kind === "liability")
+      .reduce((n, a) => n + accountBalance(state, a.id, { through }), 0n);
+  const assets = data.assets
+      .filter((a) => a.acquiredDate <= through)
+      .map((asset) => ({ asset, valuation: valuationAt(state, asset.id, through) })),
+    estimates = assets.filter((a) => a.asset.includeInNetWorth && a.valuation),
+    assetTotal = estimates.reduce((n, a) => n + parseMoney(a.valuation!.amount), 0n),
+    debts = data.debts
+      .filter((d) => d.openingDate <= through)
+      .map((debt) => ({
+        debt,
+        balance: debtBalance(state, debt.id, through),
+        opened: data.openings.some(
+          (o) => o.debtId === debt.id && o.date <= through && active(state, o.id),
+        ),
+      })),
+    debtTotal = debts.reduce((n, d) => n + d.balance, 0n);
+  return {
+    through,
+    bank,
+    cards,
+    assetTotal,
+    debtTotal,
+    total: bank - cards + assetTotal - debtTotal,
+    assets,
+    debts,
+    omittedAssets: assets.filter((a) => !a.asset.includeInNetWorth || !a.valuation),
+    pendingDebts: debts.filter((d) => !d.opened),
+    excludedAccounts: state.accounts.filter(
+      (a) => !cashAccounts.some((c) => c.id === a.id) && !a.id.startsWith("household.debt."),
+    ),
+  };
+}
+export const module: FinanceModule = {
+  kinds: Object.keys(fields),
+  financialKinds,
+  validate,
+  entries,
+  accounts,
+  validateHistory,
+  records(state) {
+    const names = new Map(wealthData(state).debts.map((d) => [d.id, d.name]));
+    return movements(state).map((e) => ({
+      id: e.id,
+      type: e.type === "debt-payment" ? "repayment" : "transfer",
+      label:
+        e.type === "debt-opening"
+          ? "Opening debt (no cash)"
+          : e.type === "debt-draw"
+            ? "Debt draw"
+            : "Debt payment",
+      date: e.value.date,
+      description: names.get(e.value.debtId) ?? e.value.debtId,
+      category: "Household debt",
+      memo: e.value.memo,
+      reference: e.value.debtId,
+      cents: parseMoney(
+        e.type === "debt-payment"
+          ? e.value.total
+          : e.type === "debt-draw"
+            ? e.value.amount
+            : e.value.principal,
+      ).toString(),
+    }));
+  },
+};

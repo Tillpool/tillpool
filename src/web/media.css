@@ -1,0 +1,385 @@
+.media-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.media-metrics > div {
+  padding: 1.2rem;
+  border: 1px solid var(--border, var(--line-strong));
+  border-radius: 10px;
+  background: var(--panel, #fff);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.media-metrics strong {
+  font-size: 1.7rem;
+  line-height: 1.2;
+}
+.media-metrics small,
+.media-metrics span {
+  color: var(--muted, var(--muted));
+  font-size: 0.85rem;
+}
+.media-details,
+.media-retention,
+.media-library,
+.media-review,
+.media-activity {
+  margin-bottom: 1.25rem;
+}
+.media-details summary,
+.media-activity summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0.5rem 0;
+}
+.media-retention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem;
+}
+.media-retention > div {
+  flex: 1 1 280px;
+}
+.media-retention form {
+  display: flex;
+  align-items: end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.media-retention p {
+  margin: 0.35rem 0;
+}
+.media-retention > .quiet {
+  flex-basis: 100%;
+}
+.media-retention .field {
+  margin: 0;
+}
+.media-retention h2 {
+  margin: 0;
+}
+.media-tabs,
+.media-bulk,
+.media-actions,
+.media-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+.media-tabs {
+  margin-bottom: 1.25rem;
+}
+.media-tabs button[aria-pressed="true"] {
+  background: var(--seafoam);
+  color: var(--seafoam-ink);
+  border-color: #78a28a;
+}
+.media-tabs button {
+  min-height: 44px;
+}
+.media-tabs button > span {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font: 11px/1.6 var(--mono);
+}
+.media-tabs button[aria-pressed="true"] > span {
+  background: var(--surface);
+  color: var(--seafoam-ink);
+}
+.media-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+  align-items: end;
+}
+.media-filters .field {
+  margin: 0;
+  min-width: 0;
+}
+.media-selection {
+  justify-content: space-between;
+  padding: 1rem 0;
+}
+.media-selection label,
+.media-check {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 44px;
+}
+.media-selection input,
+.media-check input,
+.media-row > summary > input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.media-bulk {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+.media-confirm {
+  padding: 1rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  margin: 0.75rem 0;
+}
+.media-confirm h3 {
+  margin: 0;
+}
+.media-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem;
+}
+.media-preset .field {
+  margin: 0;
+  flex: 1 1 160px;
+}
+.media-row {
+  border-top: 1px solid var(--line);
+}
+.media-row > summary {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  cursor: pointer;
+  min-height: 80px;
+  padding: 0.8rem 0.25rem;
+  list-style: none;
+}
+.media-name {
+  flex: 1;
+  min-width: 0;
+}
+.media-name strong,
+.media-name small,
+.media-row-size small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.media-name small,
+.media-row-size small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-top: 0.3rem;
+}
+.media-row-size {
+  min-width: 120px;
+  text-align: right;
+}
+.media-row .pill {
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  max-width: 180px;
+}
+.media-row-body {
+  padding: 0.5rem 0.5rem 1.2rem 2rem;
+  overflow-wrap: anywhere;
+}
+.media-row-body code {
+  word-break: break-all;
+}
+.media-comparison {
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0.8rem 0;
+}
+.media-comparison figure {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+}
+.media-comparison img,
+.media-comparison video {
+  max-width: 100%;
+  max-height: 480px;
+  object-fit: contain;
+  background: #f4f6f8;
+}
+.media-comparison figcaption {
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.media-text pre {
+  white-space: pre-wrap;
+  max-height: 400px;
+  overflow: auto;
+  background: var(--surface-soft);
+  padding: 1rem;
+}
+.media-text summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+.media-progress {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  background: #edf4f0;
+  overflow-wrap: anywhere;
+}
+.media-progress p {
+  margin: 0.4rem 0 0;
+}
+.media-activity details {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.media-activity li {
+  padding: 0.5rem 0;
+}
+.media-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.2rem;
+}
+.media-overview > div {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+.media-overview p {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+}
+.media-review {
+  scroll-margin-top: 1rem;
+}
+.media-review textarea {
+  min-height: 220px;
+}
+.media-library button,
+.media-review button {
+  min-height: 44px;
+}
+@media (max-width: 1050px) {
+  .media-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .media-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .media-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .media-filters > .field:first-child,
+  .media-filters > .field:nth-child(2) {
+    grid-column: 1/-1;
+  }
+  .media-metrics {
+    gap: 0.6rem;
+  }
+  .media-metrics > div {
+    padding: 0.9rem;
+  }
+  .media-metrics strong {
+    font-size: 1.35rem;
+  }
+  .media-row > summary {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+  .media-row > summary .media-name {
+    flex-basis: calc(100% - 40px);
+  }
+  .media-row-size {
+    text-align: left;
+    margin-left: 30px;
+    flex: 1;
+    min-width: 0;
+  }
+  .media-row .pill {
+    font-size: 0.75rem;
+  }
+  .media-row-body {
+    padding: 0.5rem 0 1rem;
+  }
+  .media-retention form,
+  .media-retention form .field {
+    width: 100%;
+  }
+  .media-retention form button {
+    width: 100%;
+    min-height: 44px;
+  }
+  .media-overview {
+    align-items: start;
+    flex-direction: column;
+  }
+  .media-bulk button {
+    flex: 1 1 150px;
+  }
+  .media-actions button {
+    flex: 1 1 160px;
+  }
+  .media-tabs button {
+    flex: 1 1 90px;
+  }
+  .media-progress {
+    align-items: start;
+    flex-direction: column;
+  }
+  .media-review .alert {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .media-review .alert p {
+    margin: 0;
+  }
+  .media-review .alert button {
+    width: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+  .media-selection {
+    align-items: start;
+    flex-direction: column;
+  }
+}
+
+.media-bulk button {
+  white-space: normal;
+  text-overflow: clip;
+  line-height: 1.4;
+  overflow: visible;
+}
+.media-review pre {
+  white-space: pre-wrap;
+  max-height: 300px;
+  overflow: auto;
+  background: var(--surface-soft);
+  padding: 1rem;
+}
+.media-review details summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0.6rem 0;
+}
+
+@media (max-width: 480px) {
+  .media-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

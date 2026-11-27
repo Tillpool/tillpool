@@ -1,0 +1,1015 @@
+import { taxWages, taxWageStale, taxWageSummary, WAGE_BOXES } from "./tax-wages.js";
+import type { State } from "./domain.js";
+import type { FinanceEvent, FinanceModule } from "./finance-types.js";
+import { transactionRecords } from "./transactions.js";
+import { workspaceData, intakeTransactionIds } from "./workspace.js";
+import {
+  canonical,
+  check,
+  id,
+  integer,
+  object,
+  signedCents,
+  text,
+  validDate,
+} from "./validation.js";
+import { decimal } from "./money.js";
+import { TAX_REFERENCES, TAX_REFERENCE_REVIEWED } from "./tax-references.js";
+
+interface Editable {
+  id: string;
+  beforeVersion: string | null;
+  notes: string;
+  sourceItemId: string;
+}
+export interface TaxYear extends Editable {
+  year: number;
+  filingStatus:
+    | "unknown"
+    | "single"
+    | "joint"
+    | "separate"
+    | "head-of-household"
+    | "surviving-spouse";
+  personIds: string[];
+  residency: "unknown" | "full-year-mo" | "part-year-mo" | "nonresident-mo";
+}
+export interface TaxActivity extends Editable {
+  yearId: string;
+  kind: "business" | "rental";
+  name: string;
+  personId: string;
+  bookId: string;
+  classification: "sole-proprietor" | "single-member-llc" | "direct-property" | "needs-review";
+  location: string;
+  ownership: string;
+  availableDate: string;
+  rentalDays: number | null;
+  personalDays: number | null;
+  priorDepreciationCents: string | null;
+  suspendedLossCents: string | null;
+  archived: boolean;
+}
+export const TAX_LINES = [
+  {
+    id: "c-advertising",
+    label: "Schedule C · Advertising",
+    schedule: "business",
+    group: "expense",
+  },
+  {
+    id: "c-commissions",
+    label: "Schedule C · Commissions and fees",
+    schedule: "business",
+    group: "expense",
+  },
+  {
+    id: "c-contract-labor",
+    label: "Schedule C · Contract labor",
+    schedule: "business",
+    group: "expense",
+  },
+  {
+    id: "c-insurance",
+    label: "Schedule C · Insurance other than health",
+    schedule: "business",
+    group: "expense",
+  },
+  {
+    id: "c-legal",
+    label: "Schedule C · Legal and professional services",
+    schedule: "business",
+    group: "expense",
+  },
+  { id: "c-office", label: "Schedule C · Office expense", schedule: "business", group: "expense" },
+  {
+    id: "c-rent",
+    label: "Schedule C · Rent or lease payments",
+    schedule: "business",
+    group: "expense",
+  },
+  {
+    id: "c-repairs",
+    label: "Schedule C · Repairs and maintenance",
+    schedule: "business",
+    group: "expense",
+  },
+  { id: "c-supplies", label: "Schedule C · Supplies", schedule: "business", group: "expense" },
+  {
+    id: "c-taxes",
+    label: "Schedule C · Taxes and licenses",
+    schedule: "business",
+    group: "expense",
+  },
+  {
+    id: "c-travel",
+    label: "Schedule C · Travel · reviewed amount",
+    schedule: "business",
+    group: "expense",
+  },
+  {
+    id: "c-meals",
+    label: "Schedule C · Deductible meals · reviewed amount",
+    schedule: "business",
+    group: "expense",
+  },
+  { id: "c-utilities", label: "Schedule C · Utilities", schedule: "business", group: "expense" },
+  { id: "c-wages", label: "Schedule C · Wages", schedule: "business", group: "expense" },
+  {
+    id: "c-other",
+    label: "Schedule C · Other expenses · detail in notes",
+    schedule: "business",
+    group: "expense",
+  },
+
+  { id: "receipts", label: "Business receipts", schedule: "business", group: "income" },
+  {
+    id: "business-costs",
+    label: "Business expenses (detail in notes)",
+    schedule: "business",
+    group: "expense",
+  },
+  { id: "cogs", label: "Cost of goods sold · reviewed", schedule: "business", group: "expense" },
+  { id: "rent", label: "Rent received", schedule: "rental", group: "income" },
+  { id: "advertising", label: "Advertising", schedule: "rental", group: "expense" },
+  { id: "travel", label: "Auto and travel · reviewed", schedule: "rental", group: "expense" },
+  { id: "cleaning", label: "Cleaning and maintenance", schedule: "rental", group: "expense" },
+  { id: "commissions", label: "Commissions", schedule: "rental", group: "expense" },
+  { id: "insurance", label: "Insurance", schedule: "rental", group: "expense" },
+  { id: "legal", label: "Legal and professional fees", schedule: "rental", group: "expense" },
+  { id: "management", label: "Management fees", schedule: "rental", group: "expense" },
+  {
+    id: "mortgage-interest",
+    label: "Mortgage interest · reviewed",
+    schedule: "rental",
+    group: "expense",
+  },
+  {
+    id: "other-interest",
+    label: "Other interest · reviewed",
+    schedule: "rental",
+    group: "expense",
+  },
+  { id: "repairs", label: "Repairs", schedule: "rental", group: "expense" },
+  { id: "supplies", label: "Supplies", schedule: "rental", group: "expense" },
+  { id: "taxes", label: "Taxes · reviewed", schedule: "rental", group: "expense" },
+  { id: "utilities", label: "Utilities", schedule: "rental", group: "expense" },
+  {
+    id: "other-rental",
+    label: "Other rental expenses (detail in notes)",
+    schedule: "rental",
+    group: "expense",
+  },
+  {
+    id: "depreciation",
+    label: "Annual depreciation · reviewed input",
+    schedule: "both",
+    group: "expense",
+  },
+  {
+    id: "excluded",
+    label: "Outside income/expenses · deposits, principal or capital",
+    schedule: "both",
+    group: "excluded",
+  },
+] as const;
+export interface TaxWorkpaper extends Editable {
+  contextVersion: string;
+  activityId: string;
+  line: (typeof TAX_LINES)[number]["id"];
+  amountCents: string;
+  transactionId: string;
+  sourceBookId: string;
+  sourceFingerprint: string;
+  status: "draft" | "reviewed" | "excluded";
+}
+export interface TaxPayment extends Editable {
+  contextVersion: string;
+  yearId: string;
+  jurisdiction: "federal" | "missouri";
+  kind: "estimated" | "extension" | "return" | "refund" | "credit";
+  date: string;
+  amountCents: string;
+  period: string;
+  confirmation: string;
+  transactionId: string;
+  sourceBookId: string;
+  sourceFingerprint: string;
+  status: "draft" | "reviewed" | "excluded";
+}
+export interface TaxValues {
+  "tax-year": TaxYear;
+  "tax-activity": TaxActivity;
+  "tax-workpaper": TaxWorkpaper;
+  "tax-payment": TaxPayment;
+}
+export type TaxKind = keyof TaxValues;
+const common = ["id", "beforeVersion", "notes", "sourceItemId"];
+const FIELDS: Record<TaxKind, string[]> = {
+  "tax-year": [...common, "year", "filingStatus", "personIds", "residency"],
+  "tax-activity": [
+    ...common,
+    "yearId",
+    "kind",
+    "name",
+    "personId",
+    "bookId",
+    "classification",
+    "location",
+    "ownership",
+    "availableDate",
+    "rentalDays",
+    "personalDays",
+    "priorDepreciationCents",
+    "suspendedLossCents",
+    "archived",
+  ],
+  "tax-workpaper": [
+    ...common,
+    "contextVersion",
+    "activityId",
+    "line",
+    "amountCents",
+    "transactionId",
+    "sourceBookId",
+    "sourceFingerprint",
+    "status",
+  ],
+  "tax-payment": [
+    ...common,
+    "contextVersion",
+    "yearId",
+    "jurisdiction",
+    "kind",
+    "date",
+    "amountCents",
+    "period",
+    "confirmation",
+    "transactionId",
+    "sourceBookId",
+    "sourceFingerprint",
+    "status",
+  ],
+};
+export function taxRows<K extends TaxKind>(
+  state: Pick<State, "financeEvents">,
+  kind: K,
+): TaxValues[K][] {
+  const rows = new Map<string, TaxValues[K]>();
+  for (const e of state.financeEvents)
+    if (e.type === kind) rows.set(String(e.value.id), e.value as unknown as TaxValues[K]);
+  return [...rows.values()];
+}
+export function taxVersion(
+  state: Pick<State, "financeEvents">,
+  kind: TaxKind,
+  target: string,
+): string | null {
+  for (let i = state.financeEvents.length - 1; i >= 0; i--) {
+    const e = state.financeEvents[i]!;
+    if (e.type === kind && e.value.id === target) return e.id;
+  }
+  return null;
+}
+export const taxLine = (line: string) => TAX_LINES.find((l) => l.id === line);
+/** Content relevant to a preparation review; filing/processing status and links are separate. */
+export function taxEvidenceFingerprint(state: State, itemId: string): string {
+  if (!itemId) return "";
+  for (let i = state.workspaceChanges.length - 1; i >= 0; i--) {
+    const c = state.workspaceChanges[i]!;
+    if (c.type !== "intake" || c.value.id !== itemId) continue;
+    const item = c.value;
+    return canonical({
+      id: item.id,
+      title: item.title,
+      text: item.text,
+      kind: item.kind,
+      bookId: item.bookId,
+      personId: item.personId,
+      documents: item.documents,
+      instructions: item.instructions,
+    });
+  }
+  return "missing";
+}
+export function taxEvidenceContext(state: State, kind: TaxKind, value: TaxValues[TaxKind]) {
+  const activity =
+    kind === "tax-workpaper"
+      ? taxRows(state, "tax-activity").find((a) => a.id === (value as TaxWorkpaper).activityId)
+      : undefined;
+  const yearId = "yearId" in value ? value.yearId : activity?.yearId;
+  const year = taxRows(state, "tax-year").find((y) => y.id === yearId);
+  return {
+    source: taxEvidenceFingerprint(state, value.sourceItemId),
+    parent: canonical({
+      year: taxEvidenceFingerprint(state, year?.sourceItemId ?? ""),
+      activity: taxEvidenceFingerprint(state, activity?.sourceItemId ?? ""),
+    }),
+  };
+}
+/** Audit order supplies the saved evidence baseline, including for existing schema-14 records. */
+export function taxEvidenceStale(state: State, kind: TaxKind, value: TaxValues[TaxKind]): boolean {
+  const event = [...state.financeEvents]
+    .reverse()
+    .find((e) => e.type === kind && e.value.id === value.id);
+  if (!event) return false;
+  const index = state.operations.findIndex((o) => o.id === event.id);
+  if (index < 0) return true;
+  const before = new Set(state.operations.slice(0, index).map((o) => o.id));
+  const prefix = {
+    ...state,
+    financeEvents: state.financeEvents.filter((e) => before.has(e.id)),
+    workspaceChanges: state.workspaceChanges.filter((c) => before.has(c.id)),
+  };
+  return (
+    canonical(taxEvidenceContext(prefix, kind, event.value as unknown as TaxValues[TaxKind])) !==
+    canonical(taxEvidenceContext(state, kind, value))
+  );
+}
+export function taxContextVersion(state: State, value: TaxWorkpaper | TaxPayment): string {
+  const activity =
+    "activityId" in value
+      ? taxRows(state, "tax-activity").find((a) => a.id === value.activityId)
+      : undefined;
+  const yearId = "yearId" in value ? value.yearId : (activity?.yearId ?? "");
+  return canonical({
+    year: taxVersion(state, "tax-year", yearId),
+    activity: activity ? taxVersion(state, "tax-activity", activity.id) : null,
+  });
+}
+export function taxSourceFingerprint(state: State, transactionId: string): string {
+  const r = transactionRecords(state).find((r) => r.id === transactionId);
+  if (!r) return "";
+  return canonical({
+    id: r.id,
+    date: r.date,
+    cents: r.cents,
+    voided: r.voided,
+    entries: state.entries
+      .filter((e) => e.kind !== "void" && e.linkId === transactionId)
+      .map((e) => ({ bookId: e.bookId, date: e.date, postings: e.postings })),
+  });
+}
+/** Signed ledger contribution. Uses actual book postings, never a mixed transaction's gross. */
+export function taxSourceAmount(
+  state: State,
+  transactionId: string,
+  bookId: string,
+  group: "income" | "expense" | "excluded",
+): bigint {
+  const r = transactionRecords(state).find((r) => r.id === transactionId);
+  if (!r || r.voided || !r.bookIds.includes(bookId)) return 0n;
+  if (group === "excluded") return BigInt(r.cents);
+  const accounts = new Set(
+    state.accounts.filter((a) => a.bookId === bookId && a.kind === group).map((a) => a.id),
+  );
+  return state.entries
+    .filter((e) => e.kind !== "void" && e.linkId === transactionId && e.bookId === bookId)
+    .reduce(
+      (sum, e) =>
+        sum +
+        e.postings.reduce(
+          (n, p) =>
+            n +
+            (accounts.has(p.accountId)
+              ? BigInt(p.cents) * ((p.side === "credit") === (group === "income") ? 1n : -1n)
+              : 0n),
+          0n,
+        ),
+      0n,
+    );
+}
+/** Cash direction for actual paid amounts; a transfer's two books remain distinct. */
+export function taxPaymentSourceAmount(
+  state: State,
+  transactionId: string,
+  bookId: string,
+  refund: boolean,
+): bigint {
+  const r = transactionRecords(state).find((r) => r.id === transactionId);
+  if (!r || r.voided) return 0n;
+  const banks = new Set(
+    state.accounts.filter((a) => a.bookId === bookId && a.paymentType === "bank").map((a) => a.id),
+  );
+  return state.entries
+    .filter((e) => e.kind !== "void" && e.linkId === transactionId && e.bookId === bookId)
+    .reduce(
+      (sum, e) =>
+        sum +
+        e.postings.reduce(
+          (n, p) =>
+            n +
+            (banks.has(p.accountId)
+              ? BigInt(p.cents) * ((p.side === "debit") === refund ? 1n : -1n)
+              : 0n),
+          0n,
+        ),
+      0n,
+    );
+}
+const abs = (n: bigint) => (n < 0n ? -n : n);
+function oneOf(value: unknown, options: readonly string[], message: string) {
+  check(typeof value === "string" && options.includes(value), message);
+}
+function optionalId(value: unknown) {
+  return value === "" ? "" : id(value);
+}
+function validateSource(state: State, v: TaxWorkpaper | TaxPayment) {
+  optionalId(v.transactionId);
+  optionalId(v.sourceBookId);
+  text(v.sourceFingerprint, "Source version", 100000, true);
+  const before =
+    "activityId" in v
+      ? taxRows(state, "tax-workpaper").find((w) => w.id === v.id)
+      : taxRows(state, "tax-payment").find((p) => p.id === v.id);
+  // Excluding a retained, now-voided source must remain possible without rewriting its evidence.
+  if (
+    v.status === "excluded" &&
+    before &&
+    before.transactionId === v.transactionId &&
+    before.sourceBookId === v.sourceBookId &&
+    before.sourceFingerprint === v.sourceFingerprint
+  )
+    return;
+  if (!v.transactionId) {
+    check(
+      v.sourceBookId === "" && v.sourceFingerprint === "",
+      "Clear the source book and version for a manual entry.",
+    );
+    return;
+  }
+  const source = transactionRecords(state).find((r) => r.id === v.transactionId);
+  check(
+    source && !source.voided && source.bookIds.includes(v.sourceBookId),
+    "Choose an active transaction and its participating book.",
+  );
+  check(
+    v.sourceFingerprint === taxSourceFingerprint(state, v.transactionId),
+    "This source changed. Review and select it again.",
+  );
+}
+function validate(state: State, event: FinanceEvent) {
+  const kind = event.type as TaxKind,
+    p = object(event.value),
+    keys = FIELDS[kind];
+  check(
+    keys && Object.keys(p).length === keys.length && keys.every((k) => Object.hasOwn(p, k)),
+    "Invalid tax preparation fields.",
+  );
+  id(p.id);
+  check(p.id !== event.id, "Use a separate operation ID for tax preparation changes.");
+  check(
+    p.beforeVersion === null || typeof p.beforeVersion === "string",
+    "Invalid tax editor version.",
+  );
+  check(
+    p.beforeVersion === taxVersion(state, kind, String(p.id)),
+    "This tax record changed. Reopen it before saving.",
+  );
+  text(p.notes, "Notes", 4000, true);
+  optionalId(p.sourceItemId);
+  if (p.sourceItemId)
+    check(
+      workspaceData(state).inbox.some((i) => i.id === p.sourceItemId),
+      "Choose an existing inbox item.",
+    );
+  const years = taxRows(state, "tax-year"),
+    activities = taxRows(state, "tax-activity");
+  if (kind === "tax-year") {
+    const v = p as unknown as TaxYear;
+    integer(v.year, 1900, 9998);
+    oneOf(
+      v.filingStatus,
+      ["unknown", "single", "joint", "separate", "head-of-household", "surviving-spouse"],
+      "Choose a filing status.",
+    );
+    oneOf(
+      v.residency,
+      ["unknown", "full-year-mo", "part-year-mo", "nonresident-mo"],
+      "Choose a Missouri residency status.",
+    );
+    check(
+      Array.isArray(v.personIds) &&
+        v.personIds.length >= 1 &&
+        v.personIds.length <= 2 &&
+        new Set(v.personIds).size === v.personIds.length,
+      "Choose one or two distinct people for this preparation profile.",
+    );
+    const people = workspaceData(state).people;
+    for (const person of v.personIds)
+      check(
+        people.some((p) => p.id === id(person)),
+        "Choose an existing household member.",
+      );
+    check(
+      v.filingStatus === "unknown" || v.personIds.length === (v.filingStatus === "joint" ? 2 : 1),
+      "A joint profile needs two people; other filing profiles need one.",
+    );
+    check(
+      !years.some((y) => y.id !== v.id && y.year === v.year),
+      "A preparation profile already exists for this year.",
+    );
+    check(
+      taxWages(state)
+        .filter((w) => w.yearId === v.id)
+        .every((w) => v.personIds.includes(w.personId)),
+      "Keep members associated with annual wage history in this profile.",
+    );
+    const before = years.find((y) => y.id === v.id);
+    if (before)
+      check(before.year === v.year, "Keep the original tax year; create a separate year instead.");
+    check(
+      activities.filter((a) => a.yearId === v.id).every((a) => v.personIds.includes(a.personId)),
+      "Keep people associated with existing activities in this profile.",
+    );
+    return;
+  }
+  if (kind === "tax-activity") {
+    const v = p as unknown as TaxActivity,
+      year = years.find((y) => y.id === v.yearId);
+    check(year, "Create a tax-year profile first.");
+    oneOf(v.kind, ["business", "rental"], "Choose a business or rental activity.");
+    text(v.name, "Activity name", 140);
+    id(v.personId);
+    check(year.personIds.includes(v.personId), "Choose a person from this tax profile.");
+    optionalId(v.bookId);
+    if (v.bookId)
+      check(
+        state.books.some((b) => b.id === v.bookId),
+        "Choose an existing book.",
+      );
+    if (v.kind === "business")
+      check(
+        state.books.some((b) => b.id === v.bookId && b.kind === "business"),
+        "Choose a business book.",
+      );
+    oneOf(
+      v.classification,
+      v.kind === "business"
+        ? ["sole-proprietor", "single-member-llc", "needs-review"]
+        : ["direct-property", "single-member-llc", "needs-review"],
+      "Choose a supported classification or Needs review.",
+    );
+    text(v.location, "Location", 300, true);
+    text(v.ownership, "Ownership and reporting notes", 1000, true);
+    if (v.availableDate !== "") validDate(v.availableDate);
+    for (const days of [v.rentalDays, v.personalDays])
+      if (days !== null)
+        integer(
+          days,
+          0,
+          year.year % 4 === 0 && (year.year % 100 !== 0 || year.year % 400 === 0) ? 366 : 365,
+        );
+    if (v.rentalDays !== null && v.personalDays !== null)
+      check(
+        v.rentalDays + v.personalDays <=
+          (new Date(Date.UTC(year.year, 1, 29)).getUTCMonth() === 1 ? 366 : 365),
+        "Rental and personal-use days cannot exceed the year.",
+      );
+    for (const amount of [v.priorDepreciationCents, v.suspendedLossCents])
+      if (amount !== null)
+        check(BigInt(signedCents(amount)) >= 0n, "Opening amounts cannot be negative.");
+    check(typeof v.archived === "boolean", "Choose an archive status.");
+    const before = activities.find((a) => a.id === v.id);
+    if (before)
+      check(
+        before.yearId === v.yearId && before.kind === v.kind && before.bookId === v.bookId,
+        "Keep this activity's original year, schedule and book; create another activity for a change.",
+      );
+    return;
+  }
+  const v = p as unknown as TaxWorkpaper | TaxPayment;
+  text(v.contextVersion, "Tax context version", 1000);
+  check(
+    v.contextVersion === taxContextVersion(state, v),
+    "The tax profile or activity changed. Reopen this draft before saving.",
+  );
+  oneOf(v.status, ["draft", "reviewed", "excluded"], "Choose a review status.");
+  signedCents(v.amountCents);
+  if (v.status === "reviewed")
+    check(
+      v.sourceItemId || v.notes.trim(),
+      "Add source evidence or an explanation before marking this reviewed.",
+    );
+  validateSource(state, v);
+  if (kind === "tax-workpaper") {
+    const w = v as TaxWorkpaper,
+      activity = activities.find((a) => a.id === w.activityId),
+      line = taxLine(w.line);
+    check(activity, "Choose an existing activity.");
+    const before = taxRows(state, kind).find((w) => w.id === v.id);
+    if (!before || w.status !== "excluded")
+      check(
+        !activity.archived,
+        "Restore this activity before adding or reviewing workpaper lines.",
+      );
+    check(
+      !before || before.activityId === w.activityId,
+      "Keep the original activity; exclude and replace the line instead.",
+    );
+    check(
+      line && (line.schedule === "both" || line.schedule === activity.kind),
+      "Choose a line for this activity's schedule.",
+    );
+    if (!w.transactionId || w.status === "excluded") return;
+    const year = years.find((y) => y.id === activity.yearId)!;
+    const source = transactionRecords(state).find((r) => r.id === w.transactionId)!;
+    check(
+      Number(source.date.slice(0, 4)) === year.year,
+      "Linked workpaper transactions must fall in this tax year. Use a documented manual adjustment for timing differences.",
+    );
+    if (activity.bookId)
+      check(activity.bookId === w.sourceBookId, "Choose a source in this activity's book.");
+    const capacity = taxSourceAmount(state, w.transactionId, w.sourceBookId, line.group),
+      amount = BigInt(w.amountCents);
+    check(
+      capacity !== 0n && (amount === 0n || capacity > 0n === amount > 0n),
+      "Use an amount with the same direction as the source's income or expense.",
+    );
+    const used = taxRows(state, kind)
+      .filter(
+        (other) =>
+          other.id !== w.id &&
+          other.status !== "excluded" &&
+          other.transactionId === w.transactionId &&
+          other.sourceBookId === w.sourceBookId &&
+          taxLine(other.line)?.group === line.group &&
+          activities.find((a) => a.id === other.activityId)?.yearId === activity.yearId,
+      )
+      .reduce((n, w) => n + abs(BigInt(w.amountCents)), 0n);
+    check(
+      used + abs(amount) <= abs(capacity),
+      "This source amount is already allocated. Reduce another workpaper line or use the remaining amount.",
+    );
+  } else {
+    const payment = v as TaxPayment,
+      year = years.find((y) => y.id === payment.yearId);
+    check(year, "Choose an existing tax-year profile.");
+    oneOf(payment.jurisdiction, ["federal", "missouri"], "Choose a tax authority.");
+    oneOf(
+      payment.kind,
+      ["estimated", "extension", "return", "refund", "credit"],
+      "Choose a payment type.",
+    );
+    validDate(payment.date);
+    text(payment.period, "Period", 100, true);
+    text(payment.confirmation, "Confirmation", 300, true);
+    check(BigInt(payment.amountCents) > 0n, "Record a positive payment or credit amount.");
+    const before = taxRows(state, kind).find((p) => p.id === payment.id);
+    check(
+      !before || before.yearId === payment.yearId,
+      "Keep the original tax year; exclude and replace a mistaken payment.",
+    );
+    if (!payment.transactionId || payment.status === "excluded") return;
+    check(
+      transactionRecords(state).find((r) => r.id === payment.transactionId)?.date === payment.date,
+      "Use the linked bank transaction's date, or clear the link for a documented manual effective date.",
+    );
+    check(
+      payment.kind !== "credit",
+      "An overpayment credit has no new bank movement. Clear the transaction link.",
+    );
+    const capacity = taxPaymentSourceAmount(
+      state,
+      payment.transactionId,
+      payment.sourceBookId,
+      payment.kind === "refund",
+    );
+    const used = taxRows(state, kind)
+      .filter(
+        (p) =>
+          p.id !== payment.id &&
+          p.status !== "excluded" &&
+          p.transactionId === payment.transactionId &&
+          p.sourceBookId === payment.sourceBookId,
+      )
+      .reduce((n, p) => n + BigInt(p.amountCents), 0n);
+    check(
+      used + BigInt(payment.amountCents) <= capacity,
+      "Linked payments exceed this transaction's bank movement or use the wrong cash direction.",
+    );
+  }
+}
+export function taxSourceStale(state: State, value: TaxWorkpaper | TaxPayment): boolean {
+  return (
+    value.contextVersion !== taxContextVersion(state, value) ||
+    taxEvidenceStale(state, "activityId" in value ? "tax-workpaper" : "tax-payment", value) ||
+    (!!value.transactionId &&
+      value.sourceFingerprint !== taxSourceFingerprint(state, value.transactionId))
+  );
+}
+export function taxWorkpaperSummary(state: State, activityId: string) {
+  const lines = taxRows(state, "tax-workpaper").filter((w) => w.activityId === activityId),
+    totals = { income: 0n, expense: 0n, excluded: 0n };
+  for (const w of lines)
+    if (w.status !== "excluded") totals[taxLine(w.line)!.group] += BigInt(w.amountCents);
+  return {
+    lines,
+    ...totals,
+    net: totals.income - totals.expense,
+    needsReview: lines.filter(
+      (w) => w.status !== "excluded" && (w.status !== "reviewed" || taxSourceStale(state, w)),
+    ).length,
+  };
+}
+export function taxPreparationIssues(state: State, yearId: string, activityId?: string): string[] {
+  const year = taxRows(state, "tax-year").find((y) => y.id === yearId);
+  if (!year) return ["Create this year's preparation profile."];
+  const issues = [
+    "Workpaper amounts are preparation inputs before limitations. Use the separate bounded projection review for supported annual federal/Missouri estimates; depreciation and allowed losses require separate calculations.",
+    "Transaction coverage and manual-summary overlap require review; these workpapers do not certify a complete return.",
+  ];
+  if (year.filingStatus === "unknown" || year.residency === "unknown")
+    issues.push("Confirm filing status and Missouri residency.");
+  if (taxEvidenceStale(state, "tax-year", year))
+    issues.push(
+      "Annual-profile evidence changed. Review the profile and its supporting inbox item.",
+    );
+  if (year.residency === "part-year-mo" || year.residency === "nonresident-mo")
+    issues.push("Missouri allocation and residency treatment need separate review.");
+  const activities = taxRows(state, "tax-activity").filter(
+    (a) => a.yearId === yearId && (!activityId || a.id === activityId),
+  );
+  if (!activities.length) issues.push("Add the business and rental activities for this year.");
+  for (const a of activities) {
+    if (taxEvidenceStale(state, "tax-activity", a))
+      issues.push(`${a.name}: supporting evidence changed. Review the activity details.`);
+    if (a.kind === "rental" && a.personalDays !== null && a.personalDays > 0)
+      issues.push(`${a.name}: personal use needs allocation and loss-limit review.`);
+    if (a.classification === "needs-review")
+      issues.push(`${a.name}: review the tax classification.`);
+    if (!a.ownership.trim()) issues.push(`${a.name}: confirm ownership and reporting treatment.`);
+    if (
+      a.kind === "rental" &&
+      (!a.availableDate ||
+        !a.location ||
+        a.rentalDays === null ||
+        a.personalDays === null ||
+        a.priorDepreciationCents === null ||
+        a.suspendedLossCents === null)
+    )
+      issues.push(
+        `${a.name}: complete property use, location, prior depreciation and loss history. Unknown is not zero.`,
+      );
+    const report = taxWorkpaperSummary(state, a.id);
+    if (
+      a.kind === "business" &&
+      report.lines.some((w) => w.status !== "excluded" && w.line === "business-costs")
+    )
+      issues.push(
+        `${a.name}: classify general business expenses into Schedule C categories; they are not automatically Other expenses.`,
+      );
+    if (!report.lines.length) issues.push(`${a.name}: no workpaper lines recorded.`);
+    if (report.needsReview)
+      issues.push(
+        `${a.name}: ${report.needsReview} workpaper line(s) need review or have changed sources.`,
+      );
+  }
+  const payments = taxRows(state, "tax-payment").filter(
+    (p) => p.yearId === yearId && p.status !== "excluded",
+  );
+  if (!activityId && payments.some((p) => p.status !== "reviewed" || taxSourceStale(state, p)))
+    issues.push("Review draft payments or changed payment sources.");
+  if (!activityId) {
+    const wages = taxWages(state).filter((w) => w.yearId === yearId && w.status !== "excluded");
+    if (!wages.length)
+      issues.push("Confirm whether annual W-2 wage statements are needed; none are recorded.");
+    if (wages.some((w) => w.status !== "reviewed" || taxWageStale(state, w)))
+      issues.push("Review draft annual wage facts, unknown boxes or changed wage evidence.");
+    issues.push(
+      "Confirm every employer and all W-2 boxes, state/local rows and W-2c corrections; supported box totals do not establish complete wage coverage.",
+    );
+  }
+  return issues;
+}
+export function taxPreparationSnapshot(state: State, yearId: string, createdAt: string) {
+  const year = taxRows(state, "tax-year").find((y) => y.id === yearId);
+  check(year, "Choose a tax year.");
+  const activities = taxRows(state, "tax-activity").filter((a) => a.yearId === yearId),
+    ids = new Set(activities.map((a) => a.id));
+  const lines = taxRows(state, "tax-workpaper").filter((w) => ids.has(w.activityId)),
+    payments = taxRows(state, "tax-payment").filter((p) => p.yearId === yearId);
+  const wages = taxWages(state).filter((w) => w.yearId === yearId);
+  const allIds = new Set([
+    ...wages.map((w) => w.id),
+    year.id,
+    ...ids,
+    ...lines.map((w) => w.id),
+    ...payments.map((p) => p.id),
+  ]);
+  const history = state.financeEvents.filter((e) => allIds.has(String(e.value.id))),
+    transactionIds = new Set(
+      history.map((e) => String(e.value.transactionId ?? "")).filter(Boolean),
+    ),
+    itemIds = new Set(history.map((e) => String(e.value.sourceItemId ?? "")).filter(Boolean));
+  for (const c of state.workspaceChanges)
+    if (c.type === "intake" && intakeTransactionIds(c.value).some((id) => transactionIds.has(id)))
+      itemIds.add(c.value.id);
+  const receiptIds = new Set(
+    [...state.purchases, ...state.incomes, ...state.householdTransactions]
+      .filter((r) => transactionIds.has(r.id))
+      .flatMap((r) => r.receiptIds),
+  );
+  const sourceVoids = state.voids.filter((v) => transactionIds.has(v.targetId)),
+    entryIds = new Set([...transactionIds, ...sourceVoids.map((v) => v.id)]),
+    entries = state.entries.filter((e) => entryIds.has(e.linkId)),
+    bookIds = new Set([
+      ...history.flatMap((e) => [String(e.value.bookId ?? ""), String(e.value.sourceBookId ?? "")]),
+      ...entries.map((e) => e.bookId),
+    ]),
+    personIds = new Set(
+      history.flatMap((e) => [
+        String(e.value.personId ?? ""),
+        ...(Array.isArray(e.value.personIds) ? e.value.personIds.map(String) : []),
+      ]),
+    ),
+    accountIds = new Set(entries.flatMap((e) => e.postings.map((p) => p.accountId))),
+    order = new Map(state.operations.map((o, i) => [o.id, i]));
+  return {
+    format: "FINTAX01",
+    schemaVersion: state.schemaVersion,
+    workspaceId: state.id,
+    revision: state.revision,
+    createdAt,
+    scope: "Preparation records only; not a return, estimate, backup or filing certification.",
+    year: { ...year, sourceChanged: taxEvidenceStale(state, "tax-year", year) },
+    activities: activities.map((a) => ({
+      ...a,
+      sourceChanged: taxEvidenceStale(state, "tax-activity", a),
+    })),
+    people: workspaceData(state).people.filter((p) => personIds.has(p.id)),
+    books: state.books.filter((b) => bookIds.has(b.id)),
+    accounts: state.accounts.filter((a) => accountIds.has(a.id)),
+    lines: lines.map((w) => ({ ...w, sourceChanged: taxSourceStale(state, w) })),
+    payments: payments.map((p) => ({ ...p, sourceChanged: taxSourceStale(state, p) })),
+    wages: wages.map((w) => ({ ...w, sourceChanged: taxWageStale(state, w) })),
+    wageSummary: taxWageSummary(state, yearId),
+    issues: taxPreparationIssues(state, yearId),
+    history: history.map((e) => ({ ...e, operationIndex: order.get(e.id) })),
+    sources: transactionRecords(state).filter((r) => transactionIds.has(r.id)),
+    entries,
+    sourceVoids,
+    receipts: state.receipts
+      .filter((r) => receiptIds.has(r.id))
+      .map(({ data: _data, ...ref }) => ref),
+    evidence: workspaceData(state).inbox.filter((i) => itemIds.has(i.id)),
+    evidenceHistory: state.workspaceChanges
+      .filter((c) => c.type === "intake" && itemIds.has(String(c.value.id)))
+      .map((c) => ({ ...c, operationIndex: order.get(c.id) })),
+    references: TAX_REFERENCES,
+    referencesReviewed: TAX_REFERENCE_REVIEWED,
+  };
+}
+export function taxWorkpapersCsv(state: State, yearId: string): string {
+  const snapshot = taxPreparationSnapshot(state, yearId, "");
+  const rows: (string | { number: string })[][] = [
+    [
+      "Year",
+      "Activity",
+      "Schedule",
+      "Line",
+      "USD",
+      "Review",
+      "Source changed",
+      "Transaction ID",
+      "Source book",
+      "Inbox item",
+      "Notes",
+      "Activity ID",
+      "Reporting member",
+      "Reporting member ID",
+      "Source book name",
+    ],
+  ];
+  for (const w of snapshot.lines) {
+    const a = snapshot.activities.find((a) => a.id === w.activityId)!;
+    rows.push([
+      String(snapshot.year.year),
+      a.name,
+      a.kind === "rental" ? "E" : "C",
+      taxLine(w.line)!.label,
+      { number: decimal(w.amountCents) },
+      w.status,
+      w.sourceChanged ? "yes" : "no",
+      w.transactionId,
+      w.sourceBookId,
+      w.sourceItemId,
+      w.notes,
+      a.id,
+      snapshot.people.find((p) => p.id === a.personId)?.name ?? a.personId,
+      a.personId,
+      snapshot.books.find((b) => b.id === w.sourceBookId)?.name ?? w.sourceBookId,
+    ]);
+  }
+  return csv(rows);
+}
+export function taxPaymentsCsv(state: State, yearId: string): string {
+  const snapshot = taxPreparationSnapshot(state, yearId, "");
+  const rows: (string | { number: string })[][] = [
+    [
+      "Tax year",
+      "Payment / effective date",
+      "Authority",
+      "Type",
+      "Period",
+      "USD",
+      "Review",
+      "Source changed",
+      "Confirmation",
+      "Transaction ID",
+      "Source book ID",
+      "Source book name",
+      "Inbox item ID",
+      "Notes",
+      "Payment ID",
+    ],
+  ];
+  const types: Record<TaxPayment["kind"], string> = {
+    estimated: "Estimated payment",
+    extension: "Extension payment",
+    return: "Return balance payment",
+    refund: "Refund received",
+    credit: "Prior-year overpayment applied",
+  };
+  for (const p of snapshot.payments)
+    rows.push([
+      String(snapshot.year.year),
+      p.date,
+      p.jurisdiction === "federal" ? "U.S. federal" : "Missouri",
+      types[p.kind],
+      p.period,
+      { number: decimal(p.amountCents) },
+      p.status,
+      p.sourceChanged ? "yes" : "no",
+      p.confirmation,
+      p.transactionId,
+      p.sourceBookId,
+      snapshot.books.find((b) => b.id === p.sourceBookId)?.name ?? p.sourceBookId,
+      p.sourceItemId,
+      p.notes,
+      p.id,
+    ]);
+  return csv(rows);
+}
+export function taxWagesCsv(state: State, yearId: string): string {
+  const s = taxPreparationSnapshot(state, yearId, "");
+  const rows: (string | { number: string })[][] = [
+    [
+      "Year",
+      "Member",
+      "Member ID",
+      "Employer",
+      "Statement reference",
+      "Statement type",
+      ...WAGE_BOXES.map((b) => `${b.label} USD`),
+      "Review",
+      "Source changed",
+      "Inbox item ID",
+      "Notes",
+      "Wage record ID",
+    ],
+  ];
+  for (const w of s.wages)
+    rows.push([
+      String(s.year.year),
+      s.people.find((p) => p.id === w.personId)?.name ?? w.personId,
+      w.personId,
+      w.employer,
+      w.statementReference,
+      w.statementKind,
+      ...WAGE_BOXES.map((b) => (w[b.key] === null ? "unknown" : { number: decimal(w[b.key]!) })),
+      w.status,
+      w.sourceChanged ? "yes" : "no",
+      w.sourceItemId,
+      w.notes,
+      w.id,
+    ]);
+  return csv(rows);
+}
+function csv(rows: (string | { number: string })[][]): string {
+  return (
+    rows
+      .map((row) =>
+        row
+          .map((cell) => {
+            const value =
+              typeof cell === "string"
+                ? /^[\s]*[=+@-]/.test(cell) || /^[\t\r\n]/.test(cell)
+                  ? `'${cell}`
+                  : cell
+                : cell.number;
+            return `"${value.replaceAll('"', '""')}"`;
+          })
+          .join(","),
+      )
+      .join("\r\n") + "\r\n"
+  );
+}
+export const module: FinanceModule = {
+  kinds: Object.keys(FIELDS),
+  financialKinds: [],
+  validate,
+  entries: () => [],
+  accounts: () => [],
+  records: () => [],
+};

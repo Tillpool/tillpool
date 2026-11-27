@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 220" fill="none">
+  <defs>
+    <linearGradient id="sunset" x1="288" y1="18" x2="288" y2="178" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F7DDA1"/>
+      <stop offset="0.65" stop-color="#EFB18F"/>
+      <stop offset="1" stop-color="#D78B89"/>
+    </linearGradient>
+  </defs>
+  <circle cx="288" cy="98" r="80" fill="url(#sunset)"/>
+  <path d="M24 124c56-19 88-8 146 0s80-19 140-8 68 20 106 6v82H24Z" fill="#D9EAF2"/>
+  <path d="M24 158c45-16 77 2 121 3 63 0 88-30 149-22 48 6 70 30 122 13v52H24Z" fill="#9FC8DD"/>
+  <path d="M36 193c61-23 97 16 157-1s88-12 125 0c32 10 58 9 86-1" stroke="#6EA5BF" stroke-width="2" stroke-linecap="round"/>
+  <ellipse cx="58" cy="200" rx="23" ry="4" fill="#80ADC1"/>
+  <ellipse cx="379" cy="200" rx="27" ry="4" fill="#80ADC1"/>
+  <g fill="#70A6A6">
+    <path d="M61 174c-20-1-34-10-39-26 19 0 33 10 39 26Z"/>
+    <path d="M61 149c-22 0-37-12-41-29 20 0 36 10 41 29Z"/>
+    <path d="M61 149c1-23 9-37 25-44 0 20-8 35-25 44Z"/>
+    <path d="M43 94c-16-3-24-14-25-29 17 3 27 15 25 29Z"/>
+  </g>
+  <path d="M58 198c3-9 4-16 3-24 1-9 2-17 0-25-2-19-9-38-18-55" stroke="#397685" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#578A9A">
+    <path d="M375 171c13-13 27-17 42-12-11 14-25 19-42 12Z"/>
+    <path d="M376 152c-19-6-29-19-28-36 17 4 27 17 28 36Z"/>
+    <path d="M391 104c-8-16-6-29 6-42 8 16 5 30-6 42Z"/>
+  </g>
+  <path d="M379 198c-3-10-4-18-4-27-1-7 0-13 1-19 2-16 8-32 15-48" stroke="#3C6B83" stroke-width="3" stroke-linecap="round"/>
+  <g id="blue-reef-fish">
+    <path d="M181 108c7-14 18-22 33-23l9 24" fill="#63B5CB"/>
+    <path d="m190 105 5-10m6 10 4-14m7 15 1-13" stroke="#398DAA" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="m194 131 9 15c9-3 15-8 17-15" fill="#E9987C"/>
+    <path d="m173 116-30-17 6 20-6 20 30-17Z" fill="#E9987C"/>
+    <path d="m149 108 19 11-19 11" stroke="#C97864" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M167 119c17-25 53-29 83-3l4 4c-29 26-67 23-87-1Z" fill="#2E7E9E"/>
+    <path d="M167 119c24 12 56 14 87 1-29 26-67 23-87-1Z" fill="#7AC2CD"/>
+    <path d="M190 103c-3 8-2 17 3 23m12-28c-4 10-4 21 1 32" stroke="#D9EAF2" stroke-width="4"/>
+    <path d="m203 119 14-5-7 15c-5-1-8-5-7-10Z" fill="#F2BD62"/>
+    <path d="M231 111c-4 4-5 10-2 15" stroke="#246780" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="239" cy="113" r="3.2" fill="#FFF7DE"/>
+    <circle cx="239.5" cy="113" r="1.8" fill="#173C55"/>
+  </g>
+  <g id="gold-fish">
+    <path d="m342 164 18-14-3 14 3 14-18-10Z" fill="#63B5CB"/>
+    <path d="m355 156-9 10 9 6" stroke="#398DAA" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M315 155c4-9 12-12 20-10l-1 13" fill="#DB9A49"/>
+    <path d="m320 177 10 8 6-11" fill="#E9987C"/>
+    <path d="M298 165c14-19 35-22 49 1-15 20-37 19-49-1Z" fill="#F2BD62"/>
+    <path d="M298 165c15 7 32 8 49 1-15 20-37 19-49-1Z" fill="#F8E7B9"/>
+    <path d="m324 163 10 3-9 7c-3-3-4-6-1-10Z" fill="#D88369"/>
+    <path d="M315 159c3 4 3 8 1 12" stroke="#CC9649" stroke-width="1.2" stroke-linecap="round"/>
+    <circle cx="307" cy="162" r="2.4" fill="#FFF7DE"/>
+    <circle cx="306.7" cy="162" r="1.4" fill="#173C55"/>
+  </g>
+  <g id="coral-minnow">
+    <path d="m101 180-13-9 2 9-2 9 13-7Z" fill="#DB9A49"/>
+    <path d="m108 176 7-8 6 9m-12 8 7 6 5-7" fill="#D88369"/>
+    <path d="M97 180c12-11 27-11 41 0-13 11-29 11-41 0Z" fill="#E9987C"/>
+    <path d="M97 180c13 4 27 4 41 0-13 11-29 11-41 0Z" fill="#F8E7B9"/>
+    <path d="m112 179 8-1-4 7" fill="#C97864"/>
+    <circle cx="130" cy="178.5" r="1.5" fill="#173C55"/>
+  </g>
+  <g id="bubbles" stroke="#5691AE" stroke-width="1.5">
+    <circle cx="261" cy="100" r="3.5"/>
+    <circle cx="268" cy="84" r="2"/>
+    <circle cx="291" cy="147" r="2.5"/>
+  </g>
+  <g id="gulls" fill="#5D8EAA">
+    <path d="M93 76c6-9 13-9 19-2 6-9 14-11 22-5-9-3-16 2-22 11-6-8-12-10-19-4Z"/>
+    <path d="M306 52c5-7 11-7 15-1 5-6 11-7 17-3-7-1-12 2-17 8-4-6-9-7-15-4Z"/>
+  </g>
+</svg>

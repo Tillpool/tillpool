@@ -1,0 +1,404 @@
+{
+  "schemaVersion": 15,
+  "id": "legacy-dataset",
+  "name": "Legacy household",
+  "createdAt": "2026-10-12T12:00:00Z",
+  "currency": "USD",
+  "revision": 4,
+  "books": [
+    {
+      "id": "household",
+      "name": "Legacy household",
+      "owner": "Alex & Sam",
+      "kind": "household"
+    },
+    {
+      "id": "business-a",
+      "name": "Legacy studio",
+      "owner": "Alex",
+      "kind": "business"
+    },
+    {
+      "id": "business-b",
+      "name": "Legacy shop",
+      "owner": "Sam",
+      "kind": "business"
+    }
+  ],
+  "accounts": [
+    {
+      "id": "household.bank",
+      "bookId": "household",
+      "name": "Main checking",
+      "kind": "asset",
+      "paymentType": "bank",
+      "baseName": "Main checking",
+      "openingDate": "2026-10-12",
+      "openingCents": "30000"
+    },
+    {
+      "id": "household.card",
+      "bookId": "household",
+      "name": "Main credit card",
+      "kind": "liability",
+      "paymentType": "card",
+      "baseName": "Main credit card",
+      "openingDate": "2026-10-12",
+      "openingCents": "0"
+    },
+    {
+      "id": "household.expense",
+      "bookId": "household",
+      "name": "Personal spending",
+      "kind": "expense"
+    },
+    {
+      "id": "household.equity",
+      "bookId": "household",
+      "name": "Opening balance / owner funding",
+      "kind": "equity"
+    },
+    {
+      "id": "business-a.bank",
+      "bookId": "business-a",
+      "name": "Business checking",
+      "kind": "asset",
+      "paymentType": "bank",
+      "baseName": "Business checking",
+      "openingDate": "2026-10-12",
+      "openingCents": "0"
+    },
+    {
+      "id": "business-a.card",
+      "bookId": "business-a",
+      "name": "Business credit card",
+      "kind": "liability",
+      "paymentType": "card",
+      "baseName": "Business credit card",
+      "openingDate": "2026-10-12",
+      "openingCents": "0"
+    },
+    {
+      "id": "business-a.expense",
+      "bookId": "business-a",
+      "name": "Operating expenses",
+      "kind": "expense"
+    },
+    {
+      "id": "business-a.equity",
+      "bookId": "business-a",
+      "name": "Opening balance / owner funding",
+      "kind": "equity"
+    },
+    {
+      "id": "business-b.bank",
+      "bookId": "business-b",
+      "name": "Business checking",
+      "kind": "asset",
+      "paymentType": "bank",
+      "baseName": "Business checking",
+      "openingDate": "2026-10-12",
+      "openingCents": "0"
+    },
+    {
+      "id": "business-b.card",
+      "bookId": "business-b",
+      "name": "Business credit card",
+      "kind": "liability",
+      "paymentType": "card",
+      "baseName": "Business credit card",
+      "openingDate": "2026-10-12",
+      "openingCents": "0"
+    },
+    {
+      "id": "business-b.expense",
+      "bookId": "business-b",
+      "name": "Operating expenses",
+      "kind": "expense"
+    },
+    {
+      "id": "business-b.equity",
+      "bookId": "business-b",
+      "name": "Opening balance / owner funding",
+      "kind": "equity"
+    },
+    {
+      "id": "business-a.owner-due",
+      "bookId": "business-a",
+      "name": "Owed to household",
+      "kind": "liability"
+    },
+    {
+      "id": "business-a.draw",
+      "bookId": "business-a",
+      "name": "Owner personal use",
+      "kind": "equity"
+    },
+    {
+      "id": "household.due.business-a",
+      "bookId": "household",
+      "name": "Due from Legacy studio",
+      "kind": "asset"
+    },
+    {
+      "id": "business-b.owner-due",
+      "bookId": "business-b",
+      "name": "Owed to household",
+      "kind": "liability"
+    },
+    {
+      "id": "business-b.draw",
+      "bookId": "business-b",
+      "name": "Owner personal use",
+      "kind": "equity"
+    },
+    {
+      "id": "household.due.business-b",
+      "bookId": "household",
+      "name": "Due from Legacy shop",
+      "kind": "asset"
+    },
+    {
+      "id": "business-a.income",
+      "bookId": "business-a",
+      "name": "Business income",
+      "kind": "income"
+    },
+    {
+      "id": "business-b.income",
+      "bookId": "business-b",
+      "name": "Business income",
+      "kind": "income"
+    },
+    {
+      "id": "household.income",
+      "bookId": "household",
+      "name": "Household income (deposits)",
+      "kind": "income"
+    }
+  ],
+  "purchases": [
+    {
+      "id": "legacy-purchase",
+      "bookId": "business-a",
+      "date": "2026-10-12",
+      "payee": "Legacy vendor",
+      "memo": "Synthetic mixed-use operating cost",
+      "category": "Supplies",
+      "totalCents": "8000",
+      "businessCents": "6000",
+      "personalCents": "2000",
+      "businessBasisPoints": 7500,
+      "fundingAccountId": "household.card",
+      "repaidCents": "1000",
+      "receiptIds": ["legacy-receipt"]
+    }
+  ],
+  "repayments": [
+    {
+      "id": "legacy-repayment",
+      "purchaseId": "legacy-purchase",
+      "date": "2026-10-12",
+      "cents": "1000",
+      "destinationAccountId": "household.card",
+      "sourceAccountId": "business-a.bank"
+    }
+  ],
+  "entries": [
+    {
+      "id": "opening.bank",
+      "bookId": "household",
+      "date": "2026-10-12",
+      "memo": "Opening main checking balance",
+      "linkId": "opening",
+      "kind": "opening",
+      "postings": [
+        {
+          "accountId": "household.bank",
+          "side": "debit",
+          "cents": "30000"
+        },
+        {
+          "accountId": "household.equity",
+          "side": "credit",
+          "cents": "30000"
+        }
+      ]
+    },
+    {
+      "id": "legacy-purchase.household",
+      "bookId": "household",
+      "date": "2026-10-12",
+      "memo": "Legacy vendor",
+      "linkId": "legacy-purchase",
+      "kind": "purchase",
+      "postings": [
+        {
+          "accountId": "household.due.business-a",
+          "side": "debit",
+          "cents": "6000"
+        },
+        {
+          "accountId": "household.expense",
+          "side": "debit",
+          "cents": "2000"
+        },
+        {
+          "accountId": "household.card",
+          "side": "credit",
+          "cents": "8000"
+        }
+      ]
+    },
+    {
+      "id": "legacy-purchase.business",
+      "bookId": "business-a",
+      "date": "2026-10-12",
+      "memo": "Legacy vendor",
+      "linkId": "legacy-purchase",
+      "kind": "purchase",
+      "postings": [
+        {
+          "accountId": "business-a.expense",
+          "side": "debit",
+          "cents": "6000"
+        },
+        {
+          "accountId": "business-a.owner-due",
+          "side": "credit",
+          "cents": "6000"
+        }
+      ]
+    },
+    {
+      "id": "legacy-repayment.business",
+      "bookId": "business-a",
+      "date": "2026-10-12",
+      "memo": "Repayment: Legacy vendor",
+      "linkId": "legacy-repayment",
+      "kind": "repayment",
+      "postings": [
+        {
+          "accountId": "business-a.owner-due",
+          "side": "debit",
+          "cents": "1000"
+        },
+        {
+          "accountId": "business-a.bank",
+          "side": "credit",
+          "cents": "1000"
+        }
+      ]
+    },
+    {
+      "id": "legacy-repayment.household",
+      "bookId": "household",
+      "date": "2026-10-12",
+      "memo": "Repayment: Legacy vendor",
+      "linkId": "legacy-repayment",
+      "kind": "repayment",
+      "postings": [
+        {
+          "accountId": "household.card",
+          "side": "debit",
+          "cents": "1000"
+        },
+        {
+          "accountId": "household.due.business-a",
+          "side": "credit",
+          "cents": "1000"
+        }
+      ]
+    },
+    {
+      "id": "v2-income.business",
+      "bookId": "business-a",
+      "date": "2026-10-12",
+      "memo": "Fixture client",
+      "linkId": "v2-income",
+      "kind": "income",
+      "postings": [
+        {
+          "accountId": "business-a.bank",
+          "side": "debit",
+          "cents": "11500"
+        },
+        {
+          "accountId": "business-a.expense",
+          "side": "debit",
+          "cents": "500"
+        },
+        {
+          "accountId": "business-a.income",
+          "side": "credit",
+          "cents": "12000"
+        }
+      ]
+    }
+  ],
+  "receipts": [
+    {
+      "id": "legacy-receipt",
+      "name": "legacy-receipt.txt",
+      "type": "text/plain",
+      "size": 50,
+      "sha256": "6679c59d22ff9e2a9d6ced946e2abd3eeda3e14c4bc117b29d3a4865dd861646",
+      "data": "U3ludGhldGljIHJlY2VpcHQ6ICQ4MCBwdXJjaGFzZSwgNzUlIGJ1c2luZXNzIHVzZS4="
+    }
+  ],
+  "operations": [
+    {
+      "id": "legacy-purchase",
+      "fingerprint": "{\"payload\":{\"bookId\":\"business-a\",\"businessPercent\":\"75\",\"category\":\"Supplies\",\"date\":\"2026-10-12\",\"fundingAccountId\":\"household.card\",\"memo\":\"Synthetic mixed-use operating cost\",\"payee\":\"Legacy vendor\",\"receipt\":{\"data\":null,\"id\":\"legacy-receipt\",\"name\":\"legacy-receipt.txt\",\"sha256\":\"6679c59d22ff9e2a9d6ced946e2abd3eeda3e14c4bc117b29d3a4865dd861646\",\"size\":50,\"type\":\"text/plain\"},\"total\":\"80.00\"},\"type\":\"purchase\"}"
+    },
+    {
+      "id": "legacy-repayment",
+      "fingerprint": "{\"payload\":{\"amount\":\"10.00\",\"date\":\"2026-10-12\",\"destinationAccountId\":\"household.card\",\"purchaseId\":\"legacy-purchase\"},\"type\":\"repayment\"}"
+    },
+    {
+      "id": "v2-income",
+      "fingerprint": "{\"payload\":{\"bookId\":\"business-a\",\"category\":\"Services\",\"channel\":\"Client invoice\",\"date\":\"2026-10-12\",\"destinationAccountId\":\"business-a.bank\",\"fees\":\"5\",\"gross\":\"120\",\"memo\":\"Synthetic compatibility fixture\",\"payer\":\"Fixture client\",\"reference\":\"fixture-payment\"},\"type\":\"income\"}"
+    }
+  ],
+  "incomes": [
+    {
+      "id": "v2-income",
+      "bookId": "business-a",
+      "date": "2026-10-12",
+      "payer": "Fixture client",
+      "category": "Services",
+      "channel": "Client invoice",
+      "reference": "fixture-payment",
+      "memo": "Synthetic compatibility fixture",
+      "grossCents": "12000",
+      "feesCents": "500",
+      "netCents": "11500",
+      "destinationAccountId": "business-a.bank",
+      "receiptIds": []
+    }
+  ],
+  "people": [
+    {
+      "id": "business-a",
+      "name": "Alex",
+      "archived": false
+    },
+    {
+      "id": "business-b",
+      "name": "Sam",
+      "archived": false
+    }
+  ],
+  "workspaceChanges": [],
+  "portfolioEvents": [],
+  "financeEvents": [],
+  "householdTransactions": [],
+  "imports": [],
+  "importResolutions": [],
+  "voids": [],
+  "transfers": [],
+  "openingDate": "2026-10-12",
+  "accountChanges": [],
+  "reconciliations": [],
+  "reconciliationReopens": []
+}

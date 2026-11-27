@@ -1,0 +1,84 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
+
+const lock = JSON.parse(await readFile("package-lock.json", "utf8"));
+const destination = "docs/reference/dependencies.json";
+const review = JSON.parse(await readFile(destination, "utf8"));
+const key = ({ name, version, integrity }) => JSON.stringify([name, version, integrity]);
+const reviewed = new Map(review.packages.map((entry, index) => [key(entry), { entry, index }]));
+const packages = [];
+const productionTree = [];
+const installHooks = [
+  "preinstall",
+  "install",
+  "postinstall",
+  "prepublish",
+  "preprepare",
+  "prepare",
+  "postprepare",
+];
+
+for (const [path, info] of Object.entries(lock.packages)) {
+  if (!path) continue;
+  const name = path.split("node_modules/").at(-1);
+  const previous = reviewed.get(key({ name, ...info }));
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(`${path}/package.json`, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT" || !info.optional) {
+      throw new Error(`Cannot read dependency metadata at ${path}; run npm ci and retry.`, {
+        cause: error,
+      });
+    }
+    // Keep reviewed metadata for optional artifacts that are not installed on this platform.
+  }
+  if (manifest !== undefined && (manifest?.name !== name || manifest?.version !== info.version)) {
+    throw new Error(`Installed dependency ${path} does not match package-lock.json.`);
+  }
+  if (!previous) {
+    throw new Error(
+      `Missing review for ${name}@${info.version}; review this exact locked artifact.`,
+    );
+  }
+  if (previous) {
+    const entry = { ...previous.entry };
+    if (manifest) {
+      entry.license = manifest.license;
+      entry.source = manifest.repository ?? entry.source;
+      entry.lifecycleScripts = Object.fromEntries(
+        Object.entries(manifest.scripts ?? {}).filter(([name]) => installHooks.includes(name)),
+      );
+    }
+    for (const field of ["dependencies", "optionalDependencies"]) {
+      if (field in entry) entry[field] = info[field] ?? {};
+    }
+    if ("optional" in entry) entry.optional = !!info.optional;
+    packages.push(entry);
+  }
+  if (!info.dev) {
+    productionTree.push({
+      name,
+      version: info.version,
+      dependencies: info.dependencies ?? {},
+      optionalDependencies: info.optionalDependencies ?? {},
+      optional: !!info.optional,
+      platform: Object.fromEntries(
+        ["os", "cpu", "libc"].filter((field) => field in info).map((field) => [field, info[field]]),
+      ),
+    });
+  }
+}
+
+if (packages.length !== review.packages.length) {
+  throw new Error("The dependency review contains artifacts absent from package-lock.json.");
+}
+if (!isDeepStrictEqual(productionTree, review.productionTree)) {
+  throw new Error("The reviewed production dependency tree does not match package-lock.json.");
+}
+packages.sort((a, b) => reviewed.get(key(a)).index - reviewed.get(key(b)).index);
+// Dates, audit/signature results, and install history are review evidence, not generated claims.
+await writeFile(
+  destination,
+  JSON.stringify({ ...review, packages, productionTree }, null, 2) + "\n",
+);

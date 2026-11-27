@@ -1,0 +1,578 @@
+import type { Account, Entry, Posting, State } from "./domain.js";
+import { paymentAccount } from "./accounts.js";
+import type { FinanceEvent, FinanceModule } from "./finance-types.js";
+import { check, id, text, validDate } from "./validation.js";
+import { money, parseMoney } from "./money.js";
+
+interface Share {
+  bookId: string;
+  category: string;
+  cents: bigint;
+  cost: string;
+  dueAsset?: string;
+  dueLiability?: string;
+  personalMirror?: boolean;
+}
+export interface ReturnSource {
+  id: string;
+  date: string;
+  label: string;
+  total: bigint;
+  direction: "expense" | "income";
+  payerBookId: string;
+  accountId: string;
+  shares: Share[];
+}
+export interface Refund {
+  id: string;
+  targetId: string;
+  date: string;
+  amount: string;
+  accountId: string;
+  reason: string;
+}
+export interface RefundPayment {
+  id: string;
+  refundId: string;
+  bookId: string;
+  date: string;
+  amount: string;
+  fromAccountId: string;
+  toAccountId: string;
+  memo: string;
+}
+export const refunds = (state: State): Refund[] =>
+  state.financeEvents.filter((e) => e.type === "refund").map((e) => e.value as unknown as Refund);
+export const refundPayments = (state: State): RefundPayment[] =>
+  state.financeEvents
+    .filter((e) => e.type === "refund-payment")
+    .map((e) => e.value as unknown as RefundPayment);
+const active = (state: State, target: string) => !state.voids.some((v) => v.targetId === target);
+export function returnSources(state: State): ReturnSource[] {
+  const sources: ReturnSource[] = [];
+  for (const p of state.purchases) {
+    const payer = state.accounts.find((a) => a.id === p.fundingAccountId)!.bookId;
+    const householdPaid = payer === "household";
+    sources.push({
+      id: p.id,
+      date: p.date,
+      label: p.payee,
+      total: BigInt(p.totalCents),
+      direction: "expense",
+      payerBookId: payer,
+      accountId: p.fundingAccountId,
+      shares: [
+        {
+          bookId: p.bookId,
+          category: p.category,
+          cents: BigInt(p.businessCents),
+          cost: `${p.bookId}.expense`,
+          ...(householdPaid
+            ? { dueAsset: `household.due.${p.bookId}`, dueLiability: `${p.bookId}.owner-due` }
+            : {}),
+        },
+        {
+          bookId: householdPaid ? "household" : p.bookId,
+          category: "Other personal expense",
+          cents: BigInt(p.personalCents),
+          cost: householdPaid ? "household.expense" : `${p.bookId}.draw`,
+          personalMirror: !householdPaid,
+        },
+      ].filter((s) => s.cents > 0n),
+    });
+  }
+  for (const t of state.householdTransactions)
+    sources.push({
+      id: t.id,
+      date: t.date,
+      label: t.type === "income" ? t.payer : t.payee,
+      total: BigInt(t.cents),
+      direction: t.type,
+      payerBookId: "household",
+      accountId: t.type === "income" ? t.destinationAccountId : t.fundingAccountId,
+      shares: [
+        {
+          bookId: "household",
+          category: t.category,
+          cents: BigInt(t.cents),
+          cost: `household.${t.type}`,
+        },
+      ],
+    });
+  for (const i of state.incomes)
+    sources.push({
+      id: i.id,
+      date: i.date,
+      label: i.payer,
+      total: BigInt(i.grossCents),
+      direction: "income",
+      payerBookId: i.bookId,
+      accountId: i.destinationAccountId,
+      shares: [
+        {
+          bookId: i.bookId,
+          category: i.category,
+          cents: BigInt(i.grossCents),
+          cost: `${i.bookId}.income`,
+        },
+      ],
+    });
+  for (const e of state.portfolioEvents)
+    if (e.type === "shared-expense") {
+      const value = e.value,
+        payer = state.accounts.find((a) => a.id === value.fundingAccountId)!.bookId;
+      sources.push({
+        id: e.id,
+        date: value.date,
+        label: value.payee,
+        total: parseMoney(value.total),
+        direction: "expense",
+        payerBookId: payer,
+        accountId: value.fundingAccountId,
+        shares: value.allocations.map((a) => ({
+          bookId: a.bookId,
+          category: a.category,
+          cents: parseMoney(a.amount),
+          cost: `${a.bookId}.expense`,
+          ...(a.bookId === payer
+            ? {}
+            : {
+                dueAsset:
+                  payer === "household"
+                    ? `household.due.${a.bookId}`
+                    : `${payer}.due-from.${a.bookId}`,
+                dueLiability:
+                  payer === "household" ? `${a.bookId}.owner-due` : `${a.bookId}.due-to.${payer}`,
+              }),
+        })),
+      });
+    }
+  return sources;
+}
+export function returnedAmount(state: State, targetId: string, through?: string) {
+  return refunds(state)
+    .filter(
+      (r) => r.targetId === targetId && active(state, r.id) && (!through || r.date <= through),
+    )
+    .reduce((n, r) => n + parseMoney(r.amount), 0n);
+}
+function allocate(total: bigint, source: ReturnSource) {
+  const amounts = source.shares.map((s) => (total * s.cents) / source.total);
+  let remaining = total - amounts.reduce((a, b) => a + b, 0n);
+  const order = source.shares
+    .map((s, i) => ({ i, remainder: (total * s.cents) % source.total }))
+    .sort((a, b) => (a.remainder === b.remainder ? a.i - b.i : a.remainder > b.remainder ? -1 : 1));
+  for (const { i } of order) if (remaining-- > 0n) amounts[i] = amounts[i]! + 1n;
+  return amounts;
+}
+function portions(state: State, refund: Refund, source: ReturnSource) {
+  const order = new Map(state.operations.map((o, i) => [o.id, i])),
+    index = order.get(refund.id) ?? Infinity;
+  const priorIds = new Set(
+    refunds(state)
+      .filter(
+        (r) =>
+          r.targetId === source.id &&
+          r.id !== refund.id &&
+          (order.get(r.id) ?? Infinity) < index &&
+          !state.voids.some((v) => v.targetId === r.id && (order.get(v.id) ?? Infinity) < index),
+      )
+      .map((r) => r.id),
+  );
+  const shares = source.shares.map((share) => ({
+    ...share,
+    cents:
+      share.cents -
+      state.entries
+        .filter((e) => priorIds.has(e.linkId))
+        .flatMap((e) => e.postings)
+        .filter(
+          (p) =>
+            p.accountId === share.cost &&
+            p.side === (source.direction === "expense" ? "credit" : "debit"),
+        )
+        .reduce((n, p) => n + BigInt(p.cents), 0n),
+  }));
+  const remaining: ReturnSource = {
+    ...source,
+    shares,
+    total: shares.reduce((n, s) => n + s.cents, 0n),
+  };
+  return allocate(parseMoney(refund.amount), remaining);
+}
+
+function paidBefore(state: State, source: ReturnSource, bookId: string) {
+  const purchase = state.purchases.find((p) => p.id === source.id);
+  return purchase
+    ? state.repayments
+        .filter((p) => p.purchaseId === source.id && active(state, p.id))
+        .reduce((n, p) => n + BigInt(p.cents), 0n)
+    : state.portfolioEvents
+        .filter(
+          (e) =>
+            e.type === "interbook-payment" &&
+            e.value.expenseId === source.id &&
+            e.value.bookId === bookId &&
+            active(state, e.id),
+        )
+        .reduce(
+          (n, e) => n + (e.type === "interbook-payment" ? parseMoney(e.value.amount) : 0n),
+          0n,
+        );
+}
+/** Amount removed from the original reimbursement obligation, based on canonical postings. */
+export function refundDueReduction(
+  state: State,
+  targetId: string,
+  bookId: string,
+  through?: string,
+) {
+  const source = returnSources(state).find((s) => s.id === targetId),
+    share = source?.shares.find((s) => s.bookId === bookId && s.dueLiability);
+  if (!share) return 0n;
+  const ids = new Set(
+    refunds(state)
+      .filter(
+        (r) => r.targetId === targetId && active(state, r.id) && (!through || r.date <= through),
+      )
+      .map((r) => r.id),
+  );
+  return state.entries
+    .filter((e) => ids.has(e.linkId))
+    .flatMap((e) => e.postings)
+    .filter((p) => p.accountId === share.dueLiability && p.side === "debit")
+    .reduce((n, p) => n + BigInt(p.cents), 0n);
+}
+const dueId = (payer: string, book: string, asset: boolean) =>
+  `${asset ? book : payer}.refund-${asset ? "receivable" : "payable"}.${asset ? payer : book}`;
+export function refundOwed(state: State, refundId: string, bookId: string, through?: string) {
+  const r = refunds(state).find((r) => r.id === refundId);
+  if (!r || !active(state, r.id)) return 0n;
+  const source = returnSources(state).find((s) => s.id === r.targetId)!;
+  const accountId = dueId(source.payerBookId, bookId, true);
+  const original = state.entries
+    .filter((e) => e.linkId === refundId && (!through || e.date <= through))
+    .flatMap((e) => e.postings)
+    .filter((p) => p.accountId === accountId)
+    .reduce((n, p) => n + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n), 0n);
+  return (
+    original -
+    refundPayments(state)
+      .filter(
+        (p) =>
+          p.refundId === refundId &&
+          p.bookId === bookId &&
+          active(state, p.id) &&
+          (!through || p.date <= through),
+      )
+      .reduce((n, p) => n + parseMoney(p.amount), 0n)
+  );
+}
+function refundEntries(state: State, event: FinanceEvent): Entry[] {
+  if (event.type === "refund-payment") {
+    const p = event.value as unknown as RefundPayment,
+      r = refunds(state).find((r) => r.id === p.refundId)!,
+      source = returnSources(state).find((s) => s.id === r.targetId)!;
+    const n = parseMoney(p.amount),
+      groups = new Map<string, Posting[]>();
+    groups.set(source.payerBookId, [
+      { accountId: p.fromAccountId, side: "credit", cents: n.toString() },
+      { accountId: dueId(source.payerBookId, p.bookId, false), side: "debit", cents: n.toString() },
+    ]);
+    groups.set(p.bookId, [
+      { accountId: p.toAccountId, side: "debit", cents: n.toString() },
+      { accountId: dueId(source.payerBookId, p.bookId, true), side: "credit", cents: n.toString() },
+    ]);
+    return [...groups].map(([bookId, postings]) => ({
+      id: `${event.id}.${bookId}`,
+      linkId: event.id,
+      bookId,
+      date: p.date,
+      memo: "Refund share repayment",
+      kind: "portfolio",
+      postings,
+    }));
+  }
+  if (event.type !== "refund") return [];
+  const r = event.value as unknown as Refund,
+    source = returnSources(state).find((s) => s.id === r.targetId)!,
+    parts = portions(state, r, source),
+    groups = new Map<string, Posting[]>();
+  const post = (book: string, accountId: string, side: Posting["side"], n: bigint) => {
+    if (!n) return;
+    const rows = groups.get(book) ?? [];
+    rows.push({ accountId, side, cents: n.toString() });
+    groups.set(book, rows);
+  };
+  post(
+    source.payerBookId,
+    r.accountId,
+    source.direction === "expense" ? "debit" : "credit",
+    parseMoney(r.amount),
+  );
+  for (let i = 0; i < source.shares.length; i++) {
+    const s = source.shares[i]!,
+      n = parts[i]!;
+    post(s.bookId, s.cost, source.direction === "expense" ? "credit" : "debit", n);
+    if (s.dueAsset && s.dueLiability) {
+      const remaining =
+          s.cents -
+          paidBefore(state, source, s.bookId) -
+          refundDueReduction(state, source.id, s.bookId),
+        reduction = remaining > n ? n : remaining > 0n ? remaining : 0n;
+      post(source.payerBookId, s.dueAsset, "credit", reduction);
+      post(s.bookId, s.dueLiability, "debit", reduction);
+      post(source.payerBookId, dueId(source.payerBookId, s.bookId, false), "credit", n - reduction);
+      post(s.bookId, dueId(source.payerBookId, s.bookId, true), "debit", n - reduction);
+    }
+    if (s.personalMirror) {
+      post("household", "household.expense", "credit", n);
+      post("household", "household.equity", "debit", n);
+    }
+  }
+  return [...groups].map(([bookId, postings]) => ({
+    id: `${event.id}.${bookId}`,
+    linkId: event.id,
+    bookId,
+    date: r.date,
+    memo: `Return: ${source.label}`.slice(0, 200),
+    kind: "portfolio",
+    postings,
+  }));
+}
+export const module: FinanceModule = {
+  kinds: ["refund", "refund-payment"],
+  financialKinds: ["refund", "refund-payment"],
+  validate(state, event) {
+    if (event.type === "refund") {
+      const r = event.value as unknown as Refund;
+      id(r.targetId);
+      validDate(r.date);
+      text(r.reason, "Return reason", 500);
+      const source = returnSources(state).find((s) => s.id === r.targetId);
+      check(
+        source && active(state, source.id),
+        "Choose an active original expense or income record.",
+      );
+      check(r.date >= source.date, "A return cannot precede its original transaction.");
+      check(
+        refunds(state)
+          .filter((p) => p.targetId === source.id && active(state, p.id))
+          .every((p) => p.date <= r.date),
+        "Record returns in date order for this transaction.",
+      );
+      check(
+        !state.repayments.some(
+          (p) => p.purchaseId === source.id && active(state, p.id) && p.date > r.date,
+        ) &&
+          !state.portfolioEvents.some(
+            (e) =>
+              e.type === "interbook-payment" &&
+              e.value.expenseId === source.id &&
+              active(state, e.id) &&
+              e.value.date > r.date,
+          ),
+        "Review later-dated reimbursements before recording an earlier return.",
+      );
+      const n = parseMoney(text(r.amount, "Return amount", 30));
+      check(
+        n > 0n && n + returnedAmount(state, source.id) <= source.total,
+        "The return must be positive and cannot exceed the unreturned original amount.",
+      );
+      paymentAccount(
+        state,
+        r.accountId,
+        source.payerBookId,
+        source.direction === "income" ? "bank" : undefined,
+      );
+      if (source.direction === "income")
+        check(
+          !state.portfolioEvents.some(
+            (e) =>
+              e.type === "invoice-payment" &&
+              e.value.transactionId === source.id &&
+              active(state, e.id),
+          ),
+          "Unlink this receipt from invoices before recording its return, then reallocate the remaining receipt.",
+        );
+    } else {
+      const p = event.value as unknown as RefundPayment;
+      id(p.refundId);
+      id(p.bookId);
+      validDate(p.date);
+      text(p.memo, "Payment note", 500, true);
+      const r = refunds(state).find((r) => r.id === p.refundId),
+        source = r && returnSources(state).find((s) => s.id === r.targetId);
+      check(
+        r && source && active(state, r.id) && p.date >= r.date,
+        "Choose an active refund dated on or before this payment.",
+      );
+      const n = parseMoney(text(p.amount, "Payment amount", 30));
+      check(
+        n > 0n && n <= refundOwed(state, r.id, p.bookId),
+        "Pay no more than this book's outstanding returned share.",
+      );
+      paymentAccount(state, p.fromAccountId, source.payerBookId, "bank");
+      paymentAccount(state, p.toAccountId, p.bookId, "bank");
+    }
+  },
+  entries: refundEntries,
+  accounts(state) {
+    const result = new Map<string, Account>();
+    for (const r of refunds(state)) {
+      const source = returnSources(state).find((s) => s.id === r.targetId);
+      if (!source) continue;
+      for (const s of source.shares)
+        if (s.dueAsset)
+          for (const asset of [true, false]) {
+            const a: Account = {
+              id: dueId(source.payerBookId, s.bookId, asset),
+              bookId: asset ? s.bookId : source.payerBookId,
+              name: `Returned expense ${asset ? "receivable" : "payable"}: ${asset ? source.payerBookId : s.bookId}`,
+              kind: asset ? "asset" : "liability",
+            };
+            result.set(a.id, a);
+          }
+    }
+    return [...result.values()];
+  },
+  records(state) {
+    return state.financeEvents
+      .filter((e) => ["refund", "refund-payment"].includes(e.type))
+      .map((e) => {
+        if (e.type === "refund-payment") {
+          const p = e.value as unknown as RefundPayment;
+          return {
+            id: e.id,
+            type: "repayment" as const,
+            label: "Returned share repayment",
+            date: p.date,
+            description: "Returned expense share",
+            category: "",
+            memo: p.memo,
+            reference: p.refundId,
+            cents: parseMoney(p.amount).toString(),
+          };
+        }
+        const r = e.value as unknown as Refund,
+          source = returnSources(state).find((s) => s.id === r.targetId)!;
+        return {
+          id: e.id,
+          type: source.direction,
+          label: source.direction === "expense" ? "Expense refund" : "Income return / chargeback",
+          date: r.date,
+          description: source.label,
+          category: [...new Set(source.shares.map((s) => s.category))].join(" · "),
+          categoryAllocations: source.shares.map((s) => ({
+            bookId: s.personalMirror ? "household" : s.bookId,
+            category: s.category,
+          })),
+          memo: r.reason,
+          reference: source.id,
+          cents: (-parseMoney(r.amount)).toString(),
+        };
+      });
+  },
+  validateHistory(state) {
+    if (!refunds(state).length) return;
+    const order = new Map(state.operations.map((o, i) => [o.id, i]));
+    for (const r of refunds(state)) {
+      const sourceVoid = state.voids.find((v) => v.targetId === r.targetId),
+        ownVoid = state.voids.find((v) => v.targetId === r.id);
+      check(
+        !sourceVoid || (ownVoid && order.get(ownVoid.id)! < order.get(sourceVoid.id)!),
+        "Void linked returns before voiding the original transaction.",
+      );
+      for (const p of refundPayments(state).filter((p) => p.refundId === r.id)) {
+        const pVoid = state.voids.find((v) => v.targetId === p.id);
+        check(
+          !ownVoid || (pVoid && order.get(pVoid.id)! < order.get(ownVoid.id)!),
+          "Void returned-share payments before voiding their refund.",
+        );
+      }
+    }
+    const targets = new Set(refunds(state).map((r) => r.targetId));
+    const accountIds = new Set([
+      ...module.accounts(state).map((a) => a.id),
+      ...returnSources(state)
+        .filter((s) => targets.has(s.id))
+        .flatMap((s) =>
+          s.shares.flatMap((a) =>
+            a.dueAsset && a.dueLiability ? [a.dueAsset, a.dueLiability] : [],
+          ),
+        ),
+    ]);
+    const accounts = new Map(
+      state.accounts.filter((a) => accountIds.has(a.id)).map((a) => [a.id, a]),
+    );
+    // Shared ledger accounts must not let another source cover an overpayment.
+    // Returned-share accounts likewise retain the individual refund obligation.
+    const sourceIds = new Map(returnSources(state).map((s) => [s.id, s.id])),
+      refundIds = new Map(refunds(state).map((r) => [r.id, r.id])),
+      refundAccountIds = new Set(module.accounts(state).map((a) => a.id)),
+      reversalTargets = new Map(state.voids.map((v) => [v.id, v.targetId]));
+    for (const r of state.repayments) sourceIds.set(r.id, r.purchaseId);
+    for (const e of state.portfolioEvents)
+      if (e.type === "interbook-payment") sourceIds.set(e.id, e.value.expenseId);
+    for (const r of refunds(state)) sourceIds.set(r.id, r.targetId);
+    for (const p of refundPayments(state)) refundIds.set(p.id, p.refundId);
+    const histories = new Map<string, Map<string, bigint>>(),
+      entries = new Map<string, Entry[]>();
+    for (const e of state.entries) {
+      const rows = entries.get(e.linkId) ?? [];
+      rows.push(e);
+      entries.set(e.linkId, rows);
+    }
+    for (const operation of state.operations) {
+      const touched = new Set<string>(),
+        targetId = reversalTargets.get(operation.id) ?? operation.id;
+      for (const e of entries.get(operation.id) ?? [])
+        for (const p of e.postings) {
+          const account = accounts.get(p.accountId);
+          if (!account) continue;
+          const sourceId = refundAccountIds.has(account.id)
+            ? refundIds.get(targetId)
+            : sourceIds.get(targetId);
+          check(sourceId, "Missing source for a return or repayment obligation.");
+          const key = `${sourceId}/${account.id}`,
+            dates = histories.get(key) ?? new Map<string, bigint>();
+          dates.set(
+            e.date,
+            (dates.get(e.date) ?? 0n) +
+              BigInt(p.cents) *
+                (p.side === "debit" ? 1n : -1n) *
+                (account.kind === "liability" ? -1n : 1n),
+          );
+          histories.set(key, dates);
+          touched.add(key);
+        }
+      for (const key of touched) {
+        let n = 0n;
+        for (const [, amount] of [...histories.get(key)!].sort(([a], [b]) => a.localeCompare(b))) {
+          n += amount;
+          check(
+            n >= 0n,
+            "Return or repayment history exceeds its dated obligation. Review linked repayments first.",
+          );
+        }
+      }
+    }
+
+    for (const r of refunds(state).filter((r) => active(state, r.id))) {
+      const source = returnSources(state).find((s) => s.id === r.targetId)!;
+      check(
+        returnedAmount(state, source.id) <= source.total,
+        "Returned amount exceeds its original transaction.",
+      );
+    }
+  },
+};
+export function returnAllocationLabel(state: State, r: Refund) {
+  const source = returnSources(state).find((s) => s.id === r.targetId)!;
+  return portions(state, r, source)
+    .map(
+      (n, i) =>
+        `${state.books.find((b) => b.id === source.shares[i]!.bookId)?.name ?? source.shares[i]!.bookId}: ${money(n)}`,
+    )
+    .join(" · ");
+}

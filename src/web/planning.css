@@ -1,0 +1,449 @@
+.planning-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  min-width: 0;
+}
+.planning-page > * {
+  min-width: 0;
+}
+.planning-page .page-heading {
+  margin-bottom: 0;
+}
+.planning-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.planning-heading h2,
+.planning-heading h3 {
+  margin: 0;
+}
+.planning-page h3 {
+  font-size: 14px;
+}
+.planning-page fieldset {
+  min-width: 0;
+}
+.planning-editor {
+  margin: 16px 0;
+  background: var(--surface-soft);
+}
+.planning-editor h3 {
+  margin: 0 0 20px;
+}
+.planning-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.planning-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.planning-list > li:last-child {
+  border-bottom: 0;
+}
+.planning-list > li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.planning-page small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.planning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.planning-page button {
+  white-space: normal;
+}
+.planning-category-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 32px;
+}
+.planning-empty {
+  padding: 22px 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.planning-empty.panel {
+  padding: 28px;
+}
+.planning-note {
+  padding: 12px 16px;
+  border-left: 3px solid var(--line-strong);
+  background: var(--surface-soft);
+  line-height: 1.65;
+  margin: 0 0 16px;
+}
+.planning-message {
+  margin: 0;
+  line-height: 1.6;
+}
+.planning-message:empty {
+  display: none;
+}
+.planning-plan {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+  margin-top: 22px;
+}
+.planning-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin: 20px 0;
+}
+.planning-totals dt {
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+.planning-totals dd {
+  margin: 0;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.planning-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.planning-page td,
+.planning-page th {
+  vertical-align: top;
+}
+.contributions-table td:not(.numeric) {
+  text-align: left;
+  font-family: var(--sans);
+  white-space: normal;
+  min-width: 110px;
+}
+.contributions-table td:nth-child(4) {
+  min-width: 190px;
+}
+.contributions-table .numeric {
+  text-align: right;
+}
+.planning-page .table-scroll {
+  max-width: 100%;
+}
+@media (max-width: 700px) {
+  .planning-category-grid,
+  .planning-totals,
+  .planning-page .two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planning-list > li {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .planning-heading {
+    align-items: flex-start;
+  }
+  .planning-page .panel {
+    padding: 18px;
+  }
+  .planning-page .form-footer {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+}
+
+.recurring-filters {
+  display: grid;
+  grid-template-columns: 2fr 1.2fr 1fr;
+  gap: 16px;
+  margin-top: 20px;
+}
+.recurring-results {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0 18px;
+}
+.recurring-results p {
+  margin: 0;
+  font-size: 11px;
+}
+.recurring-status {
+  display: inline-flex;
+  padding: 3px 8px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--surface-soft);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.status-active {
+  background: #e9f4ee;
+  color: #28614a;
+}
+.status-paused {
+  background: #fff2d9;
+  color: #865816;
+}
+.planning-page small.due-label {
+  color: #9c5b18;
+  font-weight: 600;
+}
+.recurring-more {
+  margin-left: auto;
+}
+.recurring-more summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 11px;
+  padding: 4px 0;
+}
+.recurring-more[open] {
+  flex-basis: 100%;
+  margin-left: 0;
+}
+.recurring-more button {
+  margin: 8px 8px 0 0;
+}
+.recurring-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.recurring-item {
+  padding: 22px 0;
+  border-top: 1px solid var(--line);
+}
+.recurring-item:last-child {
+  padding-bottom: 0;
+}
+.recurring-item-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.recurring-item-heading h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.recurring-description,
+.recurring-notes {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.recurring-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 16px;
+  margin: 18px 0;
+}
+.recurring-details dt {
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.recurring-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.recurring-details time {
+  font: 12px var(--mono);
+}
+.recurring-amount {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.recurring-item-actions {
+  margin-top: 16px;
+}
+@media (max-width: 700px) {
+  .recurring-filters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .recurring-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .recurring-details > div:last-child {
+    grid-column: 1 / -1;
+  }
+  .recurring-more {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .recurring-item-actions > button {
+    min-height: 40px;
+  }
+}
+
+.category-browser-controls {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1.3fr) auto;
+  gap: 16px;
+  align-items: end;
+  margin: 22px 0 14px;
+}
+.category-browser-controls .field {
+  margin: 0;
+}
+.category-archive-toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 38px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.category-browser-list {
+  margin-top: 12px;
+}
+@media (max-width: 800px) {
+  .category-browser-controls {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.employment-page [hidden] {
+  display: none !important;
+}
+.employment-context {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) minmax(150px, 1fr);
+  gap: 20px;
+  max-width: 640px;
+}
+.employment-context .field {
+  margin: 0;
+}
+.employment-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  border-bottom: 1px solid var(--line);
+}
+.employment-nav > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 2px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+.employment-nav > a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+.employment-details {
+  margin: 16px 0 0;
+}
+.employment-details summary {
+  padding: 9px 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+.employment-details p {
+  margin: 8px 0;
+}
+.employment-pay-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  padding: 20px 0;
+  margin: 20px 0;
+  border-block: 1px solid var(--line);
+}
+.employment-pay-totals dt {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.employment-pay-totals dd {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.employment-pay-history,
+.employment-related {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.employment-pay-history p {
+  margin: 0;
+}
+.employment-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  min-height: 40px;
+}
+.employment-related {
+  justify-content: flex-start;
+  gap: 20px;
+  padding-top: 18px;
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 500px) {
+  .employment-context,
+  .employment-pay-totals {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .employment-nav {
+    gap: 8px 18px;
+  }
+  .employment-nav > a {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .employment-pay-totals dd {
+    font-size: 20px;
+  }
+}
+@media (min-width: 701px) {
+  .employment-page .planning-totals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.paychecks-table :is(th, td) {
+  text-align: left;
+  font-family: var(--sans);
+  white-space: normal;
+}
+.paychecks-table .numeric {
+  text-align: right;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+.paychecks-table td:first-child {
+  min-width: 170px;
+}
+.paychecks-table td:last-child {
+  min-width: 120px;
+}

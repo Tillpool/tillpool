@@ -1,0 +1,110 @@
+.account-editor {
+  scroll-margin-top: 24px;
+  outline: none;
+}
+.account-card + .account-card {
+  border-top: 1px solid var(--line);
+}
+.account-card-summary {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.3fr) minmax(100px, 1fr) minmax(130px, 1fr) auto;
+  gap: 20px;
+  align-items: center;
+  padding: 18px;
+}
+.account-card-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.account-type-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 36px;
+  width: 36px;
+  border-radius: 6px;
+  background: var(--ocean-soft);
+  color: var(--ocean-ink);
+}
+.account-card:nth-child(even) .account-type-icon {
+  background: var(--sand-soft);
+  color: var(--sand-ink);
+}
+.account-card h3 {
+  font-size: 13px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.account-card-identity p {
+  margin: 3px 0 0;
+  font-size: 11px;
+}
+.account-card-balance,
+.account-statement {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.account-card small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.account-card-balance strong {
+  font: 500 18px var(--mono);
+  overflow-wrap: anywhere;
+}
+.account-statement span {
+  font-size: 12px;
+}
+.account-card-details {
+  margin: 0 18px;
+}
+.account-card-details > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 11px;
+  padding: 0 0 14px;
+}
+.account-card-management {
+  padding: 12px 0 18px;
+  border-top: 1px solid var(--line);
+}
+.account-card-management p {
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.account-card-management .row-actions {
+  justify-content: flex-start;
+}
+@media (max-width: 800px) {
+  .account-card-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .account-card-summary > .secondary {
+    justify-self: start;
+  }
+}
+@media (max-width: 450px) {
+  .account-card-summary {
+    padding: 16px;
+  }
+  .account-card-identity {
+    grid-column: 1 / -1;
+  }
+  .account-card-summary > .secondary {
+    grid-column: 1 / -1;
+  }
+  .account-card-details {
+    margin: 0 16px;
+  }
+  .account-card-management .row-actions {
+    gap: 10px;
+  }
+  .account-card-management .small {
+    min-height: 38px;
+  }
+}

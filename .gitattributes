@@ -1,0 +1,2 @@
+# Keep source, fixtures and generated text deterministic across native CI runners.
+* text=auto eol=lf

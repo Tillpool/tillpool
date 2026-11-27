@@ -1,0 +1,56 @@
+.settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 24px;
+}
+.settings-nav > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 2px;
+  border-bottom: 3px solid transparent;
+  font-weight: 600;
+  color: var(--muted);
+}
+.settings-nav > a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+.settings-update-badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  background: var(--wash);
+  border-radius: 3px;
+}
+.settings-workspace-link {
+  max-width: 1040px;
+  padding: 0 0 24px;
+}
+.settings-workspace-link p {
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+@media (max-width: 500px) {
+  .settings-nav {
+    gap: 6px 16px;
+  }
+  .settings-nav > a {
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+}
+.analysis-advanced {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 14px;
+}
+.analysis-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+}
+.analysis-advanced > p {
+  margin-top: 12px;
+}

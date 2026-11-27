@@ -1,0 +1,47 @@
+# Generated dependencies, bundles, and test output
+node_modules/
+build/
+dist/
+out/
+release/
+data/
+test-results/
+playwright-report/
+
+# Private operator instructions and agent run records
+.local/
+.basaltwater/
+
+# Household storage, host configuration, and credentials
+*.sqlite*
+.env*
+!.env.example
+service-key.txt
+analysis-settings.json
+recovery-config.json
+document-storage.json
+media-policy-activation.json
+media-jobs.json
+
+# Exported records and complete recovery bundles; keep the synthetic fixture
+*.tillpool
+*.tillrec
+!test/fixtures/current-backup.tillpool
+
+# Readable exports produced by Tillpool
+tillpool-*.csv
+tillpool-*.tar
+tillpool-calendar-*.ics
+tillpool-tax-projection-*.json
+tillpool-secretary-*.json
+tax-payments-*.csv
+tax-workpapers-*.csv
+tax-wages-*.csv
+tax-preparation-*.json
+tax-review-*.json
+secretary-task-*.json
+secretary-report-*.json
+media-job-*.json
+
+# A repository backup can contain private pre-release history
+*.bundle

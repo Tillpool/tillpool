@@ -1,0 +1,102 @@
+.inbox-composer {
+  min-width: 0;
+}
+.inbox-composer fieldset {
+  min-width: 0;
+}
+.inbox-composer .intake-intro {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.inbox-composer textarea {
+  resize: vertical;
+}
+.inbox-composer-files {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 4px 0 12px;
+}
+.inbox-composer-files > span {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.inbox-composer .attachment-list {
+  list-style: none;
+  margin: 10px 0 14px;
+  padding: 0;
+}
+.inbox-composer .attachment-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.inbox-composer .attachment-list li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.inbox-composer .attachment-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+.inbox-composer .attachment-list button {
+  flex-shrink: 0;
+}
+.inbox-composer-context {
+  margin: 0;
+}
+.inbox-composer-context > summary {
+  min-height: 44px;
+  align-content: center;
+}
+.inbox-composer .form-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 14px;
+}
+.inbox-composer .form-footer > span {
+  font-size: 11px;
+}
+.inbox-composer-saved {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 14px 0 0;
+  padding: 12px;
+  background: #f0f7f3;
+  color: #295b40;
+  border-radius: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.inbox-composer-saved > svg {
+  flex-shrink: 0;
+}
+.inbox-composer-saved a {
+  text-decoration: underline;
+}
+.inbox-composer-compact .secretary-instructions {
+  margin-top: 0;
+}
+@media (max-width: 650px) {
+  .inbox-composer .two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inbox-composer-compact .form-footer {
+  justify-content: flex-start;
+}
+.inbox-composer-compact .form-footer > .primary {
+  margin-left: 0;
+}

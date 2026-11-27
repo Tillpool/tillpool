@@ -1,0 +1,239 @@
+.business-finance-page {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.business-finance-page > *,
+.business-finance-page fieldset {
+  min-width: 0;
+}
+.business-finance-page .page-heading {
+  margin-bottom: 0;
+}
+.business-heading,
+.business-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.business-actions {
+  justify-content: flex-start;
+}
+.business-heading h2,
+.business-heading h3 {
+  margin: 0;
+}
+.business-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.business-editor {
+  padding: 20px 0;
+  border-block: 1px solid var(--line);
+  margin: 20px 0;
+}
+.business-editor fieldset {
+  display: grid;
+  gap: 16px;
+  border: 0;
+  padding: 0;
+}
+.business-editor button {
+  justify-self: start;
+}
+.business-loan {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 20px;
+}
+.business-finance-page small,
+.business-finance-page caption {
+  color: var(--muted);
+  font-weight: 400;
+  line-height: 1.6;
+}
+.business-finance-page small {
+  display: block;
+  margin-top: 6px;
+}
+.business-finance-page .table-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 16px;
+}
+.business-finance-page table {
+  min-width: 660px;
+  width: 100%;
+}
+.business-finance-page caption {
+  text-align: left;
+  padding: 8px 0 16px;
+}
+.business-finance-page th,
+.business-finance-page td {
+  overflow-wrap: anywhere;
+}
+.business-finance-page summary {
+  cursor: pointer;
+  padding: 16px 0;
+  font-weight: 600;
+}
+.business-finance-page summary:focus-visible {
+  outline: 2px solid var(--teal, var(--ink));
+  outline-offset: 3px;
+}
+.business-empty {
+  color: var(--muted);
+  padding: 16px 0;
+  line-height: 1.7;
+}
+.business-package-list {
+  display: grid;
+  gap: 10px;
+  padding-left: 22px;
+  line-height: 1.7;
+}
+.business-finance-page button {
+  white-space: normal;
+}
+@media (max-width: 700px) {
+  .business-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .business-finance-page input,
+  .business-finance-page select,
+  .business-finance-page textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+.business-reports-page [hidden] {
+  display: none !important;
+}
+.business-report-filters,
+.business-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 16px;
+  min-width: 0;
+}
+.business-report-filters > .field {
+  flex: 0 1 250px;
+  margin: 0;
+  min-width: 0;
+}
+.business-period {
+  flex: 1 1 250px;
+}
+.business-period > .field {
+  margin: 0;
+  flex: 0 1 190px;
+  min-width: 0;
+}
+.business-report-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  border-bottom: 1px solid var(--line);
+}
+.business-report-nav > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 2px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+.business-report-nav > a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+.business-period-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+.business-report-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  padding: 20px 0;
+  margin: 20px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+.business-report-totals dt {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.business-report-totals dd {
+  margin: 0;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.business-report-totals > div:last-child dd {
+  color: var(--accent);
+}
+.business-reports-page table :is(th, td):first-child {
+  text-align: left;
+  white-space: normal;
+  min-width: 150px;
+}
+.business-reports-page thead th:not(:first-child) {
+  text-align: right;
+}
+.business-reports-page .business-performance-table {
+  min-width: 580px;
+}
+.business-reports-page .business-performance-table :is(th, td):last-child {
+  text-align: left;
+  font-family: var(--sans);
+  white-space: nowrap;
+}
+.business-household-estimates {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+}
+.business-ownership-warning {
+  color: #8a5b1b !important;
+}
+.business-loan h3,
+.business-loan p {
+  overflow-wrap: anywhere;
+}
+.business-reports-page .page-heading p {
+  margin-bottom: 0;
+}
+@media (max-width: 650px) {
+  .business-report-filters > .field,
+  .business-period,
+  .business-period > .field {
+    flex-basis: 100%;
+  }
+  .business-report-nav {
+    gap: 8px 12px;
+  }
+  .business-report-nav > a {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .business-report-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .business-report-totals > div:last-child {
+    grid-column: 1 / -1;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  .business-report-totals dd {
+    font-size: 23px;
+  }
+}

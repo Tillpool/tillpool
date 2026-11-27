@@ -1,0 +1,59 @@
+/* Repeat destination symbols at arrival points; color supports the label. */
+.landmark {
+  --landmark-surface: var(--ocean-soft);
+  --landmark-ink: var(--ocean-ink);
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  color: var(--landmark-ink);
+  background: var(--landmark-surface);
+  border-radius: 12px;
+}
+.landmark[data-tone="seafoam"] {
+  --landmark-surface: var(--seafoam);
+  --landmark-ink: var(--seafoam-ink);
+}
+.landmark[data-tone="coral"] {
+  --landmark-surface: var(--coral-soft);
+  --landmark-ink: var(--coral-ink);
+}
+.landmark[data-tone="sand"] {
+  --landmark-surface: var(--sand-soft);
+  --landmark-ink: var(--sand-ink);
+}
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.page-title > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.section-title > svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+@media (max-width: 600px) {
+  .page-title {
+    gap: 10px;
+  }
+  .page-title > .landmark {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .page-title > .landmark > svg {
+    width: 21px;
+    height: 21px;
+  }
+}

@@ -1,0 +1,80 @@
+.data-transfer-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+  border-top: 3px solid var(--accent);
+}
+.data-transfer-guide > div {
+  min-width: 0;
+}
+.data-transfer-guide p,
+.transfer-comparison td {
+  overflow-wrap: anywhere;
+}
+.transfer-steps {
+  margin: 1rem 0;
+  padding-left: 1.3rem;
+}
+.transfer-steps li + li {
+  margin-top: 0.8rem;
+}
+.transfer-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+.transfer-shortcuts a {
+  display: inline-block;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.transfer-shortcuts a:hover {
+  background: var(--wash);
+}
+.transfer-instructions summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+#save-complete-copy,
+#restore-complete-copy {
+  scroll-margin-top: 6rem;
+}
+.ownership-export {
+  margin: 1.5rem 0;
+}
+.ownership-consent {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+.ownership-consent input {
+  width: auto;
+  flex: 0 0 auto;
+  margin-top: 0.35rem;
+}
+.transfer-comparison table {
+  table-layout: fixed;
+  width: 100%;
+}
+.transfer-comparison caption {
+  text-align: left;
+  font-weight: 700;
+  padding: 0.75rem 0;
+}
+.transfer-comparison td,
+.transfer-comparison th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .data-transfer-guide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+}

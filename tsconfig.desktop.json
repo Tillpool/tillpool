@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.server.json",
+  "include": ["src/desktop", "src/server", "src/shared", "test"],
+  "compilerOptions": {
+    "sourceMap": false
+  }
+}

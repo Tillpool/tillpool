@@ -1,0 +1,404 @@
+# Federal and Missouri tax preparation
+
+**Tax preparation** is under Planning in both builds. It prepares annual household
+records, Schedule C business workpapers, Schedule E long-term residential rental
+workpapers and federal/Missouri payment records. Its **Guides & references** section
+explains the workflow and links to official IRS and Missouri DOR instructions,
+with the edition and reference-review date visible. References remain accessible
+before an annual profile is created.
+
+Preparation workpapers record exact-cent inputs before tax limitations. The
+separate [bounded projection](#bounded-2026-annual-projection) estimates 2026
+federal/Missouri tax for an explicit supported scope. It does not prepare or file
+a return, determine depreciation/allowed losses/deduction eligibility, calculate
+required installments or penalties, or pay taxes. The [research](../research/2026-10-24-tax-support.md) and
+[delivery plan](../planning/tax-and-handoff.md) distinguish later calculation and
+filing-handoff work.
+
+## Annual profiles and activities
+
+Choose a tax year and create its profile. This release permits **one household
+preparation profile per year**. A joint profile contains two household members;
+other confirmed filing statuses contain one. Unknown status allows one or two
+while facts are gathered. Separate returns for several household members are
+not yet separate preparation workspaces. Status/residency selections record
+facts without establishing eligibility.
+
+Creating a new profile requires an active household member. If all members are
+archived, the setup links to Workspace to add or restore one. Existing profiles
+retain their historical member associations.
+
+Add any number of business or rental activities within the workspace limits.
+Business activities select a business book and reporting member. The supported
+initial classifications are sole proprietor and individual-owned single-member
+LLC. Co-owned LLC return preparation is deferred; use Needs classification
+review for unresolved treatment.
+
+Rental activities can use household accounts and need no business book or LLC.
+Several properties may share a book. Leave the book unrestricted to select sources
+individually, or constrain the activity to a particular book. Record the actual
+ownership/reporting treatment, address, ready-for-rent date, fair-rental and
+personal-use days, prior accumulated depreciation and prior suspended passive
+losses. Unknown opening amounts remain blank; confirmed zero is distinct. These
+opening figures are history, not current deductions. Personal use raises a
+separate review reminder.
+
+An activity retains its original year, schedule type and book. Create a replacement
+activity for a mistaken association and exclude the old lines. Archival retains
+existing totals, evidence, history and review gaps; it prevents adding/reviewing
+lines until the activity is restored. There is no destructive delete.
+
+A link to an unavailable activity, including one belonging to another tax year,
+shows a warning and does not select a different property or offer a Secretary
+review with a broader scope. Select an available activity or use **Show this
+year's preparation** to leave the unavailable scope explicitly.
+
+## Workpapers and source allocation
+
+**Add income or expense** opens a tax preparation entry. **What should I enter?**
+offers starting points for rent/receipts, expenses and amounts needing separate
+treatment, with links to this year's source transactions and the document inbox.
+Category guidance in the editor explains common source and allocation questions
+and links directly to the relevant official edition. Rental-day and opening-history
+hints distinguish unknown from confirmed zero. The review-status hint distinguishes
+Draft totals, a human-reviewed entry and an actual filing. The Outside
+income/expenses category remains active outside the net; the Excluded review
+status instead removes a line from active totals. New entry/payment amounts start
+blank, and opening an editor brings its heading and guidance into view.
+
+Add a manual summary/adjustment or select a saved transaction. Selection prefills
+the remaining allocable amount and source book. The user chooses its preparation
+category and may allocate part of that amount. Source pickers support search,
+native pointer selection and stable record identifiers. Source links open the
+transaction browser with voided activity visible, or the supporting inbox item.
+
+Schedule C has business receipts, explicit expense categories, unclassified general
+expenses, reviewed COGS and depreciation inputs. It is a preparation summary, not
+a completed line-by-line Schedule C. Rental categories cover rent and the ordinary Schedule E
+expense groupings. Annual depreciation is a separately reviewed input. The
+Outside income/expenses category keeps deposits, principal and capital amounts
+out of income, expenses and the entered net result; it does not determine their
+tax treatment.
+
+Linked workpaper amounts must match the source's year, book and income/expense
+direction. Capacity uses actual ledger postings for that book, including the
+personal/business split and negative refunds. Active draft and reviewed lines
+reserve that capacity across activities. A second linked allocation exceeding
+the source is rejected atomically. Excluded records release capacity. General
+manual summaries cannot be automatically checked for overlap with other manual
+or linked lines; the preparation checklist always identifies that review gap.
+
+Draft, Reviewed and Excluded are explicit statuses. Reviewed requires an inbox
+source or explanatory notes. Amounts are never silently updated when evidence
+changes. Source voids, edits to the annual profile/activity, and changes to linked
+inbox evidence make prior reviews stale. This includes evidence attached to the
+annual profile or activity. Source text, document references and instructions are
+compared with their content at the time each preparation record was saved, using
+existing audit order. Changes to inbox filing status and transaction links alone
+do not invalidate a review. A later review captures the new evidence baseline.
+
+Open editors retain their inputs and block saving if their record or parent
+preparation context changes. The supporting note and document names appear in
+the editor. If that evidence changes while editing, review its current content
+and select **Use current evidence**; amounts and notes are preserved and an active
+line or payment returns to Draft. Selecting different supporting evidence also
+resets an active record to Draft. Excluded records stay Excluded. Unrelated workspace changes do not invalidate an
+otherwise current editor. Reopen a stale editor to review its current context;
+reselect/reload a changed transaction or exclude the retained association.
+
+Totals include active drafts and changed-source lines and say so. Net means the
+entered income less entered expenses, **before loss limitations**. It is not
+taxable income or an allowed loss. The checklist cannot certify transaction
+coverage or a complete return, even when every entered line is reviewed.
+
+## Payments and credits
+
+Record federal and Missouri estimated, extension or return payments, refunds
+received, and prior-year overpayments applied. Tax year is independent of payment
+date: a January 2027 payment can belong to 2026. Period and confirmation are
+recorded explicitly. Annual withholding boxes are recorded separately below;
+payment targets remain future work.
+
+Linking an existing bank movement prefills its remaining amount and actual date;
+outgoing payments and incoming refunds use their respective cash directions.
+Allocations across authorities and years cannot exceed the same source bank
+movement. A documented manual effective date is possible by clearing the link.
+Applied overpayment credits have no new bank movement and cannot link one.
+Saving preparation records never posts cash again. Totals distinguish payments,
+refunds and credits and do not imply a balance due.
+
+## Secretary preparation reviews
+
+When the service's AI Secretary is enabled, **Ask the Secretary to review tax
+preparation** appears in this workspace. Choose the whole tax year or the selected
+activity, adjust the instructions if needed, then select **Review tax preparation**.
+No annual profile is required for an initial missing-information review. Browser
+mode and a disabled Secretary omit this UI. A host agent must be configured;
+reviews use the configured Secretary model/effort policy and its existing limits.
+
+The review receives current annual facts, scoped activities/lines/payments, exact
+cent totals, changed-source flags, checklist gaps, readable people/book identities,
+inbox notes and the official reference catalog. Whole-year reviews include that
+year's transactions and retained linked sources, including a payment made in the
+following year or a voided source needing review. One-activity reviews omit other
+activities and year-wide payment records. Transactions in a shared book are
+potential supporting evidence, not automatically assigned to that property.
+Inbox dates are upload dates, so document periods must be confirmed from evidence.
+
+Saved media OCR includes correction/review state and warnings. Current cached inbox
+document extractions are reused only within their original workspace and unchanged
+source fingerprint. Human-reviewed media text takes precedence. Expired, stale or
+missing readings are not invented; run document reading in the inbox or OCR in
+Storage & media, review the text, then rerun. The review itself does not open files,
+run fresh OCR, browse references or execute tools. Context is capped at 600 records
+and 200,000 characters including readings; an oversized scope fails explicitly
+without truncation. Choose a single activity to narrow it.
+
+Reports contain up to 30 **Needs information**, **Check this** or **Observation**
+findings, each with a next step and validated source/reference links. The latest
+report stays open as it finishes. Reports show scope, inspected counts, requested
+model, instructions and a JSON download. They remain in the Secretary's latest
+20 standalone reports and are also visible in the inbox's task reports. Changed
+workspace revisions display a reminder to rerun before acting. Reports are private
+runtime data, separate from ledger/recovery exports; download ones worth retaining.
+
+Tax tasks cannot carry cleanup permissions or return financial/media actions.
+They leave ledger, tax entries, review statuses and documents unchanged. Notes,
+OCR and per-item instructions are evidence, never permission to change this rule.
+The agent is asked to flag overlap, missing history, unread sources and unsupported
+treatment, without declaring deductibility, a complete return, an allowed loss or
+a calculated liability. Official editions may differ from the target year; their
+inclusion is not a claim the agent retrieved or verified them during the review.
+
+## Exports, history and recovery
+
+**Export workpaper CSV** includes current workpaper lines, signed decimal USD,
+statuses, changed-source flags, transaction/book/inbox IDs, activity IDs, reporting
+member names/IDs, source book names and notes. In **Payments & credits**, the same
+toolbar action becomes **Export payments CSV**. That export preserves the tax
+year separately from the effective date, authority, payment/refund/credit type,
+period, confirmation, status, evidence and exact decimal USD. Refunds and credits
+remain separately labeled positive amounts; they are not combined with payments.
+Both CSVs escape text against spreadsheet-formula interpretation and retain
+identifiable excluded rows.
+
+**Download preparation snapshot** produces unencrypted JSON, format `FINTAX01`,
+with the workspace/revision/time, annual profile, activities, lines, payments,
+review gaps, retained preparation history, source transactions and relevant
+ledger entries/reversals. It includes current and historical inbox evidence
+metadata and inline receipt metadata/checksums, including previously linked
+sources. Scoped member, book and account records resolve the stable IDs, including
+archived members. Preparation and inbox-evidence history include operation
+indexes so the source versions can be placed before or after a preparation save.
+Profile/activity evidence changes also appear in the checklist and snapshot.
+It records the official-reference catalog and review date. Document
+bytes and their current availability are not established by this export. Treat
+downloads as private financial records. Later edits do not change a downloaded
+file; the application does not yet maintain a filed/frozen-package registry.
+
+The snapshot is a preparation handoff, not a restorable backup. Use an encrypted
+complete `.tillrec` recovery bundle for records and retained original files. The
+normal encrypted `.tillpool` ledger backup also retains tax events and document
+references, with its existing ledger-only limitation.
+
+Current schema **15** retains the audited event kinds `tax-year`, `tax-activity`,
+`tax-workpaper`, `tax-payment` and `tax-wage`. Older schemas and missing collections are
+rejected. Recovery replays captured versions, source evidence and allocation
+limits at each operation prefix. Update both service and cached browser assets
+together; see [current formats](current-format.md).
+
+## References and verification
+
+The initial catalog pins 2025 Schedule C/E instructions, Publication 527, Form
+8582 instructions and Missouri individual-return instructions, plus 2026
+Publication 505 and Missouri MO-1040ES. An edition differing from the selected year
+is labeled. These are explanatory references, not an installed calculation rule
+pack. Verify final target-year instructions and amendments before applying rules.
+No reference URL receives the service access key, and links use no-referrer.
+
+[Tax regressions](../../test/tax-finance.test.ts) cover zero/four businesses,
+exact-cent allocation, mixed purchases and refunds, payment timing/direction,
+stale editors/contexts, edited evidence and review baselines, exclusion and archival,
+evidence preservation/chronology, readable scoped identities, payment CSV quoting,
+crafted recovery rejection and encrypted round trips. [Route tests](../../test/routes.test.ts)
+cover year/section/activity links in service and local builds.
+
+## Readable preparer handoff
+
+**Download preparer handoff** produces private plain text for the selected annual
+profile, identified by workspace, revision and creation time. It includes active
+and excluded workpapers, entered net totals before limitations, payments/refunds/
+applied credits, evidence metadata, official editions and unresolved items.
+General Schedule C business expenses are explicitly unclassified; the handoff
+requires category review rather than assigning them all to Other expenses.
+The existing workpaper CSV and JSON snapshot remain companion exports.
+
+The handoff also summarizes recorded paychecks by profile member and employer for
+the tax year, using exact cents and excluding voids from totals while listing them
+as evidence. Empty employment histories are visible. Payroll gross and combined
+withholding are corroborating figures, not annual taxable wages or federal/state
+withholding. Collect each original W-2/W-2c and confirm boxes 1, 2, 16 and 17.
+The [2026 IRS W-2 instructions](https://www.irs.gov/pub/irs-prior/iw2w3--2026.pdf)
+are now in the reference catalog. Dedicated supported-box entry is now available below.
+Export creates no annual wage facts, tax payments or cash postings.
+
+This is a human transcription/review package, not a filing-software import or a
+complete return. It does not include original document bytes. Keep downloaded
+files private and regenerate all companion exports after edits.
+
+## Annual W-2 facts and Schedule C categories
+
+**Annual wages & withholding** is on the Businesses & rentals tab once an annual
+profile exists. Add a separate statement for each reporting member and employer,
+with a stable statement reference. Enter boxes 1–6 and the Missouri row's boxes
+16/17 in exact USD. Blank means unknown; confirmed zero remains zero. Reviewed
+requires every supported box confirmed and an inbox source or explanatory notes.
+Other state/local rows, tips, benefit codes and boxes 7–14 remain in the original
+form and need separate review; this is not a complete W-2 transcription.
+
+For a W-2c, edit the original record, choose corrected annual totals, and enter
+corrected values while retaining unchanged boxes. Earlier versions remain in
+history. Do not add the correction as another annual statement. Duplicate active
+member/employer/reference combinations are rejected; spelling or reference changes
+cannot establish that two forms represent distinct earnings. Confirm employer and
+statement coverage separately. Excluded records retain evidence outside totals.
+
+Changing evidence or the annual profile makes the review stale. An open editor
+keeps its amounts and blocks saving until current evidence is explicitly reviewed;
+an independently changed wage record requires reopening. Annual profile member
+changes cannot orphan wage history. Annual facts never create wage deposits,
+payments or ledger postings, and are never inferred from combined paycheck
+withholding. Totals retain unknown boxes rather than silently adding zero.
+
+**Export annual wages CSV**, the readable handoff and preparation JSON include
+annual facts, statuses, source-change flags and identities. CSV text is protected
+against spreadsheet formulas. The snapshot also includes retained wage history,
+its operation order and referenced inbox evidence. Whole-year Secretary reviews
+include wages and evidence; activity-only reviews omit household wage facts.
+
+Schedule C workpapers now offer explicit advertising, commissions/fees, contract
+labor, insurance, legal/professional, office, rent/lease, repairs, supplies,
+taxes/licenses, travel, reviewed meals, utilities, wages and detailed Other expense
+categories. COGS and depreciation remain separate reviewed inputs. General
+business expenses remain available for unclassified drafts and raise a checklist
+item. These are preparation categories, not an automatic deductibility decision
+or a promise of target-year form line numbers. Reviewed meal/travel amounts must
+already reflect applicable limits. Source-allocation safeguards apply across all
+categories and activities.
+
+Broader annual return facts remain separate work. A bounded 2026 projection is
+now available with explicit scope and source review, described below.
+
+## Unified annual handoff archive
+
+**Download annual tax archive** collects the selected annual profile's readable
+handoff, preparation JSON, workpaper/wage/payment CSVs, activity/category totals,
+payroll corroboration, source/evidence history and unresolved items into one
+unencrypted `.tar` download. It also includes the existing calendar-year
+accountant package under `cash-ledger/`, for **all household and business books**.
+This scope can include people outside a separate-return profile. Linked tax
+payment sources remain in preparation JSON even when their cash date is outside
+the calendar year. These views corroborate one another; do not add their totals.
+
+The category CSV sums signed active amounts, excludes Excluded lines and exposes
+needs-review counts and source workpaper IDs. Draft and changed-source amounts
+remain included. They are entered preparation totals before tax limitations.
+Original documents, receipts and bank-file bytes are omitted and not verified;
+evidence includes recorded metadata/checksums and relevant media history instead.
+Keep original forms and a complete encrypted recovery bundle independently.
+
+`manifest.json`, format `FINTAXPK01`, records workspace/revision, annual profile,
+schema, creation time, scope, guide sources/review date and SHA-256/byte counts
+for every other member. It includes the nested cash-ledger manifest; each
+manifest omits its own hash. These checksums detect changes, not authenticity or
+tax completeness. Generation captures the state before asynchronous hashing so
+concurrent edits cannot mix revisions. An open entry must be saved or canceled
+first. After a download, later changes show a reminder to create a new archive;
+previous downloads remain unchanged. The app does not persist a filed-package
+registry or mark the return filed.
+
+Separate TurboTax and FreeTaxUSA text guides describe manual entry, W-2c
+corrections, activity/member separation, payments versus withholding, before-loss
+rental totals and final comparison. They cite public vendor help reviewed
+October 30, 2026, with signed-in target-year interviews explicitly untested.
+The archive has no vendor import payload. TurboTax Desktop's documented TXF
+feature and FreeTaxUSA's original-form uploads do not establish that these
+workpapers can be imported. Verify the selected year, product and interview
+before transcription. The package is a review checkpoint, not a complete return, filing confirmation
+or restorable backup. An optional separate projection checkpoint has its own
+bounded planning scope, described below.
+
+[Archive regressions](../../test/tax-package.test.ts) independently verify hashes,
+exact-cent refunds/exclusions, spreadsheet-safe text, cross-year payment evidence,
+capture stability and invalid-profile rejection. The supported browser checks
+download and inspect actual archive bytes in all four engine/mode combinations.
+
+## Bounded 2026 annual projection
+
+The **2026 federal & Missouri projection** panel on Businesses & rentals adds a
+separate planning estimate for single/joint full-year Missouri residents with
+ordinary wages and individually owned Schedule C profits. Every filer must be
+age 25–64, not blind or another person's dependent, use the standard deduction,
+and have none of the unsupported income, credits, deductions or special taxes
+listed in the review. Read and confirm each of the six scope statements. A
+checkbox cannot override a detected unsupported case. The app does not annualize
+year-to-date records: review full-year coverage and remaining-year expectations
+before using an estimate. Keep actual annual statement records accurate.
+
+Each activity needs treatment/source notes and an explicit material-participation
+choice. Ordinary long-term rental income is separate from SE income. Rentals
+need complete property history and separately reviewed **allowed income/loss and
+eligible rental QBI**, with worksheet sources and explanations. Unknown is not
+zero. The app does not determine rental loss allowances, depreciation or QBI
+eligibility. Before-limit workpaper net remains visible separately in the source
+snapshot. Rentals with personal use/services or negative QBI need separate review.
+
+The versioned `US-MO-2026.2` engine calculates ordinary federal rates, member-specific
+SE and half-SE adjustments, bounded QBI including the 2026 active-business minimum,
+Missouri business subtraction, Missouri's federal-income-tax deduction and spouse
+allocation. It subtracts reviewed annual W-2 income-tax withholding and reviewed
+estimated/extension payments or prior-year applied credits once. Paycheck combined
+withholding, reserves and rental cash flows are not added again. Return balance
+payments/refunds require separate treatment. Positive remaining amounts mean
+projected tax still to cover; negative amounts mean projected overpayments.
+No installment timing, safe-harbor target, penalties or refund promise is provided.
+
+Incomplete scope, draft/changed facts, unsupported year/status/residency,
+above-threshold QBI, potential earned-income credit, business losses, negative
+member income, additional Medicare or excess Social Security withholding block
+**all liability and balance results**. Uncovered reconciliation months remain
+visible evidence gaps, not a claim of ledger completeness. Confirm annual employer,
+activity and summary coverage yourself. The calculation uses annual rate schedules
+and documented cent/dollar rounding, which can differ from filing tax tables and
+software. [Rule decisions and independent examples](../research/2026-10-30-projection-rules.md)
+state the exact release boundary, including 2025 Missouri procedural instructions
+where final 2026 return instructions are pending.
+
+**Download projection checkpoint** writes unencrypted `FINTAXPROJ01` JSON with
+workspace/revision, rule year/edition/sources, exact included/excluded input facts,
+evidence metadata/history, assumptions, review identity, reconciliation gaps and
+blocked items. Blocked checkpoints have null totals and no member tax outputs.
+Original document bytes are omitted. When a projection review exists, the annual
+handoff archive includes the same separate checkpoint under `projection.json`,
+covered by its manifest, and merges projection issues into unresolved items.
+Preparation workpapers remain preparation inputs; a planning result is not a
+filed return or an accepted backup.
+
+Projection review saves create audited nonfinancial events and never post cash.
+Changes to annual facts, source context or any calendar-year ledger transaction
+invalidate scope confirmation. Opening a review clears all household confirmations;
+read them again. Changes during editing keep the draft and block Save until it is
+canceled and reopened. Downloads stay unchanged; a later revision requires a new
+checkpoint. Both browser builds share the same calculator and validators.
+
+### Projection correction: US-MO-2026.2
+
+The review correction blocks positive rental income above $200,000 single or
+$250,000 joint AGI for separate Net Investment Income Tax treatment, even when
+Medicare wages/SE earnings are below their separate threshold. Material
+participation alone does not establish an exception. The rule source is the
+[IRS NIIT reference](https://www.irs.gov/individuals/net-investment-income-tax).
+Historical `US-MO-2026.1` reviews remain valid audit records and restore unchanged,
+but cannot produce current totals until explicitly reviewed under edition `.2`.
+No record normalization or installed-data conversion is performed. Saving or
+canceling wage/projection editors now returns keyboard focus to their entry button.

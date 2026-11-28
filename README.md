@@ -7,6 +7,10 @@ prepare financial records. It runs as a self-hosted Node service or a static app
 that keeps financial data in the browser, or a local Electron desktop app. All
 editions share the same TypeScript financial core.
 
+[Open Tillpool in your browser](https://tillpool.github.io/tillpool/). The public
+build keeps your records in that browser profile and can reopen offline after
+its first successful load.
+
 ## Available workflows
 
 - **Books and accounts:** income, expenses, household deposits, shared costs,

@@ -57,9 +57,10 @@ After the maintainer approves the source and history for publication:
 
 1. Use a dedicated origin for financial data. Other Pages projects at the same
    `<owner>.github.io` share its browser storage boundary. Use a verified dedicated
-   custom domain or a Pages owner reserved for Tillpool. Choose the final address
-   before entering records. Moving to another origin requires an encrypted export/restore.
-2. In the public repository, select **Settings → Pages → Build and deployment → Source → GitHub Actions**.
+   custom domain or [a GitHub organization reserved for Tillpool](#dedicated-github-pages-address).
+   Choose the final address before entering records. Moving to another origin
+   requires an encrypted export/restore.
+2. In the publishing repository, select **Settings → Pages → Build and deployment → Source → GitHub Actions**.
    Set the custom domain and enforce HTTPS if applicable.
 3. In **Actions → Publish GitHub Pages → Run workflow**, choose **main** and select **Deploy the tested artifact to the public Pages site**. Leave it unchecked for an artifact-only rehearsal.
    The deployment job receives Pages and OIDC permissions only after the artifact check passes.
@@ -95,3 +96,21 @@ fragment to the recipient. Keep the browser profile and independent encrypted
 backups. Clearing site data removes the local workspace and its offline cache.
 See [GitHub's Pages data collection](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)
 and [custom workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+
+### Dedicated GitHub Pages address
+
+A [free GitHub organization](https://docs.github.com/en/organizations/collaborating-with-groups-in-organizations/creating-a-new-organization-from-scratch)
+reserved for Tillpool can host the browser edition without a custom domain.
+Fork the source repository into that organization and name the public fork
+`<organization>.github.io` to publish at `https://<organization>.github.io/`.
+Keep other Pages sites off that origin. Issues and source development can stay
+in the upstream repository. [GitHub's organization site setup](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
+describes the repository naming and visibility requirements.
+
+Enable Actions on the fork and select GitHub Actions as its Pages source.
+Sync the fork's `main` from upstream for each release. Confirm that the two
+`main` branches point to the reviewed release commit, then dispatch the Pages
+workflow in the fork with deployment selected. It tests and deploys the build
+from that commit using the fork's Actions permissions. Use the upstream workflow
+for artifact-only rehearsals. Verify the HTTPS address and offline behavior at
+the organization site's root before sharing it.

@@ -156,7 +156,7 @@ export const PAGES = [
     icon: "settings",
     label: "Settings",
     group: "Workspace",
-    description: "Preferences, storage, app updates, OCR and AI Secretary models",
+    description: "Preferences, storage, app updates and OCR",
   },
   {
     id: "refunds",
@@ -298,7 +298,7 @@ function date(value: string | null) {
     ? value
     : undefined;
 }
-export function readRoute(url: URL): Route {
+export function readRoute(url: URL, supportsSecretary = true): Route {
   const params =
     fragmentRoutes && url.hash.startsWith("#?")
       ? new URLSearchParams(url.hash.slice(2))
@@ -414,7 +414,8 @@ export function readRoute(url: URL): Route {
     ...(through !== undefined ? { through } : {}),
     ...(item ? { item } : {}),
     ...(status ? { status } : {}),
-    ...([
+    ...(supportsSecretary &&
+    [
       "inbox",
       "transfer",
       "recurring",
@@ -426,7 +427,8 @@ export function readRoute(url: URL): Route {
       "transactions",
       "imports",
       "reconcile",
-    ].includes(page) && identifier(params.get("secretaryMessage"))
+    ].includes(page) &&
+    identifier(params.get("secretaryMessage"))
       ? {
           secretaryMessage: identifier(params.get("secretaryMessage")),
           ...([
@@ -448,18 +450,21 @@ export function readRoute(url: URL): Route {
           ...(page === "inbox" ? { inboxTab: "messages" as const } : {}),
         }
       : {}),
-    ...(page === "inbox" &&
+    ...(supportsSecretary &&
+    page === "inbox" &&
     !identifier(params.get("secretaryMessage")) &&
     ["secretary", "messages"].includes(params.get("inboxTab") ?? "")
       ? { inboxTab: params.get("inboxTab") as Route["inboxTab"] }
       : {}),
     ...(page === "inbox" &&
     item &&
+    (supportsSecretary || params.get("inboxDetail") !== "instructions") &&
     ["source", "instructions", "history", "prepare"].includes(params.get("inboxDetail") ?? "")
       ? { inboxDetail: params.get("inboxDetail") as InboxDetail }
       : {}),
     ...(page === "settings" &&
-    ["storage", "automation"].includes(params.get("settingsSection") ?? "")
+    (params.get("settingsSection") === "storage" ||
+      (supportsSecretary && params.get("settingsSection") === "automation"))
       ? { settingsSection: params.get("settingsSection") as Route["settingsSection"] }
       : {}),
     ...(view === "bank" || view === "export" ? { view } : {}),
@@ -520,8 +525,8 @@ export function routeHref(route: Route, base = new URL(window.location.href)): s
     if (route[key] !== undefined) url.searchParams.set(key, route[key]);
   return url.pathname + routeLocation(url.search);
 }
-export function pageLink(base: URL): string {
-  return new URL(routeHref(readRoute(base), base), base).href;
+export function pageLink(base: URL, supportsSecretary = true): string {
+  return new URL(routeHref(readRoute(base, supportsSecretary), base), base).href;
 }
 export function accessLink(base: URL, key: string): string {
   const url = new URL(pageLink(base));

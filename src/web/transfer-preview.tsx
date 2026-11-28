@@ -78,7 +78,7 @@ export function TransferPreview({
           ? "Retained files have been verified and will be copied to this edition’s document storage."
           : "Original external files are not included or verified. Use a complete .tillrec file to move documents as well."}{" "}
         The previous active workspace stays in Retained workspaces. This copy does not transfer
-        access keys, device preferences, host settings or Secretary runtime schedules and reports.
+        access keys, device preferences, service configuration or background job history.
       </p>
     </div>
   );

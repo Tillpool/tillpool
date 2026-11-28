@@ -89,7 +89,9 @@ export function SettingsPage({
         <p className="page-subtitle">
           {desktop
             ? "Preferences for this desktop app, file storage and optional automation."
-            : "Preferences for this browser, file storage and optional automation."}
+            : local
+              ? "Preferences for this browser and file storage."
+              : "Preferences for this browser, file storage and optional automation."}
         </p>
       </div>
       <nav className="settings-nav" aria-label="Settings sections">
@@ -99,18 +101,20 @@ export function SettingsPage({
             ["storage", "Storage & backups", "backup"],
             ["automation", "AI & Secretary", "secretary"],
           ] as const
-        ).map(([value, label, icon]) => (
-          <RouteLink
-            key={label}
-            route={{ page: "settings", settingsSection: value }}
-            navigate={navigate}
-            current={section === value}
-          >
-            <Icon kind={icon} size={17} />
-            {label}
-            {!value && update && <span className="settings-update-badge">Update ready</span>}
-          </RouteLink>
-        ))}
+        )
+          .filter(([value]) => !local || value !== "automation")
+          .map(([value, label, icon]) => (
+            <RouteLink
+              key={label}
+              route={{ page: "settings", settingsSection: value }}
+              navigate={navigate}
+              current={section === value}
+            >
+              <Icon kind={icon} size={17} />
+              {label}
+              {!value && update && <span className="settings-update-badge">Update ready</span>}
+            </RouteLink>
+          ))}
       </nav>
       <div className="settings-layout">
         <div hidden={!!section}>
@@ -370,20 +374,20 @@ export function SettingsPage({
             </div>
           </section>
         </div>
-        <div hidden={section !== "automation"}>
-          <SecretaryFeatureSetting
-            navigate={navigate}
-            local={local}
-            unlocked={serviceUnlocked}
-            hasWorkspace={!!state}
-          />
-          <AnalysisSettings
-            desktop={desktop}
-            key={String(serviceUnlocked)}
-            local={local}
-            unlocked={serviceUnlocked}
-          />
-        </div>
+        {!local && (
+          <div hidden={section !== "automation"}>
+            <SecretaryFeatureSetting
+              navigate={navigate}
+              unlocked={serviceUnlocked}
+              hasWorkspace={!!state}
+            />
+            <AnalysisSettings
+              desktop={desktop}
+              key={String(serviceUnlocked)}
+              unlocked={serviceUnlocked}
+            />
+          </div>
+        )}
       </div>
     </>
   );

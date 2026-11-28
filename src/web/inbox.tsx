@@ -42,7 +42,6 @@ import { useReviewPosition, useInboxListState } from "./use-review-position.js";
 import { useWorkspaceFormDraft } from "./workspace-form-drafts.js";
 type Run = <T>(fn: () => Promise<T>, success?: string) => Promise<T | undefined>;
 export function InboxPage({
-  local = false,
   navigate,
   reviewId,
   workspaceKey,
@@ -64,7 +63,6 @@ export function InboxPage({
   onRecord,
   onReviewed,
 }: {
-  local?: boolean;
   navigate?: (route: Route) => void;
   reviewId: string;
   workspaceKey?: string;
@@ -91,9 +89,10 @@ export function InboxPage({
     if (reviewId) heading.current?.scrollIntoView({ block: "start" });
   }, [reviewId]);
   const data = workspaceData(state);
+  const { local } = documents;
   const { enabled: secretaryEnabled, status: secretaryStatus } = useSecretary();
   const secretaryView = secretaryEnabled && section === "secretary";
-  const messagesView = section === "messages";
+  const messagesView = !local && section === "messages";
   const [preparedFollowUp, setPreparedFollowUp] = useState<PreparedSecretaryFollowUp>();
   const reviewItem = data.inbox.find((i) => i.id === reviewId);
   const [selectedDraft, setSelectedDraft] = useState<{ itemId: string; draftId: string }>();
@@ -218,25 +217,24 @@ export function InboxPage({
           )}
         </div>
       </div>
-      {!secretaryEnabled && !secretaryView && !messagesView && !reviewId && (
+      {!local && !secretaryEnabled && !messagesView && !reviewId && (
         <aside className="inbox-secretary-intro" aria-label="Optional AI Secretary">
           <div>
             <strong>Want help reviewing your inbox?</strong>
             <p>
-              {local
-                ? "AI Secretary is available in the desktop and hosted editions. Manual document reading works here."
-                : "The optional AI Secretary can prepare entries and answer questions about saved records."}
+              The optional AI Secretary can prepare entries and answer questions about saved
+              records.
             </p>
           </div>
           <RouteLink
             route={{ page: "settings", settingsSection: "automation" }}
             navigate={navigate}
           >
-            {local ? "About AI Secretary" : "Set up AI Secretary"}
+            Set up AI Secretary
           </RouteLink>
         </aside>
       )}
-      {(secretaryEnabled || data.secretaryMessages.length > 0 || messagesView) && (
+      {!local && (secretaryEnabled || data.secretaryMessages.length > 0 || messagesView) && (
         <nav className="inbox-workflow-nav" aria-label="Inbox workspace">
           <button
             className={!secretaryView && !messagesView ? "active" : ""}
@@ -278,21 +276,23 @@ export function InboxPage({
           </button>
         </nav>
       )}
-      <div hidden={!messagesView}>
-        <SecretaryMessages
-          messageId={messageId}
-          onMessageChange={onMessageChange}
-          state={state}
-          busy={busy}
-          submit={submit}
-          enabled={secretaryEnabled}
-          onOpen={onReview}
-          onFollowUp={(value) => {
-            setPreparedFollowUp(value);
-            onSectionChange?.("secretary");
-          }}
-        />
-      </div>
+      {!local && (
+        <div hidden={!messagesView}>
+          <SecretaryMessages
+            messageId={messageId}
+            onMessageChange={onMessageChange}
+            state={state}
+            busy={busy}
+            submit={submit}
+            enabled={secretaryEnabled}
+            onOpen={onReview}
+            onFollowUp={(value) => {
+              setPreparedFollowUp(value);
+              onSectionChange?.("secretary");
+            }}
+          />
+        </div>
+      )}
       <div hidden={secretaryView || messagesView}>
         {(statusMessage || saved) && (
           <div className="inbox-feedback" role="status">
@@ -594,9 +594,11 @@ export function InboxPage({
           </RouteLink>
         </div>
       </div>
-      <div hidden={!secretaryView} className="inbox-secretary-view">
-        <SecretaryPanel followUp={preparedFollowUp} state={state} onOpen={onReview} />
-      </div>
+      {!local && (
+        <div hidden={!secretaryView} className="inbox-secretary-view">
+          <SecretaryPanel followUp={preparedFollowUp} state={state} onOpen={onReview} />
+        </div>
+      )}
     </div>
   );
 }
@@ -679,6 +681,7 @@ function InboxItem({
     panel.current?.focus({ preventScroll: true });
   }, [item.id]);
   const tab = detail === "prepare" ? "work" : (detail ?? "work");
+  const { local } = documents;
   const drafts = documentDrafts(item);
   const pendingDrafts = drafts.filter((d) => !d.transactionId);
   const visibleDrafts = pendingDrafts;
@@ -790,16 +793,18 @@ function InboxItem({
             ["instructions", "Instructions", 0],
             ["history", "History", intakeTransactionIds(item).length],
           ] as const
-        ).map(([value, label, count]) => (
-          <button
-            key={value}
-            aria-current={tab === value ? "page" : undefined}
-            onClick={() => onDetailChange?.(value === "work" ? undefined : value)}
-          >
-            {label}
-            {!!count && <span>{count}</span>}
-          </button>
-        ))}
+        )
+          .filter(([value]) => !local || value !== "instructions")
+          .map(([value, label, count]) => (
+            <button
+              key={value}
+              aria-current={tab === value ? "page" : undefined}
+              onClick={() => onDetailChange?.(value === "work" ? undefined : value)}
+            >
+              {label}
+              {!!count && <span>{count}</span>}
+            </button>
+          ))}
       </nav>
       {editing && (
         <p className="planning-note" role="status">
@@ -836,7 +841,7 @@ function InboxItem({
                   title,
                   text: note,
                   transactionIds: links,
-                  instructions,
+                  ...(!local && { instructions }),
                   ...(links.length && !intakeTransactionIds(item).length && item.status === "new"
                     ? { status: "reviewed" }
                     : {}),
@@ -873,17 +878,19 @@ function InboxItem({
                     }}
                   />
                 </Field>
-                <SecretaryInstructions
-                  state={state}
-                  bookId={item.bookId}
-                  personId={item.personId}
-                  value={instructions}
-                  disabled={busy}
-                  onChange={(value) => {
-                    pendingRef.current = null;
-                    setInstructions(value);
-                  }}
-                />
+                {!local && (
+                  <SecretaryInstructions
+                    state={state}
+                    bookId={item.bookId}
+                    personId={item.personId}
+                    value={instructions}
+                    disabled={busy}
+                    onChange={(value) => {
+                      pendingRef.current = null;
+                      setInstructions(value);
+                    }}
+                  />
+                )}
                 <Field label="Link another existing transaction">
                   <select
                     value=""
@@ -980,58 +987,60 @@ function InboxItem({
             </ul>
           )}
         </div>
-        <div hidden={tab !== "instructions"}>
-          <h3 className="inbox-section-title">Secretary instructions & permissions</h3>
-          <button
-            className="secondary small"
-            disabled={busy}
-            onClick={() => {
-              if (editing) {
+        {!local && (
+          <div hidden={tab !== "instructions"}>
+            <h3 className="inbox-section-title">Secretary instructions & permissions</h3>
+            <button
+              className="secondary small"
+              disabled={busy}
+              onClick={() => {
+                if (editing) {
+                  onDetailChange?.("source");
+                  return;
+                }
+                pendingRef.current = null;
+                setEditBaseline(canonical(item));
+                setNote(item.text);
+                setTitle(item.title);
+                setLinks(intakeTransactionIds(item));
+                setInstructions(item.instructions ?? emptyInstructions());
+                setEditing(true);
                 onDetailChange?.("source");
-                return;
-              }
-              pendingRef.current = null;
-              setEditBaseline(canonical(item));
-              setNote(item.text);
-              setTitle(item.title);
-              setLinks(intakeTransactionIds(item));
-              setInstructions(item.instructions ?? emptyInstructions());
-              setEditing(true);
-              onDetailChange?.("source");
-            }}
-          >
-            {editing ? "Continue editing in Source" : "Edit instructions & permissions"}
-          </button>
-          {!item.instructions?.text.trim() && !item.instructions?.targetIds.length && (
-            <p className="quiet">No instructions have been added for this item.</p>
-          )}
-          {item.instructions &&
-            (item.instructions.text.trim() ||
-              item.instructions.targetIds.length > 0 ||
-              item.instructions.expenseAccountId ||
-              item.instructions.incomeAccountId) && (
-              <div className="planning-note">
-                <strong>Secretary instructions</strong>
-                <p className="intake-text">{item.instructions.text}</p>
-                <p className="quiet">
-                  {item.instructions.expenseAccountId
-                    ? "File verified expenses"
-                    : "Expenses need review"}{" "}
-                  ·{" "}
-                  {item.instructions.incomeAccountId
-                    ? item.instructions.incomeFeesAllowed
-                      ? "File income with processing fees"
-                      : "File income receipts without fees"
-                    : "Income needs review"}{" "}
-                  · {item.instructions.targetIds.length} selected existing transaction
-                  {item.instructions.targetIds.length === 1 ? "" : "s"} ·{" "}
-                  {item.instructions.revisionMode === "apply"
-                    ? "Verified revisions may be applied automatically"
-                    : "Revisions require your review"}
-                </p>
-              </div>
+              }}
+            >
+              {editing ? "Continue editing in Source" : "Edit instructions & permissions"}
+            </button>
+            {!item.instructions?.text.trim() && !item.instructions?.targetIds.length && (
+              <p className="quiet">No instructions have been added for this item.</p>
             )}
-        </div>
+            {item.instructions &&
+              (item.instructions.text.trim() ||
+                item.instructions.targetIds.length > 0 ||
+                item.instructions.expenseAccountId ||
+                item.instructions.incomeAccountId) && (
+                <div className="planning-note">
+                  <strong>Secretary instructions</strong>
+                  <p className="intake-text">{item.instructions.text}</p>
+                  <p className="quiet">
+                    {item.instructions.expenseAccountId
+                      ? "File verified expenses"
+                      : "Expenses need review"}{" "}
+                    ·{" "}
+                    {item.instructions.incomeAccountId
+                      ? item.instructions.incomeFeesAllowed
+                        ? "File income with processing fees"
+                        : "File income receipts without fees"
+                      : "Income needs review"}{" "}
+                    · {item.instructions.targetIds.length} selected existing transaction
+                    {item.instructions.targetIds.length === 1 ? "" : "s"} ·{" "}
+                    {item.instructions.revisionMode === "apply"
+                      ? "Verified revisions may be applied automatically"
+                      : "Revisions require your review"}
+                  </p>
+                </div>
+              )}
+          </div>
+        )}
         <div hidden={tab !== "work"}>
           {!pendingDrafts.length && <h3 className="inbox-section-title">Work to finish</h3>}
           {item.status === "trashed" ? (
@@ -1043,14 +1052,17 @@ function InboxItem({
               <p className="quiet">
                 {intakeTransactionIds(item).length
                   ? "All prepared transactions are saved. Open History to see them."
-                  : "Review the source to prepare an entry, or let the Secretary follow this item’s instructions."}
+                  : local
+                    ? "Review the source to prepare an entry."
+                    : "Review the source to prepare an entry, or let the Secretary follow this item’s instructions."}
               </p>
             )
           )}
           {item.preparation && (
             <div className="inbox-preparation-summary">
               <p className="quiet">
-                <strong>Secretary:</strong> {item.preparation.summary}
+                <strong>{local ? "Preparation notes:" : "Secretary:"}</strong>{" "}
+                {item.preparation.summary}
               </p>
               {!!item.preparation.questions?.length && (
                 <ul>

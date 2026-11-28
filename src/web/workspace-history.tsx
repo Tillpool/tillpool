@@ -189,8 +189,8 @@ export function WorkspaceHistoryPanel({
           </p>
           <p>
             Restoring switches the active records and does not merge changes. External files stay in
-            their current storage. Service settings and Secretary schedules and reports stay outside
-            these copies.
+            their current storage. These copies contain workspace records. Service configuration and
+            background job history are stored separately.
           </p>
           {!local ? (
             <label className="workspace-history-choice">

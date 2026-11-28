@@ -580,7 +580,8 @@ function ReviewDraft({
       )}
       <p className="muted">
         Read documents with built-in English OCR. Check names, dates and amounts against the
-        originals; extraction and agent suggestions can contain mistakes.
+        originals. {documents.local ? "Text extraction" : "Text extraction and agent suggestions"}{" "}
+        can contain mistakes.
       </p>
       {!activeDraft?.transactionId && !!proposal?.questions?.length && (
         <div className="planning-note">
@@ -592,7 +593,7 @@ function ReviewDraft({
           </ul>
           <p>
             {documents.local
-              ? "Resolve these questions while reviewing this entry. Another Secretary run requires the desktop or hosted edition."
+              ? "Resolve these questions while reviewing this entry."
               : "Clarify the Secretary instructions on the inbox item and queue it again, or resolve these questions while reviewing this entry."}
           </p>
         </div>

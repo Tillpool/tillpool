@@ -29,12 +29,14 @@ export function Navigation({
   navigate,
   state,
   browse,
+  local,
 }: {
   page: Page;
   busy: boolean;
   navigate: (page: Page) => void;
   state?: State;
   browse?: (route: Route) => void;
+  local: boolean;
 }) {
   const [finding, setFinding] = useState(false),
     [query, setQuery] = useState(""),
@@ -51,7 +53,11 @@ export function Navigation({
   });
   if (expansion.page !== page) setExpansion({ page, group: currentGroup });
   const expandedGroup = expansion.page === page ? expansion.group : currentGroup;
-  const results = PAGES.filter(
+  const results = PAGES.map((p) =>
+    p.id === "settings" && !local
+      ? { ...p, description: "Preferences, storage, app updates, OCR and AI Secretary models" }
+      : p,
+  ).filter(
     (p) =>
       (!group || p.group === group) &&
       `${p.label} ${p.description} ${p.group}`

@@ -44,12 +44,10 @@ export function SecretaryFeedback() {
 }
 export function SecretaryFeatureSetting({
   navigate,
-  local,
   unlocked,
   hasWorkspace,
 }: {
   navigate?: (route: Route) => void;
-  local: boolean;
   unlocked: boolean;
   hasWorkspace: boolean;
 }) {
@@ -66,7 +64,7 @@ export function SecretaryFeatureSetting({
             type="checkbox"
             role="switch"
             checked={!!status?.settings.enabled}
-            disabled={local || !unlocked || !status || busy}
+            disabled={!unlocked || !status || busy}
             onChange={(e) => {
               if (!status) return;
               const enabled = e.target.checked;
@@ -94,13 +92,11 @@ export function SecretaryFeatureSetting({
           </span>
         </label>
         <p className="quiet">
-          {local
-            ? "Unattended processing requires the hosted version. Manual document reading remains available here."
-            : !unlocked
-              ? "Unlock the service to change this setting."
-              : !hasWorkspace
-                ? "Create or open a household to enable the Secretary."
-                : "When disabled, Secretary controls are hidden and no new work starts. Settings, templates, and reports are retained."}
+          {!unlocked
+            ? "Unlock the service to change this setting."
+            : !hasWorkspace
+              ? "Create or open a household to enable the Secretary."
+              : "When disabled, Secretary controls are hidden and no new work starts. Settings, templates, and reports are retained."}
         </p>
         <SecretaryFeedback />
         {status?.settings.enabled && (
@@ -428,16 +424,20 @@ export function SecretarySchedule() {
 
 export function InboxOverview({
   state,
+  local,
   open,
   children,
 }: {
   state: State;
+  local: boolean;
   open: () => void;
   children?: ReactNode;
 }) {
   const { enabled, status } = useSecretary();
   const inbox = workspaceData(state).inbox;
-  const unread = workspaceData(state).secretaryMessages.filter((m) => m.status === "unread").length;
+  const unread = local
+    ? 0
+    : workspaceData(state).secretaryMessages.filter((m) => m.status === "unread").length;
   const waiting = inbox.filter((i) => i.status === "new").length;
   const drafts = inbox
     .filter((i) => i.status !== "trashed")

@@ -4,11 +4,9 @@ import { analysisApi } from "./analysis-controls.js";
 import { Field } from "./ui.js";
 import { ModelSettings, useRunnerModels } from "./model-settings.js";
 export function AnalysisSettings({
-  local,
   desktop = false,
   unlocked,
 }: {
-  local: boolean;
   desktop?: boolean;
   unlocked: boolean;
 }) {
@@ -16,9 +14,9 @@ export function AnalysisSettings({
     [draft, setDraft] = useState<AgentSettings>(defaultAgentSettings),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
-  const models = useRunnerModels(local || !unlocked ? undefined : draft);
+  const models = useRunnerModels(unlocked ? draft : undefined);
   useEffect(() => {
-    if (local || !unlocked) return;
+    if (!unlocked) return;
     const controller = new AbortController();
     void analysisApi<AgentStatus>("settings", undefined, controller.signal)
       .then((value) => {
@@ -29,7 +27,7 @@ export function AnalysisSettings({
         if (!controller.signal.aborted) setMessage((e as Error).message);
       });
     return () => controller.abort();
-  }, [local, unlocked]);
+  }, [unlocked]);
   async function save(probe = false) {
     setBusy(true);
     setMessage("");
@@ -63,19 +61,13 @@ export function AnalysisSettings({
       <div className="settings-body">
         <p>
           English OCR and PDF reading are included. Text extraction runs{" "}
-          {local || desktop ? "on this device" : "on this server"}, using bundled engines and
-          language files.
+          {desktop ? "on this device" : "on this server"}, using bundled engines and language files.
         </p>
         <p className="quiet">
           Reading limits: 50 MB per file, 20 PDF pages, 12 million image pixels and 50,000 text
           characters. Complete originals remain in document storage.
         </p>
-        {local ? (
-          <p>
-            Host agent suggestions require the desktop or hosted edition. This browser edition can
-            read documents and prepare reviewed entries offline once the app files are cached.
-          </p>
-        ) : !unlocked ? (
+        {!unlocked ? (
           <p>
             <a href="?page=inbox">Unlock the service</a> to configure host models and document
             analysis.
@@ -171,7 +163,7 @@ export function AnalysisSettings({
             </fieldset>
           </form>
         )}
-        {(local || !unlocked) && (
+        {!unlocked && (
           <p className="settings-message" role="status">
             {message}
           </p>

@@ -190,7 +190,7 @@ function App() {
     setEntryContext({});
     setRepayment(null);
     setCorrection(null);
-  });
+  }, !local);
   const page = route.page;
   const EntryForm = page === "income" ? IncomeForm : ExpenseForm;
   const entryBook = route.book ?? preferences.defaultBusiness;
@@ -397,6 +397,7 @@ function App() {
       <Navigation
         page={page}
         busy={busy}
+        local={local}
         navigate={navigate}
         state={workspace?.state}
         browse={(value) => {
@@ -869,7 +870,6 @@ function App() {
             />
           ) : page === "inbox" ? (
             <InboxPage
-              local={local}
               navigate={(value) => changeRoute(value)}
               workspaceKey={entryDraftScope(edition, workspace.slotId)}
               key={workspace.slotId}

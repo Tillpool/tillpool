@@ -232,7 +232,7 @@ export function Overview({
         </section>
       </section>
       <div className="overview-columns overview-workbench">
-        <InboxOverview state={state} open={() => browse({ page: "inbox" })}>
+        <InboxOverview state={state} local={documents.local} open={() => browse({ page: "inbox" })}>
           <InboxCapture
             state={state}
             busy={busy}

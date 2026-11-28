@@ -349,11 +349,18 @@ try {
           assert.equal(new URL(page.url()).searchParams.get("inboxDetail"), null);
           await page.goForward();
           await item.getByText("Original notes & files", { exact: true }).waitFor();
-          await sections.getByRole("button", { name: "Instructions", exact: true }).click();
-          await item.getByText("Secretary instructions & permissions", { exact: true }).waitFor();
-          await item
-            .getByRole("button", { name: "Edit instructions & permissions", exact: true })
-            .click();
+          const instructions = sections.getByRole("button", { name: "Instructions", exact: true });
+          if (local) {
+            assert.equal(await instructions.count(), 0);
+            assert.equal(await item.getByText(/secretary/i).count(), 0);
+            await item.getByRole("button", { name: "Edit / link record", exact: true }).click();
+          } else {
+            await instructions.click();
+            await item.getByText("Secretary instructions & permissions", { exact: true }).waitFor();
+            await item
+              .getByRole("button", { name: "Edit instructions & permissions", exact: true })
+              .click();
+          }
           const note = item.getByLabel("Inbox notes", { exact: true });
           await note.fill("Retained synthetic edit");
           await sections.getByRole("button", { name: /^To do/ }).click();
@@ -366,10 +373,13 @@ try {
           await item.getByText("Organize item", { exact: true }).click();
           assert(await item.getByRole("button", { name: "Archive", exact: true }).isDisabled());
           await item.getByText("Organize item", { exact: true }).click();
-          await sections.getByRole("button", { name: "Instructions", exact: true }).click();
-          await item
-            .getByRole("button", { name: "Continue editing in Source", exact: true })
-            .click();
+          if (local) await sections.getByRole("button", { name: "Source", exact: true }).click();
+          else {
+            await instructions.click();
+            await item
+              .getByRole("button", { name: "Continue editing in Source", exact: true })
+              .click();
+          }
           assert.equal(await note.inputValue(), "Retained synthetic edit");
           if (!local) {
             await page.route(

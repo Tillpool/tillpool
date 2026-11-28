@@ -32,7 +32,7 @@ function ShareDialog({ local, close }: { local: boolean; close: () => void }) {
     message: string;
     manualLink: string;
   } | null>(null);
-  const url = pageLink(new URL(window.location.href));
+  const url = pageLink(new URL(window.location.href), !local);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();

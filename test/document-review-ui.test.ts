@@ -321,8 +321,8 @@ test("browser-only saved questions offer manual review without suggesting an una
     ],
   };
   const local = await reviewPanel(state, pending);
-  assert.match(text(local.r.tree), /Another Secretary run requires the desktop or hosted edition/);
-  assert.doesNotMatch(text(local.r.tree), /queue it again/);
+  assert.match(text(local.r.tree), /Resolve these questions while reviewing this entry/);
+  assert.doesNotMatch(text(local.r.tree), /Secretary|agent suggestions|queue it again/i);
   const hosted = await reviewPanel(state, pending, false);
   assert.match(text(hosted.r.tree), /queue it again/);
 });

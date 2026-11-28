@@ -15,10 +15,10 @@ their historical passes do not automatically apply to a newer candidate.
 
 `npm run build && node scripts/usability-browser-check.mjs` checks workspace
 creation and explicit opening-date choices, compact saved-entry feedback after
-navigation, disabled-Secretary discovery, basic/advanced runner settings with
+navigation, AI Secretary visibility by edition, basic/advanced runner settings with
 failed-save retry and hidden-field validation, and readable transaction amounts
-at 1280/1024/760/320px. Explicit saved-message links and reload focus the answer
-despite remembered list positions. Chromium/Firefox exercise service and
+at 1280/1024/760/320px. In hosted mode, explicit saved-message links and reload
+focus the answer despite remembered list positions. Chromium/Firefox exercise service and
 browser-only editions using disposable synthetic records; runner endpoints are
 stubbed and no inference is performed. Retained-message inspection preserves the
 entire financial state. Screenshots and failure evidence stay private.

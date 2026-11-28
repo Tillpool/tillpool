@@ -175,6 +175,24 @@ test("inbox and Secretary views preserve context and do not leak into other page
   }
 });
 
+test("browser-only links retain ordinary tools and omit unavailable Secretary routes", () => {
+  const base = "https://example.test/local/";
+  const cases = [
+    ["page=settings&settingsSection=automation", { page: "settings" }],
+    ["page=settings&settingsSection=storage", { page: "settings", settingsSection: "storage" }],
+    [
+      "page=inbox&item=document-1&inboxDetail=instructions&inboxTab=messages&secretaryMessage=msg",
+      { page: "inbox", item: "document-1" },
+    ],
+    ["page=transfer&secretaryMessage=msg&secretaryDraft=0", { page: "transfer" }],
+  ] as const;
+  for (const [query, route] of cases) {
+    const url = new URL(`${base}?${query}`);
+    assert.deepEqual(readRoute(url, false), route);
+    assert.deepEqual(readRoute(new URL(pageLink(url, false))), route);
+  }
+});
+
 test("tax-year, section and activity URLs survive sharing without leaking into other pages", () => {
   for (const path of ["/", "/local/"]) {
     const base = new URL(`https://example.test${path}`);

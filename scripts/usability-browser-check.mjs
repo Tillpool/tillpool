@@ -278,6 +278,7 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         );
         await editNotes.fill("Confirmed synthetic income note after review.");
         await item.getByRole("button", { name: "Save changes", exact: true }).click();
+        await editNotes.waitFor({ state: "detached" });
         await item
           .getByText("Confirmed synthetic income note after review.", { exact: true })
           .waitFor();
@@ -325,16 +326,16 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
           name: "Optional AI Secretary",
           exact: true,
         });
-        await intro.getByRole("link").click();
-        await page.getByRole("heading", { name: "Document analysis", exact: true }).waitFor();
-        assert.equal(new URL(page.url()).searchParams.get("settingsSection"), "automation");
         if (local) {
-          assert(
-            await page
-              .getByRole("switch", { name: "Enable AI Secretary", exact: false })
-              .isDisabled(),
-          );
+          assert.equal(await intro.count(), 0);
+          await go("page=settings&settingsSection=automation");
+          await page.getByRole("heading", { name: "Preferences", exact: true }).waitFor();
+          assert.equal(await page.getByText(/secretary/i).count(), 0);
+          assert.equal(await page.title(), "Settings · Tillpool");
         } else {
+          await intro.getByRole("link").click();
+          await page.getByRole("heading", { name: "Document analysis", exact: true }).waitFor();
+          assert.equal(new URL(page.url()).searchParams.get("settingsSection"), "automation");
           // Stub only synthetic analysis endpoints: no actual runner configuration/inference.
           let settings = defaultAgentSettings();
           let rejectSave = true;
@@ -461,6 +462,11 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
           assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
           await shot(`transactions-${width}`);
           await go("page=inbox&inboxTab=messages&secretaryMessage=ux-answer");
+          if (local) {
+            await page.getByRole("heading", { name: "Document inbox", exact: true }).waitFor();
+            assert.equal(await page.getByText(/secretary|synthetic spending answer/i).count(), 0);
+            continue;
+          }
           const selected = page.getByRole("article", { name: "Selected message", exact: true });
           await selected.waitFor();
           await page.waitForFunction(
@@ -477,6 +483,11 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
             () => document.activeElement?.getAttribute("aria-label") === "Selected message",
           );
           await inViewport(title);
+        }
+        if (local) {
+          await go("page=overview");
+          await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
+          assert.equal(await page.getByText(/secretary/i).count(), 0);
         }
         assert.deepEqual(await snapshot(), fixture);
         await page.setViewportSize({ width: 1280, height: 800 });
@@ -530,7 +541,7 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         );
         assert.deepEqual(errors, []);
         console.log(
-          `${engine} ${mode}: setup/date, retained capture/files/source edits, stale edits, workspace isolation, record/tool search, save feedback, Secretary discovery/settings, narrow transactions and answer focus passed`,
+          `${engine} ${mode}: setup/date, retained capture/files/source edits, stale edits, workspace isolation, record/tool search, save feedback, narrow transactions and edition-specific Secretary visibility passed`,
         );
       } catch (error) {
         await page.screenshot({

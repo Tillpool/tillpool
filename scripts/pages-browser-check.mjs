@@ -80,6 +80,7 @@ async function checkOfflineRecovery(source, destination, url) {
   await source.getByRole("button", { name: "Save to inbox", exact: true }).click();
   await source.getByRole("button", { name: "Review saved item", exact: true }).click();
   const item = source.locator(".inbox-focused-item");
+  assert.equal(await item.getByRole("button", { name: "Instructions", exact: true }).count(), 0);
   await item.getByRole("button", { name: /^Source/ }).click();
   const itemUrl = source.url();
   assert.match(itemUrl, /[&]item=/);
@@ -205,6 +206,12 @@ for (const [name, type] of Object.entries({ chromium, firefox })) {
     await page.getByLabel("Household name", { exact: true }).fill("Synthetic private workspace");
     await page.getByLabel("Household checking balance (USD)").fill("123.45");
     await page.getByRole("button", { name: "Create workspace", exact: true }).click();
+    await page.goto(url + "#?page=settings&settingsSection=automation");
+    await page.getByRole("heading", { name: "Preferences", exact: true }).waitFor();
+    assert.equal(await page.getByText(/secretary/i).count(), 0);
+    await page.goto(url + "#?page=inbox&inboxTab=messages&secretaryMessage=synthetic-message");
+    await page.getByRole("heading", { name: "Document inbox", exact: true }).waitFor();
+    assert.equal(await page.getByText(/secretary/i).count(), 0);
     await page.locator(".sidebar .nav-item[data-page=accounts]:visible").click();
     await page.getByRole("heading", { name: "Accounts", exact: true }).waitFor();
     assert.equal(new URL(page.url()).search, "");

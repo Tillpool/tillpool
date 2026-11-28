@@ -25,7 +25,7 @@ its first successful load.
   valuations and monthly close/reopen.
 - **Documents and recovery:** an inbox for notes and originals, bundled PDF/OCR,
   source-linked entry review, encrypted backups and complete recovery bundles.
-  Optional service-side host agents and the AI Secretary are disabled by default.
+  Optional host agents for the self-hosted service and desktop app are disabled by default.
 - **Annual preparation:** business/rental workpapers, W-2 facts, payment records,
   accountant/preparer archives and manual filing-tool guides. Bounded 2026 federal
   and Missouri annual projections have an explicit

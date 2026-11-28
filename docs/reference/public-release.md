@@ -101,16 +101,12 @@ and [custom workflow setup](https://docs.github.com/en/pages/getting-started-wit
 
 A [free GitHub organization](https://docs.github.com/en/organizations/collaborating-with-groups-in-organizations/creating-a-new-organization-from-scratch)
 reserved for Tillpool can host the browser edition without a custom domain.
-Fork the source repository into that organization and name the public fork
-`<organization>.github.io` to publish at `https://<organization>.github.io/`.
-Keep other Pages sites off that origin. Issues and source development can stay
-in the upstream repository. [GitHub's organization site setup](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
-describes the repository naming and visibility requirements.
+The [Tillpool source repository](https://github.com/Tillpool/tillpool) publishes
+at `https://tillpool.github.io/tillpool/`. Keep other Pages sites off the
+`tillpool.github.io` origin, since the storage boundary covers the whole host.
 
-Enable Actions on the fork and select GitHub Actions as its Pages source.
-Sync the fork's `main` from upstream for each release. Confirm that the two
-`main` branches point to the reviewed release commit, then dispatch the Pages
-workflow in the fork with deployment selected. It tests and deploys the build
-from that commit using the fork's Actions permissions. Use the upstream workflow
-for artifact-only rehearsals. Verify the HTTPS address and offline behavior at
-the organization site's root before sharing it.
+Use the Pages workflow in that repository for both rehearsals and deployments.
+Check that the workflow run uses the reviewed commit on `main`. Before sharing
+the site, verify the HTTPS address, the deployed build and offline behavior at
+the published project path. See [GitHub's Pages site setup](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
+for repository naming and visibility requirements.

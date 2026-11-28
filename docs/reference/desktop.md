@@ -34,7 +34,7 @@ Each artifact has a SHA-256 checksum, build metadata (commit, runtime, architect
 and signing status) and dependency review. Verify the checksum against the
 release attachment. Optional GitHub build provenance requires an eligible
 repository/account: enable **attest_provenance** for that run, then verify with
-`gh attestation verify FILE.zip --repo bluehexagons/tillpool`. Attestation is off
+`gh attestation verify FILE.zip --repo Tillpool/tillpool`. Attestation is off
 by default because GitHub does not support it for user-owned private repositories.
 A requested attestation must succeed before the artifacts are uploaded.
 Unsigned test builds can trigger OS trust warnings; use signed, notarized macOS

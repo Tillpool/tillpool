@@ -81,14 +81,17 @@ npm run test:pages
 The first visit downloads the UI, document workers, fonts and English OCR data.
 Updates reuse identical cached files and verify every new download against the
 build. An incomplete update leaves the active offline version usable.
-The browser rehearsal checks that requests stay on the static origin without
-cookies or referrers. It also downloads an encrypted recovery bundle while
-offline, restores it in a separate profile and compares the ledger and original
-attachment with the source. Both profiles must cache the app while online first.
+The browser rehearsal checks that requests stay on the static origin and carry
+no cookies. A browser request for the service worker script can include a
+referrer containing only a known static URL on that origin. The rehearsal also
+downloads an encrypted recovery bundle while offline, restores it in a separate
+profile and compares the ledger and original attachment with the source. Both
+profiles must cache the app while online first.
 
-Pages serves static files and logs visitor IP addresses. Tillpool stores records in the browser,
-generates fragment links for record selections and sends no referrer. An explicitly shared link
-can disclose its fragment to the recipient. Keep the browser profile and independent encrypted
+Pages serves static files and logs visitor IP addresses. Tillpool stores records
+in the browser, generates fragment links for record selections and sets a
+no-referrer policy on the app page. An explicitly shared link can disclose its
+fragment to the recipient. Keep the browser profile and independent encrypted
 backups. Clearing site data removes the local workspace and its offline cache.
 See [GitHub's Pages data collection](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)
 and [custom workflow setup](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).

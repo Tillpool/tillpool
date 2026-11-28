@@ -130,12 +130,16 @@ for (const [name, type] of Object.entries({ chromium, firefox })) {
   let release = "initial";
   const server = createServer(async (req, res) => {
     const path = req.url.slice(prefix.length) || "index.html";
+    const workerScript = path === "sw.js" && req.headers["service-worker"] === "script";
+    // The browser can identify a static URL when fetching the worker script.
+    const unexpectedReferrer =
+      req.headers.referer && !(workerScript && workerReferrers.has(req.headers.referer));
     if (
       req.method !== "GET" ||
       !req.url.startsWith(prefix) ||
       !files.has(path) ||
       req.headers.cookie ||
-      req.headers.referer
+      unexpectedReferrer
     ) {
       unexpected.push({
         request: req.method + " " + req.url,
@@ -158,6 +162,7 @@ for (const [name, type] of Object.entries({ chromium, firefox })) {
   const port = server.address().port;
   const origin = "http://127.0.0.1:" + port;
   const url = origin + prefix;
+  const workerReferrers = new Set([origin + "/", url, url + "index.html", url + "sw.js"]);
   const browser = await type.launch();
   try {
     async function monitoredContext() {

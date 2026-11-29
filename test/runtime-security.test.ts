@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import dns from "node:dns/promises";
 import { test } from "node:test";
-import { mkdir, symlink, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, symlink, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveServiceHost, startService } from "../src/server/runtime.js";
@@ -155,4 +155,37 @@ test("private storage stays outside the web root, including new paths through al
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("runtime rejects linked private files before opening the ledger", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-runtime-file-links-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const data = join(root, "private");
+  const webRoot = join(root, "public");
+  await Promise.all([mkdir(data), mkdir(webRoot)]);
+  const published = join(webRoot, "fixture.txt");
+  await writeFile(published, "Synthetic public fixture");
+  const options = { data, webRoot, accessKey: "synthetic-key", sessions: new MemorySessions() };
+  for (const name of [
+    "service-key.txt",
+    "ledger.sqlite",
+    "ledger.sqlite-wal",
+    "media-jobs.json.tmp",
+  ]) {
+    const path = join(data, name);
+    await link(published, path);
+    await assert.rejects(
+      startService(options),
+      /must be a regular file without symbolic or hard links/,
+    );
+    assert.deepEqual(await readdir(data), [name]);
+    await rm(path);
+  }
+  if (process.platform !== "win32") {
+    const path = join(data, "recovery-config.json");
+    await symlink(join(webRoot, "missing.json"), path);
+    await assert.rejects(startService(options), /recovery-config\.json must be a regular file/);
+    assert.deepEqual(await readdir(data), ["recovery-config.json"]);
+  }
+  assert.equal(await readFile(published, "utf8"), "Synthetic public fixture");
 });

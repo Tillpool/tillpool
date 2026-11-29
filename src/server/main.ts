@@ -1,4 +1,4 @@
-import { checkPrivateDirectory } from "./private-directory.js";
+import { checkPrivateServiceData } from "./private-directory.js";
 import { resolveServiceHost, startService } from "./runtime.js";
 import { parseArgs } from "node:util";
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
@@ -20,7 +20,7 @@ const host = await resolveServiceHost(values.host);
 const port = Number(values.port);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid port.");
 const data = resolve(values.data);
-await checkPrivateDirectory(data, values["web-root"]);
+await checkPrivateServiceData(data, values["web-root"]);
 mkdirSync(data, { recursive: true, mode: 0o700 });
 chmodSync(data, 0o700);
 const keyPath = join(data, "service-key.txt");

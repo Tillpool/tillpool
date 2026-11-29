@@ -1,4 +1,4 @@
-import { checkPrivateDirectory } from "./private-directory.js";
+import { checkPrivateServiceData } from "./private-directory.js";
 import dns from "node:dns/promises";
 import { once } from "node:events";
 import { chmodSync, mkdirSync } from "node:fs";
@@ -34,7 +34,7 @@ export async function startService(options: {
   const host = await resolveServiceHost(options.host ?? "127.0.0.1");
   const data = resolve(options.data),
     webRoot = resolve(options.webRoot);
-  await checkPrivateDirectory(data, webRoot);
+  await checkPrivateServiceData(data, webRoot);
   mkdirSync(data, { recursive: true, mode: 0o700 });
   chmodSync(data, 0o700);
   const store = new SQLiteStore(join(data, "ledger.sqlite"));

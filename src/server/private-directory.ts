@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { check } from "../shared/validation.js";
@@ -34,4 +35,26 @@ export async function checkPrivateDirectory(directory: string, webRoot: string) 
     !contains(web, storage) && !contains(storage, web),
     "Choose separate directories for private storage and the public web root.",
   );
+}
+
+/** Check service-owned files before SQLite or configuration writers can follow an alias. */
+export async function checkPrivateServiceData(directory: string, webRoot: string) {
+  await checkPrivateDirectory(directory, webRoot);
+  const files = ["service-key.txt", "recovery-config.json"];
+  for (const name of [
+    "analysis-settings.json",
+    "document-storage.json",
+    "media-jobs.json",
+    "media-policy-activation.json",
+  ])
+    files.push(name, `${name}.tmp`);
+  for (const name of ["ledger.sqlite", "analysis.sqlite", "secretary.sqlite"])
+    files.push(name, `${name}-journal`, `${name}-shm`, `${name}-wal`);
+  for (const name of files) {
+    const entry = lstatSync(join(directory, name), { throwIfNoEntry: false });
+    check(
+      !entry || (entry.isFile() && entry.nlink === 1),
+      `Private service file ${name} must be a regular file without symbolic or hard links.`,
+    );
+  }
 }

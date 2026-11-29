@@ -61,7 +61,9 @@ The CLI also accepts `--host`, `--port`, `--data`, `--web-root`, `--documents` a
 Choose a distinct data directory and cookie for each installation or test service.
 Keep the web root separate from service data, document storage and backup
 directories. The service checks for overlapping paths at startup and when
-storage locations change, including paths through symbolic links. Public files
+storage locations change, including paths through symbolic links. Keep the key,
+database files, and service configuration as regular files inside the private
+data directory. Startup rejects symbolic and hard links for these files. Public files
 under the web root are accessible before unlock. A standalone browser build
 includes its content security and referrer policies in the generated HTML.
 

@@ -12,6 +12,7 @@ import { DocumentStore, DOCUMENT_CHUNK_BYTES } from "./documents.js";
 import { validateDocument } from "../shared/workspace.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
 import { constants } from "node:fs";
 import { open, realpath, type FileHandle } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
@@ -545,7 +546,17 @@ async function body(
 }
 
 async function readBody(req: IncomingMessage, maxBytes: number, message: string) {
-  if (Number(req.headers["content-length"]) > maxBytes) throw new RequestTooLarge(message);
+  const declared = Number(req.headers["content-length"]);
+  if (declared > maxBytes) {
+    // Briefly discard a bounded body so a TCP reset does not swallow the 413
+    // while a client is still finishing a slightly oversized upload.
+    if (declared <= maxBytes + 64 * 1024 && !req.complete) {
+      const drained = once(req, "end", { signal: AbortSignal.timeout(1000) });
+      req.resume();
+      await drained.catch(() => req.pause());
+    }
+    throw new RequestTooLarge(message);
+  }
   const chunks: Buffer[] = [];
   let size = 0;
   // Leave the socket open long enough to send the 413 before closing it.

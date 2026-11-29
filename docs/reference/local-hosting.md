@@ -38,7 +38,9 @@ separate record-size limit.
 
 The service returns HTTP 413 and closes the connection for an oversized
 JSON body or binary upload chunk. The same limits apply to requests with
-and without a declared size. Signing in again replaces the session cookie
+and without a declared size. For a declared size just over the limit, the
+server briefly discards the incoming bytes so the client can receive the 413.
+Signing in again replaces the session cookie
 presented by that browser. The service checks session validity again after
 receiving a write body, so signing out while an upload is still arriving
 prevents that request from starting a write. Operations already started

@@ -40,6 +40,26 @@ if (commit !== process.env.GITHUB_SHA)
   throw new Error("Release tag must point to the exact workflow source commit.");
 if (command === "validate") process.exit(0);
 const files = await verify();
+if (process.env.TILLPOOL_ATTEST === "true") {
+  for (const zip of files.filter((file) => file.endsWith(".zip"))) {
+    execFileSync(
+      "gh",
+      [
+        "attestation",
+        "verify",
+        zip,
+        "--repo",
+        repository,
+        "--signer-workflow",
+        `${repository}/.github/workflows/desktop-release.yml`,
+        "--source-digest",
+        commit,
+        "--deny-self-hosted-runners",
+      ],
+      { stdio: "inherit" },
+    );
+  }
+}
 const platforms = targets
   .map(({ platform, arch }) =>
     platform === "linux"

@@ -37,7 +37,9 @@ repository/account: enable **attest_provenance** for that run, then verify with
 `gh attestation verify FILE.zip --repo Tillpool/tillpool`. Attestation is off
 by default because GitHub does not support it for user-owned private repositories.
 After the build uploads its tested artifacts, a separate job attests the ZIPs.
-A requested attestation must succeed before the workflow can create a draft release.
+When provenance is requested, draft creation verifies each attachment ZIP
+against a GitHub-hosted attestation for the desktop release workflow at
+the selected source commit. A failed verification blocks the draft.
 Unsigned test builds can trigger OS trust warnings; use signed, notarized macOS
 and signed Windows artifacts for distribution. The workflow requires actual
 credentials when signing is requested and never silently downgrades to unsigned.

@@ -27,6 +27,8 @@ import type { Storage } from "../shared/storage.js";
 import { MemorySessions, type Sessions } from "./sessions.js";
 
 const hash = (s: string) => createHash("sha256").update(s).digest();
+class RequestTooLarge extends Error {}
+
 export function appServer(
   store: Storage,
   accessKey: string,
@@ -41,12 +43,19 @@ export function appServer(
 ) {
   if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(cookieName))
     throw new Error("Invalid session cookie name.");
+  const sessionCookie = new RegExp(`(?:^|;\\s*)${cookieName}=([a-f0-9]{64})(?:;|$)`);
+  const accessKeyHash = hash(accessKey);
   let analysisRunning = false;
   const attempts = new Map<string, { count: number; start: number }>();
   return createServer((req, res) => {
     void handle(req, res).catch((error) => {
       if (res.headersSent) {
         res.destroy();
+        return;
+      }
+      if (error instanceof RequestTooLarge) {
+        res.setHeader("Connection", "close");
+        json(res, 413, { error: error.message });
         return;
       }
       json(res, error instanceof DomainError ? (error.code === "conflict" ? 409 : 400) : 500, {
@@ -71,6 +80,7 @@ export function appServer(
     }
     if (url.pathname.startsWith("/api/")) {
       res.setHeader("Cache-Control", "no-store");
+      const secure = req.headers["x-forwarded-proto"] === "https";
       const post = req.method === "POST";
       if (
         post &&
@@ -86,16 +96,17 @@ export function appServer(
       }
       if (
         req.headers.origin &&
-        req.headers.origin !==
-          `${req.headers["x-forwarded-proto"] === "https" ? "https" : "http"}://${req.headers.host}`
+        req.headers.origin !== `${secure ? "https" : "http"}://${req.headers.host}`
       ) {
         json(res, 403, { error: "Cross-origin requests are not allowed." });
         return;
       }
+      const token = sessionCookie.exec(req.headers.cookie ?? "")?.[1];
+      const cookie = `; Path=/; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
       if (url.pathname === "/api/login" && post) {
         const b = await body(req, 4096),
           now = Date.now();
-        if (typeof b.key !== "string" || !timingSafeEqual(hash(b.key), hash(accessKey))) {
+        if (typeof b.key !== "string" || !timingSafeEqual(hash(b.key), accessKeyHash)) {
           // A proxy shares one socket address across clients. Failed attempts
           // must not prevent a household with the correct key from unlocking.
           const address = req.socket.remoteAddress ?? "local";
@@ -113,22 +124,14 @@ export function appServer(
           return;
         }
         sessions.purge(now);
-        const token = randomBytes(32).toString("hex");
-        sessions.set(token, now + 12 * 3600000);
-        res.setHeader(
-          "Set-Cookie",
-          `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${req.headers["x-forwarded-proto"] === "https" ? "; Secure" : ""}`,
-        );
+        const replacement = randomBytes(32).toString("hex");
+        sessions.set(replacement, now + 12 * 3600000);
+        if (token) sessions.delete(token);
+        res.setHeader("Set-Cookie", `${cookieName}=${replacement}${cookie}; Max-Age=43200`);
         json(res, 200, { ok: true });
         return;
       }
-      const token = new RegExp(`(?:^|;\\s*)${cookieName}=([a-f0-9]{64})(?:;|$)`).exec(
-        req.headers.cookie ?? "",
-      )?.[1];
-      if (!token || (sessions.get(token) ?? 0) <= Date.now()) {
-        json(res, 401, { error: "Service is locked." });
-        return;
-      }
+      if (!unlocked(res, token)) return;
       if (media && req.method === "GET" && url.pathname === "/api/media/status") {
         json(res, 200, await media.status());
         return;
@@ -211,16 +214,14 @@ export function appServer(
         return;
       }
       if (documents && documentRoute && post && documentRoute[2] === "chunk") {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        for await (const chunk of req) {
-          size += chunk.length;
-          if (size > DOCUMENT_CHUNK_BYTES)
-            throw new DomainError("Upload chunks must be at most 4 MB.");
-          chunks.push(Buffer.from(chunk));
-        }
+        const bytes = await readBody(
+          req,
+          DOCUMENT_CHUNK_BYTES,
+          "Upload chunks must be at most 4 MB.",
+        );
+        if (!unlocked(res, token)) return;
         const offset = Number(url.searchParams.get("offset") ?? "invalid");
-        json(res, 200, await documents.append(documentRoute[1]!, offset, Buffer.concat(chunks)));
+        json(res, 200, await documents.append(documentRoute[1]!, offset, bytes));
         return;
       }
       if (url.pathname === "/api/workspace" && req.method === "GET") {
@@ -251,6 +252,7 @@ export function appServer(
         return;
       }
       const b = await body(req);
+      if (!unlocked(res, token)) return;
       if (media) {
         if (url.pathname === "/api/media/jobs") {
           json(res, 202, await media.start(b));
@@ -416,7 +418,7 @@ export function appServer(
       }
       if (url.pathname === "/api/logout") {
         sessions.delete(token);
-        res.setHeader("Set-Cookie", `${cookieName}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+        res.setHeader("Set-Cookie", `${cookieName}=${cookie}; Max-Age=0`);
         json(res, 200, { ok: true });
       } else if (url.pathname === "/api/create")
         json(res, 200, await store.create(b.setup as Setup));
@@ -516,6 +518,12 @@ export function appServer(
       await asset.close();
     }
   }
+
+  function unlocked(res: ServerResponse, token: string | undefined): token is string {
+    if (token && (sessions.get(token) ?? 0) > Date.now()) return true;
+    json(res, 401, { error: "Service is locked." });
+    return false;
+  }
 }
 function json(res: ServerResponse, status: number, value: unknown) {
   res.setHeader("Content-Type", "application/json");
@@ -526,18 +534,25 @@ async function body(
   req: IncomingMessage,
   maxBytes = MAX_STATE_BYTES + 65536,
 ): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > maxBytes) throw new DomainError("Request is too large.");
-    chunks.push(Buffer.from(chunk));
-  }
+  const bytes = await readBody(req, maxBytes, "Request is too large.");
   try {
-    const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const value: unknown = JSON.parse(bytes.toString("utf8"));
     if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error();
     return value as Record<string, unknown>;
   } catch {
     throw new DomainError("Invalid JSON request.");
   }
+}
+
+async function readBody(req: IncomingMessage, maxBytes: number, message: string) {
+  if (Number(req.headers["content-length"]) > maxBytes) throw new RequestTooLarge(message);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  // Leave the socket open long enough to send the 413 before closing it.
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > maxBytes) throw new RequestTooLarge(message);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
 }

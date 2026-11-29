@@ -157,6 +157,14 @@ test("document HTTP endpoints authenticate raw uploads, reject cross-origin chun
     const post = (path: string, value: unknown) =>
       fetch(`${base}/api/${path}`, { method: "POST", headers: auth, body: JSON.stringify(value) });
     assert.equal((await post("documents/start", { document: doc })).status, 200);
+    const oversized = await fetch(`${base}/api/documents/${doc.id}/chunk?offset=0`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/octet-stream" },
+      body: new Uint8Array(DOCUMENT_CHUNK_BYTES + 1),
+    });
+    assert.equal(oversized.status, 413);
+    assert.match((await oversized.json()).error, /at most 4 MB/);
+    assert.deepEqual(await documents.start(doc), { offset: 0, complete: false });
     assert.equal(
       (
         await fetch(`${base}/api/documents/${doc.id}/chunk?offset=0`, {

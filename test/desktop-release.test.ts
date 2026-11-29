@@ -202,6 +202,70 @@ test("release verification accepts default and macOS opt-in sets with exact sour
   }
 });
 
+test(
+  "desktop drafts verify every requested ZIP attestation before creating a release",
+  { skip: process.platform === "win32" },
+  async () => {
+    const f = await fixture(false, true);
+    try {
+      await f.artifacts();
+      const gh = join(f.root, "gh");
+      await writeFile(
+        gh,
+        `#!${process.execPath}
+const { appendFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+appendFileSync("gh-calls.jsonl", JSON.stringify(args) + "\\n");
+if (args[0] === "api") console.log(JSON.stringify({ type: "commit", sha: process.env.GITHUB_SHA }));
+if (args[0] === "attestation" && args[2].endsWith("win32-x64.zip") && process.env.REJECT_ATTESTATION === "1") process.exit(1);
+`,
+        { mode: 0o700 },
+      );
+      const env = {
+        PATH: `${f.root}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: "example/tillpool",
+        RELEASE_TAG: `v${version}`,
+      };
+      const calls = join(f.root, "gh-calls.jsonl");
+      const readCalls = async () =>
+        (await readFile(calls, "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+      const failed = f.run("desktop-release", ["publish"], { ...env, REJECT_ATTESTATION: "1" });
+      assert.notEqual(failed.status, 0);
+      assert.deepEqual(
+        (await readCalls()).map(([command]) => command),
+        ["api", "attestation", "attestation"],
+      );
+      await assert.rejects(readFile(join(f.root, "release-notes.txt")), { code: "ENOENT" });
+
+      await writeFile(calls, "");
+      const passed = f.run("desktop-release", ["publish"], env);
+      assert.equal(passed.status, 0, passed.stderr);
+      const invoked = await readCalls();
+      assert.deepEqual(
+        invoked.slice(1, 3),
+        ["linux", "win32"].map((platform) => [
+          "attestation",
+          "verify",
+          join("release", `${prefix(platform, "x64")}.zip`),
+          "--repo",
+          "example/tillpool",
+          "--signer-workflow",
+          "example/tillpool/.github/workflows/desktop-release.yml",
+          "--source-digest",
+          commit,
+          "--deny-self-hosted-runners",
+        ]),
+      );
+      assert.deepEqual(invoked[3]?.slice(0, 3), ["release", "create", `v${version}`]);
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
 test("release verification refuses macOS artifacts unless enabled and requires them when enabled", async () => {
   for (const macos of [false, true]) {
     const f = await fixture(false, false, macos);

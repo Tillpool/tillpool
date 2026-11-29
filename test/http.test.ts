@@ -4,7 +4,10 @@ import { once } from "node:events";
 import { mkdtemp, writeFile, rm, mkdir, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { request } from "node:http";
+import { text as streamText } from "node:stream/consumers";
 import { appServer } from "../src/server/http.js";
+import { MemorySessions } from "../src/server/sessions.js";
 import { SQLiteStore } from "../src/server/store.js";
 test("HTTP service requires authentication, rejects cross-origin writes, and serves the app", async () => {
   const web = await mkdtemp(join(tmpdir(), "tillpool-http-"));
@@ -229,7 +232,7 @@ test("failed unlock attempts behind a proxy cannot lock out a correct service ke
     const recognized = await login(key);
     assert.equal(recognized.status, 200);
     const cookie = recognized.headers.get("set-cookie")!;
-    assert.match(cookie, /HttpOnly; SameSite=Strict; Max-Age=43200; Secure/);
+    assert.match(cookie, /HttpOnly; SameSite=Strict; Secure; Max-Age=43200/);
     await recognized.arrayBuffer();
 
     const stillThrottled = await login("synthetic-wrong-key");
@@ -265,9 +268,19 @@ test("unlock bodies have a separate small limit without restricting workspace re
       headers,
       body: JSON.stringify({ key, padding: "x".repeat(4096) }),
     });
-    assert.equal(oversized.status, 400);
+    assert.equal(oversized.status, 413);
+    assert.equal(oversized.headers.get("connection"), "close");
     assert.match((await oversized.json()).error, /too large/i);
     assert.equal(oversized.headers.get("set-cookie"), null);
+
+    const streamed = request(`${base}/api/login`, { method: "POST", headers });
+    const response = once(streamed, "response");
+    streamed.write(" ".repeat(4096));
+    streamed.end(" ");
+    const [oversizedStream] = await response;
+    assert.equal(oversizedStream.statusCode, 413);
+    assert.equal(oversizedStream.headers.connection, "close");
+    assert.match(await streamText(oversizedStream), /too large/i);
 
     const login = await fetch(`${base}/api/login`, {
       method: "POST",
@@ -301,6 +314,77 @@ test("unlock bodies have a separate small limit without restricting workspace re
     assert.equal((await created.json()).state.books.length, 61);
   } finally {
     server.close();
+    await once(server, "close");
+    store.close();
+    await rm(web, { recursive: true, force: true });
+  }
+});
+
+test("session replacement and sign-out revoke writes that are still uploading", async () => {
+  const web = await mkdtemp(join(tmpdir(), "tillpool-session-upload-"));
+  const store = new SQLiteStore(":memory:");
+  const sessions = new MemorySessions();
+  const key = "synthetic-key-for-session-upload-tests";
+  const oldToken = "a".repeat(64),
+    otherToken = "b".repeat(64);
+  sessions.set(oldToken, Date.now() + 60000);
+  sessions.set(otherToken, Date.now() + 60000);
+  const server = appServer(store, key, web, sessions);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Tillpool-Request": "1",
+    "X-Forwarded-Proto": "https",
+  };
+  try {
+    const cookie = `tillpool_session=${oldToken}`;
+    const rotated = await fetch(`${base}/api/login`, {
+      method: "POST",
+      headers: { ...headers, Cookie: cookie },
+      body: JSON.stringify({ key }),
+    });
+    assert.equal(rotated.status, 200);
+    assert.equal(sessions.get(oldToken), undefined);
+    assert.ok(sessions.get(otherToken), "Other devices keep their own session");
+    const currentCookie = rotated.headers.get("set-cookie")!.split(";")[0]!;
+    await rotated.arrayBuffer();
+
+    const receiving = once(server, "request");
+    const pending = request(`${base}/api/create`, {
+      method: "POST",
+      headers: { ...headers, Cookie: currentCookie },
+    });
+    const written = once(pending, "response");
+    pending.write('{"setup":');
+    await receiving;
+    const logout = await fetch(`${base}/api/logout`, {
+      method: "POST",
+      headers: { ...headers, Cookie: currentCookie },
+      body: "{}",
+    });
+    assert.equal(logout.status, 200);
+    assert.match(logout.headers.get("set-cookie")!, /HttpOnly; SameSite=Strict; Secure; Max-Age=0/);
+    await logout.arrayBuffer();
+    pending.end(
+      JSON.stringify({
+        name: "Synthetic household",
+        mainBalance: "0",
+        mainCardBalance: "0",
+        people: [],
+        businesses: [],
+      }) + "}",
+    );
+    const [rejected] = await written;
+    assert.equal(rejected.statusCode, 401);
+    assert.match(await streamText(rejected), /Service is locked/);
+    assert.equal(await store.load(), null);
+  } finally {
+    server.close();
+    server.closeAllConnections();
     await once(server, "close");
     store.close();
     await rm(web, { recursive: true, force: true });

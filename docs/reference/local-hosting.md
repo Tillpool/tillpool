@@ -19,10 +19,10 @@ npm start
 The service binds to `127.0.0.1:3000`; the CLI and shared runtime reject
 non-loopback binding before opening storage or starting background services.
 Put a TLS reverse proxy in front for access from other devices. It must preserve the host
-and origin used by the browser, pass request bodies and cookies, and allow the
-app's 4 MB upload chunks plus request overhead. Files up to 1 GB are uploaded in
-chunks; the proxy does not need a 1 GB per-request limit. Keep access restricted
-to the intended household.
+and origin used by the browser and pass request bodies and cookies. Allow up to
+8 MiB plus 64 KiB per request to support large workspace restores. Documents up to
+1 GB are uploaded in chunks of at most 4 MiB. Keep access restricted to the
+intended household.
 
 Unlock requests are limited to 4 KiB. Failed keys share a per-connection-address
 budget of 12 failures per minute, so a proxy may share that budget across clients.
@@ -33,6 +33,14 @@ per-client request limits at the trusted reverse proxy. Configure the proxy to
 overwrite `X-Forwarded-Proto` with its own scheme so HTTPS sessions receive
 the Secure cookie attribute. Larger authenticated workspace requests retain their
 separate record-size limit.
+
+The service returns HTTP 413 and closes the connection for an oversized
+JSON body or binary upload chunk. The same limits apply to requests with
+and without a declared size. Signing in again replaces the session cookie
+presented by that browser. The service checks session validity again after
+receiving a write body, so signing out while an upload is still arriving
+prevents that request from starting a write. Operations already started
+retain their existing completion or cancellation behavior.
 
 `build/` contains the compiled server. `dist/web/` contains the service UI and
 `dist/web/local/` the browser-only UI, copied from `dist/static/`. Deploy the full

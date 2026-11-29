@@ -144,6 +144,25 @@ jobs:
           MAC_NOTARY_KEY_ID: ${{ inputs.signed && matrix.platform == 'darwin' && secrets.MAC_NOTARY_KEY_ID || '' }}
           MAC_NOTARY_ISSUER: ${{ inputs.signed && matrix.platform == 'darwin' && secrets.MAC_NOTARY_ISSUER || '' }}
           WINDOWS_CERT_PASSWORD: ${{ inputs.signed && matrix.platform == 'win32' && secrets.WINDOWS_CERT_PASSWORD || '' }}
+      - name: Delete temporary signing material
+        if: always() && inputs.signed && matrix.platform != 'linux'
+        run: node scripts/desktop-signing.mjs clean
+      - name: Verify macOS signature and stapled notarization
+        if: inputs.signed && matrix.platform == 'darwin'
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          app="out/Tillpool-darwin-$TARGET_ARCH/Tillpool.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+      - name: Verify Windows Authenticode signature
+        if: inputs.signed && matrix.platform == 'win32'
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -LiteralPath 'out/Tillpool-win32-x64/Tillpool.exe'
+          if ($signature.Status -ne 'Valid') {
+            throw "Packaged Tillpool executable failed Authenticode validation ($($signature.Status))."
+          }
       - name: Test the packaged application with release fuses
         env:
           DEBUG: pw:browser
@@ -155,13 +174,8 @@ jobs:
           fi
       - name: Make ZIP from the tested package and checksum it
         run: |
-          npm exec electron-forge make -- --from-package
+          TILLPOOL_SIGN=false npm exec electron-forge make -- --from-package
           node scripts/desktop-artifacts.mjs
-        env:
-          MAC_SIGN_IDENTITY: ${{ inputs.signed && matrix.platform == 'darwin' && secrets.MAC_SIGN_IDENTITY || '' }}
-          MAC_NOTARY_KEY_ID: ${{ inputs.signed && matrix.platform == 'darwin' && secrets.MAC_NOTARY_KEY_ID || '' }}
-          MAC_NOTARY_ISSUER: ${{ inputs.signed && matrix.platform == 'darwin' && secrets.MAC_NOTARY_ISSUER || '' }}
-          WINDOWS_CERT_PASSWORD: ${{ inputs.signed && matrix.platform == 'win32' && secrets.WINDOWS_CERT_PASSWORD || '' }}
       - name: Upload tested release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -176,9 +190,6 @@ jobs:
           if [ -f "$RUNNER_TEMP/tillpool-ci.apparmor" ]; then
             sudo apparmor_parser -R "$RUNNER_TEMP/tillpool-ci.apparmor"
           fi
-      - name: Delete temporary signing material
-        if: always() && inputs.signed && matrix.platform != 'linux'
-        run: node scripts/desktop-signing.mjs clean
 
   attest:
     if: inputs.attest_provenance

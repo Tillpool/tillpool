@@ -1,5 +1,5 @@
 import { checkPrivateDirectory } from "./private-directory.js";
-import { startService, validateServiceHost } from "./runtime.js";
+import { resolveServiceHost, startService } from "./runtime.js";
 import { parseArgs } from "node:util";
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -16,7 +16,7 @@ const { values } = parseArgs({
     "session-cookie": { type: "string", default: "tillpool_session" },
   },
 });
-validateServiceHost(values.host);
+const host = await resolveServiceHost(values.host);
 const port = Number(values.port);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid port.");
 const data = resolve(values.data);
@@ -38,7 +38,7 @@ const runtime = await startService({
   accessKey,
   sessions,
   webRoot: values["web-root"],
-  host: values.host,
+  host,
   port,
   cookieName: values["session-cookie"],
   documentsDirectory: values.documents,
@@ -46,7 +46,9 @@ const runtime = await startService({
   sessions.close();
   throw error;
 });
-console.log(`Tillpool listening on http://${values.host}:${port}. Access key: ${keyPath}`);
+console.log(
+  `Tillpool listening on http://${host === "::1" ? "[::1]" : host}:${port}. Access key: ${keyPath}`,
+);
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.once(signal, () => {
     void runtime.close().finally(() => {

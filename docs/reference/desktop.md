@@ -43,6 +43,8 @@ the selected source commit. A failed verification blocks the draft.
 Unsigned test builds can trigger OS trust warnings; use signed, notarized macOS
 and signed Windows artifacts for distribution. The workflow requires actual
 credentials when signing is requested and never silently downgrades to unsigned.
+It checks the packaged Windows executable's Authenticode signature or the macOS
+app's code signature and stapled notarization before creating the ZIP.
 Linux ZIPs are checksummed and can be attested, without an OS signing step.
 
 Data is outside the application, in Electron's per-user application-data folder:
@@ -252,13 +254,14 @@ Signing environment secrets:
 | macOS (opt-in forks/local builders) | `MAC_CERTIFICATE_BASE64` (Developer ID Application PKCS#12), `MAC_CERTIFICATE_PASSWORD`, `MAC_SIGN_IDENTITY`, `MAC_NOTARY_KEY` (App Store Connect `.p8` contents), `MAC_NOTARY_KEY_ID`, `MAC_NOTARY_ISSUER` |
 | Windows | `WINDOWS_CERTIFICATE_BASE64` (code-signing PFX), `WINDOWS_CERT_PASSWORD` |
 
-Secret environment values are passed only when signing is enabled for the target
-platform. Unsigned package/make steps receive empty signing values, and each
-platform's signing preparation receives only its own credentials.
+Signing preparation and packaging receive only the credentials for that target
+when signing is enabled. The ZIP step archives the existing tested package
+without signing credentials.
 
-macOS credentials use a temporary keychain; Windows certificates use a temporary
-runner file. Cleanup always runs. Notarization uses Apple's API key; secrets
-never enter the bundle or tracked configuration. Local signing can supply the
+macOS credentials use a temporary keychain. Windows certificates use a temporary
+runner file. Cleanup runs immediately after the packaging step, even on failure.
+Notarization uses Apple's API key. Secrets stay out of the bundle and tracked
+configuration. Local signing can supply the
 paths and environment variables consumed by `forge.config.mjs`; CI is the
 documented release route. Hardware/cloud-only Windows signing needs a separately
 reviewed signing provider configuration instead of the file-certificate path.

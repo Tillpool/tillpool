@@ -18,6 +18,8 @@ npm start
 
 The service binds to `127.0.0.1:3000`; the CLI and shared runtime reject
 non-loopback binding before opening storage or starting background services.
+Use `--host ::1` for IPv6. If you specify `--host localhost`, the service checks
+the resolved address and binds directly to that numeric loopback address.
 Put a TLS reverse proxy in front for access from other devices. It must preserve the host
 and origin used by the browser and pass request bodies and cookies. Allow up to
 8 MiB plus 64 KiB per request to support large workspace restores. Documents up to

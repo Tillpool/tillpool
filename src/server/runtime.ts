@@ -1,4 +1,5 @@
 import { checkPrivateDirectory } from "./private-directory.js";
+import dns from "node:dns/promises";
 import { once } from "node:events";
 import { chmodSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -11,9 +12,11 @@ import { SecretaryService } from "./secretary.js";
 import { SQLiteStore } from "./store.js";
 import type { Sessions } from "./sessions.js";
 
-export function validateServiceHost(host: string) {
-  if (!["127.0.0.1", "::1", "localhost"].includes(host))
+export async function resolveServiceHost(host: string) {
+  const address = host === "localhost" ? (await dns.lookup(host)).address : host;
+  if (address !== "127.0.0.1" && address !== "::1")
     throw new Error("Bind to loopback and place a TLS reverse proxy in front of the service.");
+  return address;
 }
 
 /** One owned local runtime. Callers supply their authentication and independent data directory. */
@@ -28,8 +31,7 @@ export async function startService(options: {
   documentsDirectory?: string;
   portableDocumentNames?: boolean;
 }) {
-  const host = options.host ?? "127.0.0.1";
-  validateServiceHost(host);
+  const host = await resolveServiceHost(options.host ?? "127.0.0.1");
   const data = resolve(options.data),
     webRoot = resolve(options.webRoot);
   await checkPrivateDirectory(data, webRoot);

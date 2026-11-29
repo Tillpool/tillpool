@@ -22,9 +22,9 @@ CLI is needed for these checks.
 advisories and installed-package signatures before running project tooling. It uses a disposable hosted
 runner with read-only repository permissions and no deployment or household
 credentials. Signature verification retries a malformed npm registry attestation
-download up to twice with fresh caches. Cryptographic failures fail the check
-immediately. Interactive browser scenarios remain separate; run the relevant
-commands from the support matrix when changing those workflows.
+download up to four times with fresh caches and increasing delays. Cryptographic
+failures fail the check immediately. Run the relevant interactive browser
+scenarios from the support matrix when changing those workflows.
 
 `npm run verify` runs type checking, oxlint, oxfmt verification, a clean server/test
 compilation, the complete Node test suite and both web builds. It reuses that fresh

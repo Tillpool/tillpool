@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
 import { test } from "node:test";
 import { mkdir, symlink, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startService } from "../src/server/runtime.js";
+import { resolveServiceHost, startService } from "../src/server/runtime.js";
 import { MemorySessions } from "../src/server/sessions.js";
 
 test("runtime rejects non-loopback hosts before creating storage or starting background services", async () => {
@@ -24,6 +25,54 @@ test("runtime rejects non-loopback hosts before creating storage or starting bac
       assert.deepEqual(await readdir(root), []);
     }
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("localhost must resolve to loopback before the runtime opens storage", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-runtime-resolver-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const lookup = t.mock.method(dns, "lookup", async () => ({ address: "192.0.2.1", family: 4 }));
+  await assert.rejects(
+    startService({
+      data: join(root, "unused"),
+      webRoot: root,
+      accessKey: "synthetic-key",
+      sessions: new MemorySessions(),
+      host: "localhost",
+    }),
+    /Bind to loopback/,
+  );
+  assert.deepEqual(await readdir(root), []);
+  assert.deepEqual(
+    lookup.mock.calls.map((call) => call.arguments),
+    [["localhost"]],
+  );
+  lookup.mock.mockImplementation(async () => ({ address: "::1", family: 6 }));
+  assert.equal(await resolveServiceHost("localhost"), "::1");
+});
+
+test("runtime binds localhost using the numeric address it checked", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-runtime-numeric-"));
+  const lookup = t.mock.method(dns, "lookup", async () => ({ address: "127.0.0.1", family: 4 }));
+  let runtime: Awaited<ReturnType<typeof startService>> | undefined;
+  try {
+    runtime = await startService({
+      data: join(root, "data"),
+      webRoot: join(root, "web"),
+      accessKey: "synthetic-key",
+      sessions: new MemorySessions(),
+      host: "localhost",
+    });
+    const address = runtime.server.address();
+    assert.ok(address && typeof address !== "string");
+    assert.equal(address.address, "127.0.0.1");
+    assert.deepEqual(
+      lookup.mock.calls.map((call) => call.arguments),
+      [["localhost"]],
+    );
+  } finally {
+    await runtime?.close();
     await rm(root, { recursive: true, force: true });
   }
 });

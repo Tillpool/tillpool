@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 if (!process.env.npm_execpath) throw new Error("Run npm run audit:signatures");
-for (let attempt = 1; attempt <= 3; attempt++) {
-  const cache = attempt > 1 ? mkdtempSync(join(tmpdir(), "tillpool-signatures-")) : null;
+const retryDelays = [2000, 5000, 10000, 20000];
+for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+  const cache = attempt > 0 ? mkdtempSync(join(tmpdir(), "tillpool-signatures-")) : null;
   try {
     const result = spawnSync(
       process.execPath,
@@ -23,7 +24,7 @@ for (let attempt = 1; attempt <= 3; attempt++) {
     process.stdout.write(result.stdout);
     process.stderr.write(result.stderr);
     process.exitCode = result.status ?? 1;
-    if (result.status === 0 || attempt === 3) break;
+    if (result.status === 0 || attempt === retryDelays.length) break;
     if (
       !result.stderr.includes("code FETCH_ERROR") ||
       !result.stderr.includes(
@@ -32,7 +33,7 @@ for (let attempt = 1; attempt <= 3; attempt++) {
     )
       break;
     console.error("Retrying the registry attestation download with a fresh npm cache.");
-    await setTimeout(1000 * attempt);
+    await setTimeout(retryDelays[attempt]);
   } finally {
     if (cache) rmSync(cache, { recursive: true, force: true });
   }

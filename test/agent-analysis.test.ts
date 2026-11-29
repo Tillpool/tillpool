@@ -110,6 +110,7 @@ test("agent contract rejects malformed values, fabricated evidence, unsupported 
 });
 test("bounded processes enforce output limits, timeouts and cancellation without shell interpretation", async () => {
   const cwd = tmpdir();
+  await assert.rejects(runProcess("unresolved-runner", [], { cwd }), /absolute host path/);
   assert.equal(
     await runProcess(
       process.execPath,

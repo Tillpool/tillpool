@@ -27,7 +27,11 @@ to the intended household.
 Unlock requests are limited to 4 KiB. Failed keys share a per-connection-address
 budget of 12 failures per minute, so a proxy may share that budget across clients.
 A correct key can still unlock after that failure budget is exhausted; successful
-logins do not reset it. Larger authenticated workspace requests retain their
+logins do not reset it. The service still checks each supplied key after returning
+429 for repeated failures. Keep the generated high-entropy key and enforce any
+per-client request limits at the trusted reverse proxy. Configure the proxy to
+overwrite `X-Forwarded-Proto` with its own scheme so HTTPS sessions receive
+the Secure cookie attribute. Larger authenticated workspace requests retain their
 separate record-size limit.
 
 `build/` contains the compiled server. `dist/web/` contains the service UI and
@@ -45,6 +49,11 @@ for builds or checks.
 The CLI also accepts `--host`, `--port`, `--data`, `--web-root`, `--documents` and
 `--session-cookie`. Paths are resolved from the service's working directory.
 Choose a distinct data directory and cookie for each installation or test service.
+Keep the web root separate from service data, document storage and backup
+directories. The service checks for overlapping paths at startup and when
+storage locations change, including paths through symbolic links. Public files
+under the web root are accessible before unlock. A standalone browser build
+includes its content security and referrer policies in the generated HTML.
 
 ## Private storage
 

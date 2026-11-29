@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -43,6 +43,12 @@ test("large document chunks resume, retry exactly, verify, survive restart and r
     const second = new DocumentStore(config, root);
     await second.verify(doc);
     const next = join(path, "moved");
+    await mkdir(next);
+    await writeFile(join(next, "unrelated.json"), "{}");
+    await assert.rejects(second.configure(next), /empty document directory/);
+    assert.equal((await second.settings()).directory, root);
+    assert.equal(await readFile(join(next, "unrelated.json"), "utf8"), "{}");
+    await rm(join(next, "unrelated.json"));
     await second.configure(next);
     assert.equal((await second.settings()).directory, next);
     assert.deepEqual(await readFile(join(root, "test-file.blob")), Buffer.from(bytes));

@@ -136,15 +136,15 @@ test("owned runtime waits for a background backup before closing its ledger", as
   let backup: Promise<unknown> = Promise.resolve();
   try {
     runtime = await startService({
-      data: directory,
-      webRoot: directory,
+      data: join(directory, "data"),
+      webRoot: join(directory, "web"),
       accessKey: "synthetic-key",
       sessions: new MemorySessions(),
     });
     const recovery = statuses.mock.calls[0]?.this as RecoveryService | undefined;
     assert.ok(recovery);
     // The service owns this store; a separate handle only seeds disposable records.
-    const seed = new SQLiteStore(join(directory, "ledger.sqlite"));
+    const seed = new SQLiteStore(join(directory, "data/ledger.sqlite"));
     const original = await seed.create({
       name: "Synthetic runtime",
       mainBalance: "12.34",
@@ -171,7 +171,7 @@ test("owned runtime waits for a background backup before closing its ledger", as
     await backup;
     await closing;
     assert.ok((await recovery.status()).lastSuccessfulAt);
-    const reopened = new SQLiteStore(join(directory, "ledger.sqlite"));
+    const reopened = new SQLiteStore(join(directory, "data/ledger.sqlite"));
     try {
       assert.deepEqual(await reopened.load(), original);
     } finally {

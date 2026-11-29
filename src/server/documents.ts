@@ -1,5 +1,6 @@
+import { checkPrivateDirectory } from "./private-directory.js";
 import { createHash } from "node:crypto";
-import { createReadStream, unlinkSync } from "node:fs";
+import { constants, createReadStream, unlinkSync } from "node:fs";
 import {
   mkdir,
   readFile,
@@ -28,12 +29,13 @@ export class DocumentStore {
     defaultRoot: string,
     private lockedRoot?: string,
     portableNames?: boolean,
+    private webRoot?: string,
   ) {
     this.ready = (async () => {
       let storedNames: boolean | undefined;
       try {
         const config = JSON.parse(await readFile(configPath, "utf8"));
-        this.root = text(config.directory, "Document directory", 4000);
+        this.root = resolve(text(config.directory, "Document directory", 4000));
         check(
           config.fileNames === undefined || config.fileNames === "sha256",
           "Unsupported document filename layout.",
@@ -44,6 +46,7 @@ export class DocumentStore {
         this.root = resolve(defaultRoot);
       }
       if (lockedRoot) this.root = resolve(lockedRoot);
+      if (this.webRoot !== undefined) await checkPrivateDirectory(this.root, this.webRoot);
       await mkdir(this.root, { recursive: true, mode: 0o700 });
       check(
         portableNames === undefined || storedNames === undefined || portableNames === storedNames,
@@ -87,22 +90,19 @@ export class DocumentStore {
       check(isAbsolute(destination), "Use an absolute directory path on the server.");
       const next = resolve(destination);
       check(next !== this.root, "Choose a different document directory.");
+      if (this.webRoot !== undefined) await checkPrivateDirectory(next, this.webRoot);
       await mkdir(next, { recursive: true, mode: 0o700 });
+      check((await readdir(next)).length === 0, "Choose an empty document directory.");
       const files = (await readdir(this.root)).filter((name) =>
         /^[a-zA-Z0-9-]+\.(blob|json|part)$/.test(name),
       );
       // Copy and verify before changing the durable pointer. Keep the previous directory intact.
       for (const name of files) {
-        const target = join(next, name);
-        try {
-          await stat(target);
-          throw new Error(`Destination already contains ${name}; choose an empty directory.`);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
-      }
-      for (const name of files) {
-        await copyFile(join(this.root, name), join(next, name));
+        check(
+          (await lstat(join(this.root, name))).isFile(),
+          "Document storage contains a non-regular file.",
+        );
+        await copyFile(join(this.root, name), join(next, name), constants.COPYFILE_EXCL);
         await chmod(join(next, name), 0o600);
         check(
           (await this.hash(join(next, name))) === (await this.hash(join(this.root, name))),

@@ -117,11 +117,15 @@ let incomingAccessKey = consumeAccessKey(new URL(window.location.href), window.h
 const desktop = import.meta.env.MODE === "desktop";
 const local = !desktop && import.meta.env.MODE !== "service";
 const edition = desktop ? "desktop" : local ? "browser" : "service";
-const storage = local ? new BrowserStorage() : new ServiceStorage();
-const documents = new DocumentStorage(local);
 const preferencesKey = preferenceKey(local);
 const preferenceStore = () => window.localStorage;
-function App() {
+function App({
+  storage,
+  documents,
+}: {
+  storage: BrowserStorage | ServiceStorage;
+  documents: DocumentStorage;
+}) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null),
     [loading, setLoading] = useState(true),
     [locked, setLocked] = useState(false);
@@ -268,7 +272,7 @@ function App() {
     }
     window.addEventListener("hashchange", fragmentChanged);
     return () => window.removeEventListener("hashchange", fragmentChanged);
-  }, []);
+  }, [storage]);
   useEffect(() => {
     const title =
       page === "budgets"
@@ -1067,8 +1071,14 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+const root = createRoot(document.getElementById("root")!);
+if (window.top !== window.self) {
+  root.render(<p>Open Tillpool in its own tab to access your workspace.</p>);
+} else {
+  const storage = local ? new BrowserStorage() : new ServiceStorage();
+  root.render(
+    <React.StrictMode>
+      <App storage={storage} documents={new DocumentStorage(local)} />
+    </React.StrictMode>,
+  );
+}

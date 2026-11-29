@@ -1,6 +1,7 @@
+import { checkPrivateDirectory } from "./private-directory.js";
 import { once } from "node:events";
 import { chmodSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { AnalysisService } from "./analysis-service.js";
 import { DocumentStore } from "./documents.js";
 import { appServer } from "./http.js";
@@ -29,7 +30,9 @@ export async function startService(options: {
 }) {
   const host = options.host ?? "127.0.0.1";
   validateServiceHost(host);
-  const { data } = options;
+  const data = resolve(options.data),
+    webRoot = resolve(options.webRoot);
+  await checkPrivateDirectory(data, webRoot);
   mkdirSync(data, { recursive: true, mode: 0o700 });
   chmodSync(data, 0o700);
   const store = new SQLiteStore(join(data, "ledger.sqlite"));
@@ -66,9 +69,10 @@ export async function startService(options: {
       join(data, "documents"),
       options.documentsDirectory,
       options.portableDocumentNames,
+      webRoot,
     );
     await documents.settings();
-    recovery = new RecoveryService(store, documents, data);
+    recovery = new RecoveryService(store, documents, data, webRoot);
     await recovery.status();
     analysis = new AnalysisService(store, documents, data);
     media = new MediaService(store, documents, data);
@@ -76,7 +80,7 @@ export async function startService(options: {
     server = appServer(
       store,
       options.accessKey,
-      options.webRoot,
+      webRoot,
       options.sessions,
       options.cookieName,
       documents,

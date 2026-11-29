@@ -23,6 +23,7 @@ but cannot spawn a CLI.
    **Ask host agent**. An item containing only notes needs no extraction job.
    Select findings and explicitly save the normal entry form after reviewing it.
 
+Runner processes require a resolved absolute executable path.
 Runner discovery searches the service's absolute PATH directories and common
 per-user locations (`~/.local/bin`, `~/.opencode/bin`, `~/.cargo/bin`). systemd
 services may have a different PATH/configuration from a terminal. For another

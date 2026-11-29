@@ -12,7 +12,8 @@ import { DocumentStore, DOCUMENT_CHUNK_BYTES } from "./documents.js";
 import { validateDocument } from "../shared/workspace.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, realpath, type FileHandle } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import {
   DomainError,
@@ -465,37 +466,55 @@ export function appServer(
       res.end();
       return;
     }
-    let content: Buffer;
+    let asset: FileHandle;
     try {
       file = await realpath(file);
-      if (!file.startsWith(`${root}${sep}`)) {
+      if (
+        !file.startsWith(`${root}${sep}`) ||
+        file
+          .slice(root.length + 1)
+          .split(sep)
+          .some((part) => part.startsWith("."))
+      ) {
         res.writeHead(403);
         res.end();
         return;
       }
-      content = await readFile(file);
+      asset = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
     } catch {
       res.writeHead(404);
       res.end("Not found");
       return;
     }
-    const types: Record<string, string> = {
-      ".html": "text/html; charset=utf-8",
-      ".js": "text/javascript; charset=utf-8",
-      ".mjs": "text/javascript; charset=utf-8",
-      ".wasm": "application/wasm",
-      ".css": "text/css; charset=utf-8",
-      ".json": "application/json",
-      ".svg": "image/svg+xml",
-      ".webmanifest": "application/manifest+json",
-    };
-    res.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream");
-    res.setHeader(
-      "Cache-Control",
-      file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
-    );
-    res.writeHead(200);
-    res.end(req.method === "HEAD" ? undefined : content);
+    try {
+      const entry = await asset.stat();
+      if (!entry.isFile()) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const types: Record<string, string> = {
+        ".html": "text/html; charset=utf-8",
+        ".js": "text/javascript; charset=utf-8",
+        ".mjs": "text/javascript; charset=utf-8",
+        ".wasm": "application/wasm",
+        ".css": "text/css; charset=utf-8",
+        ".json": "application/json",
+        ".svg": "image/svg+xml",
+        ".webmanifest": "application/manifest+json",
+      };
+      res.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream");
+      res.setHeader(
+        "Cache-Control",
+        file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
+      );
+      res.setHeader("Content-Length", entry.size);
+      res.writeHead(200);
+      if (req.method === "HEAD") res.end();
+      else await pipeline(asset.createReadStream(), res);
+    } finally {
+      await asset.close();
+    }
   }
 }
 function json(res: ServerResponse, status: number, value: unknown) {

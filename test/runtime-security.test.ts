@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, symlink, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startService } from "../src/server/runtime.js";
@@ -31,13 +31,17 @@ test("runtime rejects non-loopback hosts before creating storage or starting bac
 test("runtime defaults to a private loopback listener with authenticated APIs", async () => {
   const root = await mkdtemp(join(tmpdir(), "tillpool-runtime-loopback-"));
   let runtime: Awaited<ReturnType<typeof startService>> | undefined;
+  const sessions = new MemorySessions();
+  const token = "a".repeat(64);
+  sessions.set(token, Date.now() + 60000);
   try {
-    await writeFile(join(root, "index.html"), "Synthetic runtime shell");
+    await mkdir(join(root, "web"));
+    await writeFile(join(root, "web/index.html"), "Synthetic runtime shell");
     runtime = await startService({
       data: join(root, "data"),
-      webRoot: root,
+      webRoot: join(root, "web"),
       accessKey: "synthetic-key",
-      sessions: new MemorySessions(),
+      sessions,
     });
     const address = runtime.server.address();
     assert.ok(address && typeof address !== "string");
@@ -49,11 +53,57 @@ test("runtime defaults to a private loopback listener with authenticated APIs", 
     const locked = await fetch(`${origin}/api/workspace`);
     assert.equal(locked.status, 401);
     await locked.body?.cancel();
+    for (const route of ["/api/document-storage", "/api/recovery/settings"]) {
+      const response = await fetch(origin + route, {
+        method: "POST",
+        headers: {
+          Cookie: `tillpool_session=${token}`,
+          "X-Tillpool-Request": "1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ directory: join(root, "web", "private") }),
+      });
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).error, /public web root/);
+    }
+    assert.deepEqual(await readdir(join(root, "web")), ["index.html"]);
     const shell = await fetch(origin);
     assert.equal(shell.status, 200);
     assert.equal(await shell.text(), "Synthetic runtime shell");
   } finally {
     await runtime?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("private storage stays outside the web root, including new paths through aliases", async () => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-root-boundary-"));
+  try {
+    const webRoot = join(root, "public");
+    await mkdir(webRoot);
+    await symlink(webRoot, join(root, "alias"), "junction");
+    const options = { webRoot, accessKey: "synthetic-key", sessions: new MemorySessions() };
+    for (const data of [webRoot, root, join(root, "alias", "new", "storage")]) {
+      await assert.rejects(startService({ ...options, data }), /public web root/);
+    }
+    await assert.rejects(
+      startService({
+        ...options,
+        data: join(root, "private"),
+        documentsDirectory: join(root, "alias", "documents"),
+      }),
+      /public web root/,
+    );
+    assert.deepEqual(await readdir(webRoot), []);
+    const missing = join(root, "future-private");
+    const dangling = join(root, "future-web");
+    await symlink(missing, dangling, "junction");
+    await assert.rejects(
+      startService({ ...options, data: missing, webRoot: dangling }),
+      /directory link/,
+    );
+    await assert.rejects(readdir(missing), { code: "ENOENT" });
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

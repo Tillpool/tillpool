@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { spawn } from "node:child_process";
 /** No shell; bounded I/O, deadline, and process-group cancellation on supported POSIX hosts. */
 export function runProcess(
@@ -17,6 +18,8 @@ export function runProcess(
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     options.signal?.throwIfAborted();
+    if (!isAbsolute(executable))
+      throw new Error("Runner executable was not found in an absolute host path.");
     const child = spawn(executable, args, {
       cwd: options.cwd,
       env: options.env ?? process.env,

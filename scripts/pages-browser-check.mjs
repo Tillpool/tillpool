@@ -181,6 +181,10 @@ for (const [name, type] of Object.entries({ chromium, firefox })) {
     }
     const context = await monitoredContext();
     const page = await context.newPage();
+    await page.setContent(`<iframe src="${url}" referrerpolicy="no-referrer"></iframe>`);
+    const frame = page.frameLocator("iframe");
+    await frame.getByText("Open Tillpool in its own tab to access your workspace.").waitFor();
+    assert.equal(await frame.getByRole("button").count(), 0);
     await page.goto(url + "#?page=transactions&record=synthetic-private-id");
     await page.getByLabel("Household name", { exact: true }).waitFor();
     assert.equal(

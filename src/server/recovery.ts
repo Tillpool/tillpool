@@ -1,3 +1,4 @@
+import { checkPrivateDirectory } from "./private-directory.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -69,6 +70,7 @@ export class RecoveryService {
     private storage: Pick<Storage, "load">,
     private documents: DocumentStore,
     private dataDirectory: string,
+    private webRoot?: string,
   ) {
     this.dataDirectory = resolve(dataDirectory);
     this.configPath = join(this.dataDirectory, "recovery-config.json");
@@ -99,6 +101,8 @@ export class RecoveryService {
       };
       await this.persist(this.config);
     }
+    if (this.config.directory && this.webRoot !== undefined)
+      await checkPrivateDirectory(this.config.directory, this.webRoot);
     this.schedule();
   }
   private validate(config: PrivateConfig) {
@@ -172,6 +176,8 @@ export class RecoveryService {
       );
       const config = { ...this.config, ...update };
       this.validate(config);
+      if (config.directory && this.webRoot !== undefined)
+        await checkPrivateDirectory(config.directory, this.webRoot);
       if (config.enabled) await this.backupDirectory(config.directory);
       await this.persist(config);
       this.config = config;
@@ -181,6 +187,8 @@ export class RecoveryService {
   }
   private async backupDirectory(directory: string) {
     check(isAbsolute(directory), "Use an absolute backup directory.");
+    directory = resolve(directory);
+    if (this.webRoot !== undefined) await checkPrivateDirectory(directory, this.webRoot);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const destination = await realpath(directory);
     const documentRoot = await realpath((await this.documents.settings()).directory);

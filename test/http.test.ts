@@ -27,9 +27,14 @@ test("HTTP service requires authentication, rejects cross-origin writes, and ser
     await mkdir(join(web, "local"));
     await writeFile(join(web, "local", "index.html"), "Local app test");
     assert.equal(await (await fetch(`${base}/local/`)).text(), "Local app test");
-    assert.equal((await fetch(`${base}/local/`, { method: "HEAD" })).status, 200);
+    const head = await fetch(`${base}/local/`, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("content-length"), String(Buffer.byteLength("Local app test")));
+    assert.equal(await head.text(), "");
     await writeFile(join(web, ".secret"), "Private test content");
     assert.equal((await fetch(`${base}/.secret`)).status, 403);
+    await symlink(join(web, ".secret"), join(web, "alias.txt"));
+    assert.equal((await fetch(`${base}/alias.txt`)).status, 403);
     const privateDirectory = await mkdtemp(join(tmpdir(), "tillpool-private-"));
     try {
       await writeFile(join(privateDirectory, "secret.txt"), "Private symlink target");

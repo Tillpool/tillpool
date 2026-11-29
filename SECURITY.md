@@ -20,6 +20,8 @@ more useful than a real financial dataset.
   independent tenant accounts are not implemented.
 - Use a dedicated origin for service and browser-only modes. Other applications
   on the same origin share the browser's storage boundary, regardless of URL path.
+  The app opens workspace storage only in a top-level window. The service also
+  sends a framing prohibition in its HTTP content security policy.
 - Active databases, original files and private configuration are unencrypted on
   disk. Protect the service account, host and browser profile. Portable `.tillrec`
   and `.tillpool` backups are encrypted; CSV, tax handoff and projection exports

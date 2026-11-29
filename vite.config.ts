@@ -23,9 +23,9 @@ export default defineConfig(({ mode }) => ({
       },
     },
     {
-      name: "pages-privacy",
+      name: "browser-privacy",
       transformIndexHtml() {
-        if (mode !== "pages") return;
+        if (mode !== "pages" && mode !== "browser") return;
         return [
           {
             tag: "meta",

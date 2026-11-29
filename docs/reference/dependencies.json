@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-11-26",
+  "reviewed": "2026-11-29",
   "node": "v24.22.3",
   "installScriptsExecuted": true,
   "admission": "Pinned React UI and @noble/hashes browser hashing; native Node APIs for HTTP, SQLite, cryptography and tests. Portable OCR admits Tesseract.js 7.0.0, PDF.js 6.4.299, npm canvas 1.0.13 and English language data 1.0.0. Node and browser adapters use local installed/bundled assets, no CDN/system OCR/Python. Selected Linux x64 GNU native canvas is prebuilt in the npm tarball. No dependency lifecycle scripts executed; .npmrc ignore-scripts remains enabled. npm audit reported zero advisories on 2026-11-01. Upstream APIs, licenses, package metadata, dependency tree, worker/core loading and install behavior reviewed; real image and mixed-PDF OCR verified. Tesseract.js postinstall only invokes opencollective-postinstall and was skipped without affecting functionality. Playwright 1.64.1 and playwright-core 1.64.1 admitted for isolated Chromium/Firefox development checks; Apache-2.0, no lifecycle scripts. npm audit: zero advisories; npm audit signatures: 50 verified signatures and 24 attestations on 2026-11-01. Electron 45.2.1 (MIT) and Electron Forge 8.0.1 (MIT; packager/signing transitives BSD-2-Clause) admitted for native desktop runtime and manual ZIP packaging. Electron ships its own MIT/Chromium third-party notices. npm ci still executes no scripts; explicit npm run desktop:install invokes only the reviewed Electron installer, with bundled checksums, on disposable development/release hosts. Forge also obtains the pinned Electron binary. No package lifecycle hook was enabled. Native canvas stays N-API/prebuilt. ASAR-only overrides pin glob 14.0.3 and minimatch 11.0.3 to remove advisories in upstream ranges; actual package creation verifies their API compatibility. No installer makers admitted. Locked package licenses include MIT, BSD-2-Clause, ISC, BlueOak-1.0.0, Apache-2.0 and MIT OR CC0-1.0. npm audit: zero advisories; npm audit signatures: 181 verified registry signatures and 56 attestations on 2026-11-01. Other platform optional binary verification belongs to the native manual CI jobs. Canvas 1.1.0 supersedes 1.0.13 for the Electron Linux C++ symbol isolation fix (https://github.com/Brooooooklyn/canvas/pull/1406), with unchanged MIT licensing and prebuilt runtime artifacts. Matching optional registry manifests, sources, hooks and exact integrities reviewed; portable text rendering changes require repeated OCR/PDF/media checks.",
@@ -247,13 +247,13 @@
     },
     {
       "name": "postcss",
-      "version": "8.5.33",
+      "version": "8.5.34",
       "scope": "development",
       "license": "MIT",
       "source": "postcss/postcss",
-      "integrity": "sha512-RVHEU9/Pp1Fnjr/MpAJsZoADukCKhfIi15OunEYiGktIkYLkPVvC1sioWolGDS7XByMTx9m/IGbro0Js13zhnQ==",
+      "integrity": "sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-17: exact registry integrity, installed source/license, dependency edges, Node 24 compatibility and installation hooks inspected. Lifecycle scripts remain disabled. Compatible transitive refresh; no new direct dependency. Development tooling only; native platform acceptance remains separate."
+      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
     },
     {
       "name": "react",
@@ -871,18 +871,18 @@
     },
     {
       "name": "@electron/packager",
-      "version": "20.3.0",
+      "version": "20.3.1",
       "scope": "development",
       "license": "BSD-2-Clause",
       "source": {
         "type": "git",
         "url": "git+https://github.com/electron/packager.git"
       },
-      "integrity": "sha512-3MvgJgy6YJ5ti0oGGBKrWKdYwpTaoRrhranMDgHSQ6i5t56yZV9IRDyoXTuqBp97LiKqnZeAMe2wTcF/9+fP5g==",
+      "integrity": "sha512-CYg4fnx9GPmNzs1EV7Nnb66Ag58CVYRlIGYTE4hluMUACur7hNZ5JBDh1P59HYA27CUQfOncLlN2Dm/fDZRpbw==",
       "lifecycleScripts": {
         "prepare": "husky"
       },
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
     },
     {
       "name": "@electron/rebuild",
@@ -2273,16 +2273,18 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.0.6",
+      "version": "7.1.2",
       "scope": "development",
       "license": "MIT",
       "source": {
         "type": "git",
         "url": "git@github.com:moxystudio/node-cross-spawn.git"
       },
-      "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
-      "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
+      "lifecycleScripts": {
+        "prepare": "husky"
+      },
+      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
     },
     {
       "name": "cross-zip",
@@ -2759,18 +2761,18 @@
     },
     {
       "name": "lru-cache",
-      "version": "11.5.3",
+      "version": "11.5.4",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "git+ssh://git@github.com/isaacs/node-lru-cache.git"
       },
-      "integrity": "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==",
+      "integrity": "sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw==",
       "lifecycleScripts": {
         "prepare": "tshy && bash scripts/build.sh"
       },
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
     },
     {
       "name": "mimic-fn",
@@ -2992,18 +2994,18 @@
     },
     {
       "name": "path-scurry",
-      "version": "3.0.0",
+      "version": "3.0.3",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "git+https://github.com/isaacs/path-scurry"
       },
-      "integrity": "sha512-1pTbQqH1wIwMi/eleQ5leFTTCkzFsPcgXNjwOA8YGGW/W4/kHT3dssE7Z6NH+zuqNLOzOB0uaD61yl7cAcVhgg==",
+      "integrity": "sha512-Ie3c3F+7WJOUCr0r8V8uEunY5Sj4PGFDoBZvFw7JmHJs/+H5GZK+GsIM8tHMcZy7c27Zj+U1NOcVzqlC7tBJpg==",
       "lifecycleScripts": {
         "prepare": "tshy"
       },
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
     },
     {
       "name": "pe-library",
@@ -3346,18 +3348,18 @@
     },
     {
       "name": "tar",
-      "version": "7.5.23",
+      "version": "7.5.24",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "https://github.com/isaacs/node-tar.git"
       },
-      "integrity": "sha512-lkukzdoGngZHJZXxW4S/E4Fp9ghTDlyZXrQGRNoJ/LXvDKcXUTq2sg5yQe74po7Voea6n/IN09+wE/QvJMiifA==",
+      "integrity": "sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==",
       "lifecycleScripts": {
         "prepare": "tshy && bash scripts/build.sh"
       },
-      "maintenance": "Reviewed 2026-11-17: exact registry integrity, installed source/license, dependency edges, Node 24 compatibility and installation hooks inspected. Lifecycle scripts remain disabled. Compatible transitive refresh; no new direct dependency. Development tooling only; native platform acceptance remains separate."
+      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
     },
     {
       "name": "terminal-size",
@@ -3429,16 +3431,16 @@
     },
     {
       "name": "ws",
-      "version": "8.23.0",
+      "version": "8.23.1",
       "scope": "development",
       "license": "MIT",
       "source": {
         "type": "git",
         "url": "git+https://github.com/websockets/ws.git"
       },
-      "integrity": "sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==",
+      "integrity": "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-17: exact registry integrity, installed source/license, dependency edges, Node 24 compatibility and installation hooks inspected. Lifecycle scripts remain disabled. Compatible transitive refresh; no new direct dependency. Development tooling only; native platform acceptance remains separate."
+      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
     },
     {
       "name": "xmlbuilder",
@@ -3900,14 +3902,14 @@
   "registryVerification": {
     "command": "npm audit signatures",
     "verifiedSignatures": 180,
-    "verifiedAttestations": 58,
-    "date": "2026-11-26"
+    "verifiedAttestations": 60,
+    "date": "2026-11-29"
   },
   "versionPolicy": "Direct dependencies and Node are pinned to reviewed versions. @types/node stays on the supported Node 24 line. Update dependencies and upstream-compatible transitive packages only after reviewing their exact locked artifacts, native bindings, install behavior and affected tests. Claims about the latest available versions are dated review evidence, not an evergreen guarantee.",
   "maintenanceReview": {
-    "date": "2026-11-26",
-    "lockedArtifactsReviewed": 20,
-    "versionChecks": "Direct versions checked against the npm registry. Updated Vite to 8.4.0 and its Rolldown build tool to 1.3.4. Reviewed optional platform metadata, including the Windows-only process time addon. Node types match the supported Node 24 runtime. The locked production tree is unchanged."
+    "date": "2026-11-29",
+    "lockedArtifactsReviewed": 7,
+    "versionChecks": "Checked all direct pins, Node 24, its type definitions and seven GitHub Actions release versions. Updated seven compatible transitive build packages. The full locked tree passed npm audit with zero advisories on Linux x64."
   },
   "advisoryFollowUp": {
     "date": "2026-11-17",

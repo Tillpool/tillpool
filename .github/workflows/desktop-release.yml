@@ -79,8 +79,6 @@ jobs:
     environment: desktop-release
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     env:
       TILLPOOL_SIGN: ${{ inputs.signed }}
       TILLPOOL_ATTEST: ${{ inputs.attest_provenance }}
@@ -164,11 +162,6 @@ jobs:
           MAC_NOTARY_KEY_ID: ${{ inputs.signed && matrix.platform == 'darwin' && secrets.MAC_NOTARY_KEY_ID || '' }}
           MAC_NOTARY_ISSUER: ${{ inputs.signed && matrix.platform == 'darwin' && secrets.MAC_NOTARY_ISSUER || '' }}
           WINDOWS_CERT_PASSWORD: ${{ inputs.signed && matrix.platform == 'win32' && secrets.WINDOWS_CERT_PASSWORD || '' }}
-      - name: Attest release ZIP provenance
-        if: inputs.attest_provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: release/*.zip
       - name: Upload tested release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -187,9 +180,32 @@ jobs:
         if: always() && inputs.signed && matrix.platform != 'linux'
         run: node scripts/desktop-signing.mjs clean
 
+  attest:
+    if: inputs.attest_provenance
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download all tested artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: release
+      - name: Attest release ZIP provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*.zip
+
   draft:
-    if: inputs.publish_draft
-    needs: [prepare, build]
+    if: >-
+      ${{ !cancelled() && inputs.publish_draft && needs.build.result == 'success' &&
+          (needs.attest.result == 'success' || (!inputs.attest_provenance && needs.attest.result == 'skipped')) }}
+    needs: [prepare, build, attest]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: desktop-release

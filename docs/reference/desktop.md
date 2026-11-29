@@ -36,7 +36,8 @@ release attachment. Optional GitHub build provenance requires an eligible
 repository/account: enable **attest_provenance** for that run, then verify with
 `gh attestation verify FILE.zip --repo Tillpool/tillpool`. Attestation is off
 by default because GitHub does not support it for user-owned private repositories.
-A requested attestation must succeed before the artifacts are uploaded.
+After the build uploads its tested artifacts, a separate job attests the ZIPs.
+A requested attestation must succeed before the workflow can create a draft release.
 Unsigned test builds can trigger OS trust warnings; use signed, notarized macOS
 and signed Windows artifacts for distribution. The workflow requires actual
 credentials when signing is requested and never silently downgrades to unsigned.
@@ -185,7 +186,7 @@ package desktop apps or publish releases.
    and enable **publish_draft**. Mismatched or missing tags fail before building.
 3. The selected native jobs install frozen dependencies, run source/advisory/signature
    checks, test development and packaged apps, make ZIPs from those tested
-   packages, checksum them and optionally attest provenance. Download their artifacts for
+   packages, checksum them and upload the artifacts for optional attestation. Download them for
    manual OS acceptance. Build artifacts expire after 14 days.
 4. Stable draft publication requires **target: all**. A package prerelease version
    such as `0.1.0-test.3` may select one target, such as **linux-x64**, and creates
@@ -237,7 +238,8 @@ the shared backup format are unaffected.
 
 The `desktop-release` environment can use repository protection/required reviewers.
 Only the optional draft job receives repository contents-write permission.
-Build jobs receive the identity/attestation permissions needed when provenance is requested.
+Native build jobs have read-only repository permissions. Only the optional
+attestation job receives identity and attestation write permissions.
 Actions are pinned to reviewed full commit IDs. No live household or deployment
 configuration is used by release jobs.
 

@@ -18,13 +18,14 @@ the graph. No extra formatter, test runner, Python OCR installation, or global
 CLI is needed for these checks.
 
 [GitHub Actions](.github/workflows/checks.yml) runs these commands on pushes to
-`main` and pull requests using the pinned Node version. It checks dependency
-advisories and installed-package signatures before running project tooling. It uses a disposable hosted
-runner with read-only repository permissions and no deployment or household
-credentials. Signature verification retries a malformed npm registry attestation
-download up to four times with fresh caches and increasing delays. Cryptographic
-failures fail the check immediately. Run the relevant interactive browser
-scenarios from the support matrix when changing those workflows.
+`main` and pull requests using the pinned Node version. Checks and Pages verify
+the dependencies installed on their runner before running project tooling.
+Signature verification retries a malformed npm registry attestation download up
+to four times with fresh caches and increasing delays. If the error persists,
+Checks and Pages retry their job once on a fresh runner. A failed verification
+on that runner blocks the build, and cryptographic failures stop CI immediately.
+Run the relevant interactive browser scenarios from the support matrix when
+changing those workflows.
 
 `npm run verify` runs type checking, oxlint, oxfmt verification, a clean server/test
 compilation, the complete Node test suite and both web builds. It reuses that fresh

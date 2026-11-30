@@ -1,0 +1,33 @@
+name: Verify installed dependencies
+description: Check advisories and signatures for the packages installed on this runner.
+
+inputs:
+  retry-on-fresh-runner:
+    description: Allow the calling workflow to retry a malformed npm attestation response on a fresh runner.
+    required: true
+outputs:
+  verified:
+    description: The advisory and signature checks both passed.
+    value: ${{ steps.signatures.outputs.verified }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check dependency advisories
+      shell: bash
+      run: npm run audit:dependencies
+    - name: Verify installed dependency signatures
+      id: signatures
+      shell: bash
+      env:
+        RETRY_ON_FRESH_RUNNER: ${{ inputs.retry-on-fresh-runner }}
+      run: |
+        if npm run audit:signatures -- --classify-transport-error; then
+          echo "verified=true" >> "$GITHUB_OUTPUT"
+        else
+          status=$?
+          if [[ "$status" -ne 75 || "$RETRY_ON_FRESH_RUNNER" != "true" ]]; then
+            exit "$status"
+          fi
+          echo "::warning::npm returned malformed attestation responses. Retrying verification on a fresh runner."
+        fi

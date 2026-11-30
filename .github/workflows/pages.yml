@@ -23,7 +23,11 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    steps:
+    outputs:
+      verified: ${{ steps.dependencies.outputs.verified }}
+    env:
+      RETRY_ON_FRESH_RUNNER: "true"
+    steps: &build_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -32,20 +36,45 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci
-      - run: npm run audit:dependencies && npm run audit:signatures
+      - name: Verify installed dependencies
+        id: dependencies
+        uses: ./.github/actions/verify-dependencies
+        with:
+          retry-on-fresh-runner: ${{ env.RETRY_ON_FRESH_RUNNER }}
       - run: npm run verify
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.dependencies.outputs.verified == 'true' && github.event_name == 'workflow_dispatch'
       - run: npm run build:pages
+        if: steps.dependencies.outputs.verified == 'true'
       - run: npx --no-install playwright install --with-deps chromium firefox
+        if: steps.dependencies.outputs.verified == 'true'
       - run: npm run test:pages
+        if: steps.dependencies.outputs.verified == 'true'
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: steps.dependencies.outputs.verified == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         with:
           path: dist/pages
+  retry:
+    name: Retry Pages build on a fresh runner
+    needs: build
+    if: needs.build.outputs.verified != 'true'
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    outputs:
+      verified: ${{ steps.dependencies.outputs.verified }}
+    permissions:
+      contents: read
+    env:
+      RETRY_ON_FRESH_RUNNER: "false"
+    steps: *build_steps
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
-    needs: build
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish &&
+          github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main' &&
+          needs.build.result == 'success' &&
+          ((needs.build.outputs.verified == 'true' && needs.retry.result == 'skipped') ||
+            (needs.retry.result == 'success' && needs.retry.outputs.verified == 'true')) }}
+    needs: [build, retry]
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:

@@ -16,7 +16,11 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    steps:
+    outputs:
+      verified: ${{ steps.dependencies.outputs.verified }}
+    env:
+      RETRY_ON_FRESH_RUNNER: "true"
+    steps: &check_steps
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,9 +32,20 @@ jobs:
           package-manager-cache: false
       - name: Install locked dependencies
         run: npm ci
-      - name: Check dependency advisories
-        run: npm run audit:dependencies
-      - name: Verify installed dependency signatures
-        run: npm run audit:signatures
+      - name: Verify installed dependencies
+        id: dependencies
+        uses: ./.github/actions/verify-dependencies
+        with:
+          retry-on-fresh-runner: ${{ env.RETRY_ON_FRESH_RUNNER }}
       - name: Typecheck, lint, format, test, and build both modes
+        if: steps.dependencies.outputs.verified == 'true'
         run: npm run verify
+  retry:
+    name: Retry checks on a fresh runner
+    needs: check
+    if: needs.check.outputs.verified != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RETRY_ON_FRESH_RUNNER: "false"
+    steps: *check_steps

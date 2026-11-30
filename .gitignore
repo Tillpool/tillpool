@@ -11,6 +11,9 @@ playwright-report/
 # Private operator instructions and agent run records
 .local/
 .basaltwater/
+!/.basaltwater/
+/.basaltwater/*
+!/.basaltwater/cleanup.json
 
 # Household storage, host configuration, and credentials
 *.sqlite*

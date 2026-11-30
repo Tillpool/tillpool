@@ -91,6 +91,13 @@ for commands and recorded coverage. This does not establish Safari or native
 desktop compatibility. [Desktop checks and manual release builds](docs/reference/desktop.md)
 validate Electron separately; native packages are not built on every commit.
 
+After collecting any desktop ZIPs you need, preview cleanup of Forge's
+temporary maker output with
+`basaltw agent storage clean-generated "$PWD" --rule desktop-maker-output`
+from the checkout. Add `--apply` while packaging and verification are idle.
+On systems without Basaltwater, remove only `out/make` and `out/make-results`
+after the same checks. Keep the packages and checksums in `release/`.
+
 Record meaningful test runs and release follow-ups in the
 [testing matrix](docs/reference/testing-matrix.md), including the tested commit,
 platform, date, evidence and limitations. Use its status key; agent/CI passes are

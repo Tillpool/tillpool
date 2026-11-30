@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "instructions": "Stop desktop packaging and verification before removing maker output. Keep native release bundles and operator evidence.",
+  "preserve": [".local", "data", "dist", "build", "release"],
+  "rules": [
+    {
+      "name": "desktop-maker-output",
+      "paths": ["out/make", "out/make-results"],
+      "strategy": "generated",
+      "instructions": "After collecting any ZIPs and recording their checksums, clear maker output before the next desktop make. Recreate it with npm run desktop:make."
+    }
+  ]
+}

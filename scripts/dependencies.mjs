@@ -1,4 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, realpath, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 const lock = JSON.parse(await readFile("package-lock.json", "utf8"));
@@ -6,6 +8,32 @@ const destination = "docs/reference/dependencies.json";
 const review = JSON.parse(await readFile(destination, "utf8"));
 const key = ({ name, version, integrity }) => JSON.stringify([name, version, integrity]);
 const reviewed = new Map(review.packages.map((entry, index) => [key(entry), { entry, index }]));
+const localPaths = new Set();
+for (const { path, name, version, files, links } of review.localPackages ?? []) {
+  const info = lock.packages[path];
+  if (!info?.dev || info.name !== name || info.version !== version) {
+    throw new Error(`Local build dependency ${path} does not match the reviewed lock entry.`);
+  }
+  for (const [file, expected] of Object.entries(files)) {
+    const actual = createHash("sha256")
+      .update(await readFile(join(path, file)))
+      .digest("hex");
+    if (actual !== expected)
+      throw new Error(`Review the changed local dependency file ${path}/${file}.`);
+  }
+  localPaths.add(path);
+  const target = await realpath(path);
+  for (const link of links) {
+    if (
+      !lock.packages[link]?.link ||
+      lock.packages[link].resolved !== path ||
+      (await realpath(link)) !== target
+    ) {
+      throw new Error(`Local dependency link ${link} does not match its reviewed source.`);
+    }
+    localPaths.add(link);
+  }
+}
 const packages = [];
 const productionTree = [];
 const installHooks = [
@@ -19,8 +47,8 @@ const installHooks = [
 ];
 
 for (const [path, info] of Object.entries(lock.packages)) {
-  if (!path) continue;
-  const name = path.split("node_modules/").at(-1);
+  if (!path || localPaths.has(path)) continue;
+  const name = info.name ?? path.split("node_modules/").at(-1);
   const previous = reviewed.get(key({ name, ...info }));
   let manifest;
   try {

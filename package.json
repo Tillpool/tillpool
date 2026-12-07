@@ -58,20 +58,24 @@
     "@electron-forge/plugin-fuses": "8.0.1",
     "@electron/asar": "4.3.4",
     "@electron/fuses": "2.1.3",
+    "@tillpool/node-gyp-tar-compat": "file:scripts/node-gyp-tar-compat",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "electron": "45.5.0",
     "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
+    "oxlint": "1.97.0",
     "playwright": "1.65.1",
     "typescript": "7.0.2",
     "vite": "8.4.0"
   },
   "overrides": {
     "@electron/asar": {
-      "glob": "14.0.3",
-      "minimatch": "11.0.3"
+      "glob": "14.0.6",
+      "minimatch": "11.0.10"
+    },
+    "node-gyp": {
+      "tar": "file:../../scripts/node-gyp-tar-compat"
     }
   },
   "engines": {

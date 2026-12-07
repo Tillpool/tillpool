@@ -2,10 +2,43 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { createReadStream } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
 
 const script = resolve("scripts/dependencies.mjs");
+
+test("node-gyp extracts headers from both files and download streams", async () => {
+  const require = createRequire(import.meta.url);
+  const { create } = require("node-tar8");
+  const { extract } = createRequire(require.resolve("node-gyp/package.json"))("tar");
+  const root = await mkdtemp(join(tmpdir(), "tillpool-headers-"));
+  try {
+    const source = join(root, "headers");
+    const archive = join(root, "headers.tar.gz");
+    await mkdir(source);
+    await writeFile(join(source, "node.h"), "// header\n");
+    await writeFile(join(source, "README.md"), "Ignored\n");
+    await create({ cwd: root, file: archive, gzip: true }, ["headers"]);
+
+    const options = { strip: 1, filter: (path: string) => path.endsWith(".h") };
+    const local = join(root, "local");
+    const streamed = join(root, "streamed");
+    await mkdir(local);
+    await mkdir(streamed);
+    await extract({ ...options, file: archive, cwd: local });
+    await pipeline(createReadStream(archive), extract({ ...options, cwd: streamed }));
+
+    for (const target of [local, streamed]) {
+      assert.equal(await readFile(join(target, "node.h"), "utf8"), "// header\n");
+      await assert.rejects(readFile(join(target, "README.md")), { code: "ENOENT" });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "tillpool-dependencies-"));

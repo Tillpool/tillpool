@@ -41,6 +41,13 @@ and integrities and update their records and production tree before refreshing.
 Run `npm audit` and `npm audit signatures` separately and record their actual results
 and dates; generating metadata does not perform or renew that verification.
 
+The desktop build uses a project-local adapter so Forge's `node-gyp` can read
+headers with patched `tar` 8. It preserves the downloader's checksum verification
+and supports both downloaded streams and local archives. The report records the
+adapter's source hashes and installed links separately from signed registry
+artifacts. Recheck clean header acquisition and desktop packaging on toolchain
+updates, then remove the adapter when upstream supports a patched archive reader.
+
 The [CI workflow](../../.github/workflows/checks.yml) also pins GitHub Actions to
 full commit IDs. Review the official action release and resolved commit before
 updating a pin. Its advisory and signature steps verify the installed locked

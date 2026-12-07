@@ -18,7 +18,7 @@ the graph. No extra formatter, test runner, Python OCR installation, or global
 CLI is needed for these checks.
 
 [GitHub Actions](.github/workflows/checks.yml) runs these commands on pushes to
-`main` and pull requests using the pinned Node version. Checks and Pages verify
+`main` and maintainer dispatches using the pinned Node version. Checks and Pages verify
 the dependencies installed on their runner before running project tooling.
 Signature verification retries a malformed npm registry attestation download up
 to four times with fresh caches and increasing delays. If the error persists,

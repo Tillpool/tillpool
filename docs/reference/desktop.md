@@ -175,8 +175,9 @@ video job or closing the app stops its external tool and retains the original.
 ## Manual GitHub builds and releases
 
 [Desktop release](../../.github/workflows/desktop-release.yml) has only
-`workflow_dispatch`. Pushes and PRs run the existing source checks; they do not
-package desktop apps or publish releases.
+`workflow_dispatch`. Pushes to `main` and maintainer dispatches of the Checks
+workflow run the existing source checks. Desktop packaging and releases run
+through the Desktop release workflow.
 
 1. In GitHub Actions choose **Desktop release → Run workflow**, selecting the
    source branch or tag. Keep **target: all** for a stable release; this selects Linux

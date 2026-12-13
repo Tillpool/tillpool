@@ -41,7 +41,8 @@
     "audit:dependencies": "npm audit --audit-level=low --include=dev --include=optional --include=peer --registry=https://registry.npmjs.org/",
     "build:pages": "vite build --mode pages && node scripts/ocr-assets.mjs dist/pages && node scripts/precache.mjs dist/pages --anonymous",
     "test:pages": "node scripts/pages-browser-check.mjs",
-    "audit:signatures": "node scripts/audit-signatures.mjs"
+    "audit:signatures": "node scripts/audit-signatures.mjs",
+    "check:hosting": "node scripts/check-hosting.mjs"
   },
   "dependencies": {
     "@napi-rs/canvas": "1.2.1",

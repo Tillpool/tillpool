@@ -13,6 +13,12 @@ their historical passes do not automatically apply to a newer candidate.
 
 ## Repeatable changed-flow checks
 
+The Secretary is available in the service and desktop editions. Browser-only
+builds route legacy Secretary links to the regular screens. Older Secretary
+scenarios below that expect message or proposal controls in browser-only mode
+predate that change. Their browser-only steps need updating before reuse.
+Use the usability, Pages and settlement checks for current edition behavior.
+
 `npm run build && node scripts/usability-browser-check.mjs` checks workspace
 creation and explicit opening-date choices, compact saved-entry feedback after
 navigation, AI Secretary visibility by edition, basic/advanced runner settings with
@@ -106,7 +112,9 @@ logs stay private.
 
 `npm run build && node scripts/loading-browser-check.mjs` checks deferred screens
 in Chromium/Firefox service and browser-only modes with disposable records.
-It covers cold startup without Transactions, Accounts, Income, Expense, Reconciliation,
+It runs the [hosting checks](local-hosting.md#update-an-existing-installation)
+on the disposable loopback service before opening either browser. It covers
+cold startup without Transactions, Accounts, Income, Expense, Reconciliation,
 Tax or Media screen scripts or page-specific styles, the independently styled
 Overview storage summary, Transactions/Media/Tax failed-chunk retry and Media
 tabs/search/styles. The five money screens also exercise empty-state/form controls,
@@ -223,7 +231,10 @@ stay in private temporary storage; no native desktop/provider-quality claim.
 
 `npm run build && node scripts/everyday-browser-check.mjs` checks Today, quick
 income/expense entry, explicit merchant defaults, recoverable drafts, repeat and
-correction actions, record search and review progress. Chromium and Firefox run
+correction actions, record search and review progress. Finder checks cover tied
+dates across pages of records, keyboard selection, changing groups, an empty
+result, Back/Forward and reload. They include 320×568 and 640×320 viewports
+and compare the complete workspace before and after browsing. Chromium and Firefox run
 service and browser-only scenarios at 1280/320px, including reload, Back, two-tab
 draft conflicts, cleared attachments, unavailable draft storage, workspace
 isolation and preserved inbox/import filters. Service checks simulate a lost

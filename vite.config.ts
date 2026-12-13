@@ -47,6 +47,16 @@ export default defineConfig(({ mode }) => ({
   ],
   build: {
     copyPublicDir: false,
+    // Keep React independently cacheable when a Tillpool screen or the ledger changes.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /[/\\]node_modules[/\\](react|react-dom|scheduler)[/\\]/ },
+          ],
+        },
+      },
+    },
     license: { fileName: "assets/THIRD_PARTY_LICENSES.md" },
     outDir:
       mode === "pages"

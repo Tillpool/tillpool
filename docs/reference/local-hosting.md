@@ -49,10 +49,11 @@ retain their existing completion or cancellation behavior.
 `build/` contains the compiled server. `dist/web/` contains the service UI and
 `dist/web/local/` the browser-only UI, copied from `dist/static/`. Deploy the full
 directories, including workers, service-worker manifests and OCR resources.
-Secondary screens load their scripts and styles when opened. Keep every emitted
-asset when publishing a build. A failed screen load offers a retry; browser-only
-caching includes all screens so an unopened screen remains available offline
-once caching completes.
+The startup HTML preloads shared modules, including a separately cached React
+runtime. Secondary screens load their scripts and styles when opened. Keep every
+emitted asset when publishing a build. A failed screen load offers a retry.
+Browser-only caching includes all screens so an unopened screen remains
+available offline once caching completes.
 The service needs the locked runtime npm dependencies alongside its build:
 `npm ci --omit=dev --ignore-scripts` is suitable in a separate deployment directory
 after building. Do not remove development dependencies from a checkout still used
@@ -142,18 +143,25 @@ systemctl --user is-active tillpool.service
 curl --fail --silent --show-error http://127.0.0.1:3000/health
 ```
 
-Also check `/health` through the configured HTTPS URL using its trusted
-certificate. Without a session, `/api/state` must return **401** on loopback and
-HTTPS. Do not supply a household key to an untrusted host or put it on the command
-line. Release smoke checks need no financial writes or provider calls.
+From the checkout with both freshly built editions, run the read-only release
+check against the loopback service and its trusted HTTPS origin. Replace the
+example addresses with your own.
 
-Health alone does not establish that the latest app is served. Compare the bytes
-or SHA-256 hashes of served `/` and `/local/` HTML with `dist/web/index.html` and
-`dist/static/index.html`. Extract each HTML entry's module script and stylesheet
-URLs, fetch them through loopback and HTTPS, and compare them with their files in
-the matching build directory. Verify `dist/web/local/` matches `dist/static/` too.
-Missing assets, mismatched bytes, failed TLS trust or unexpected API access fail
-the release check. Preserve the established URL, ports, proxy upload limit and
+```sh
+npm run check:hosting -- http://127.0.0.1:3000 https://books.example.org
+```
+
+Supply only origins, without paths, query strings or credentials. For a
+loopback-only installation, supply just its address. The command checks the
+local `dist/web/local/` copy against the entire `dist/static/` tree. At each
+origin it then checks the health response and schema, requires HTTP 401 from
+`/api/state` without a session, and compares the served bytes for both editions
+against their builds. This covers `/` and `/local/`, entry scripts, preloaded
+modules, stylesheets, build markers and offline workers. It does not fetch every
+deferred screen or OCR asset. Redirects, TLS trust failures, missing files and
+mismatches fail the check. Keep your household key out of the command.
+
+Preserve the established URL, ports, proxy upload limit and
 private state. Leave the configured service running.
 
 Documentation-only changes need no restart when these checks show that the served

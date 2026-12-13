@@ -1,5 +1,6 @@
 // Cold loads, failed chunks and offline navigation on disposable synthetic records.
 import assert from "node:assert/strict";
+import { checkHosting } from "./check-hosting.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -93,6 +94,7 @@ async function moneyOpened(page, label) {
   else await page.getByLabel("Statement ending balance (USD)", { exact: true }).waitFor();
 }
 try {
+  await checkHosting([base]);
   for (const [engine, type] of Object.entries({ chromium, firefox })) {
     const browser = await type.launch({ headless: true });
     try {

@@ -13,7 +13,7 @@ import { createState } from "../build/src/shared/domain.js";
 import { workspaceData } from "../build/src/shared/workspace.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-scope-"));
 console.log(`Evidence ${dir}`);
@@ -356,33 +356,16 @@ try {
       assert.deepEqual(errors, []);
       const state = (await store.load()).state;
       await context.close();
-      const local = await browser.newContext(),
-        lp = await local.newPage(),
-        localErrors = [];
-      lp.on("pageerror", (e) => localErrors.push(e.message));
-      await lp.goto(base + "/local/");
-      await seedBrowser(lp, state);
-      await lp.goto(
-        `${base}/local/?page=inbox&inboxTab=messages&secretaryMessage=${report.messageId}`,
-      );
-      await lp
-        .getByRole("heading", { name: "Selected November purchase reviewed", exact: true })
-        .waitFor();
-      await lp.getByText("Original request & source", { exact: true }).click();
-      assert.match(
-        await lp.locator(".secretary-original-scope").innerText(),
-        /Selected 1 transactions, 1 inbox items and 1 media files/,
-      );
-      await shot(lp, `${engine}-browser-original-scope`);
-      await lp.getByRole("button", { name: "Mark done", exact: true }).click();
-      await lp.getByRole("button", { name: "Reopen", exact: true }).waitFor();
-      await lp.reload();
-      await lp.getByRole("button", { name: "Reopen", exact: true }).waitFor();
-      assert.equal(finances((await lp.evaluate(localWorkspace)).state), financial);
-      assert.deepEqual(localErrors, []);
-      await local.close();
+      await checkBrowserFallback({
+        browser,
+        engine,
+        base,
+        state: state,
+        shot,
+        messageId: report.messageId,
+      });
       console.log(
-        `${engine}: bounded previews, empty/selected scopes, concurrency rejection, restored/lost-response retry, retained conversation limits and service/browser 1280/320 layouts passed`,
+        `${engine}: bounded previews, empty/selected scopes, concurrency rejection, restored/lost-response retry, retained conversation limits and service 1280/320 layouts passed`,
       );
     } finally {
       await browser.close();

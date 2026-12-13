@@ -11,7 +11,7 @@ import { createState } from "../build/src/shared/domain.js";
 import { workspaceData } from "../build/src/shared/workspace.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-work-"));
 console.log(`Evidence ${dir}`);
@@ -404,36 +404,9 @@ try {
       assert.deepEqual(errors, []);
       await context.close();
 
-      const local = await browser.newContext(),
-        lp = await local.newPage();
-      const localErrors = [];
-      lp.on("pageerror", (e) => localErrors.push(e.message));
-      await lp.goto(base + "/local/");
-      await seedBrowser(lp, initial);
-      await lp.goto(base + "/local/?page=inbox&inboxTab=messages");
-      await lp.getByRole("heading", { name: "Secretary messages", exact: true }).waitFor();
-      assert.equal(await list(lp).getByRole("button").count(), 4);
-      await lp.getByLabel("Show messages", { exact: true }).selectOption("forms");
-      await lp.getByRole("heading", { name: "Utility update", exact: true }).waitFor();
-      await lp.getByRole("button", { name: "Internet plan", exact: true }).click();
-      await lp.getByRole("heading", { name: "Utility form prepared", exact: true }).waitFor();
-      await lp.getByLabel("Message layout", { exact: true }).selectOption("messages");
-      await lp.getByLabel("Show messages", { exact: true }).selectOption("all");
-      assert.equal(await list(lp).getByRole("button").count(), 8);
-      await lp.getByLabel("Message layout", { exact: true }).selectOption("conversations");
-      await lp.getByLabel("Show messages", { exact: true }).selectOption("questions");
-      await lp.getByRole("button", { name: "Select visible", exact: true }).click();
-      await shot(lp, `${engine}-browser-batch`);
-      await markDoneSelection(lp);
-      assert.equal(await list(lp).getByRole("button").count(), 0);
-      await lp.reload();
-      await lp.getByLabel("Show messages", { exact: true }).selectOption("done");
-      assert.equal(await list(lp).getByRole("button").count(), 4);
-      assert.equal(finances((await lp.evaluate(localWorkspace)).state), financial);
-      assert.deepEqual(localErrors, []);
-      await local.close();
+      await checkBrowserFallback({ browser, engine, base, state: initial, shot });
       console.log(
-        `${engine}: grouped current work, historical forms, filters/search/navigation, partial batch retry, structured answers/reload/follow-up and service/browser 1280/320 layouts passed`,
+        `${engine}: grouped current work, historical forms, filters/search/navigation, partial batch retry, structured answers/reload/follow-up and service 1280/320 layouts passed`,
       );
     } finally {
       await browser.close();

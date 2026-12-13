@@ -13,12 +13,6 @@ their historical passes do not automatically apply to a newer candidate.
 
 ## Repeatable changed-flow checks
 
-The Secretary is available in the service and desktop editions. Browser-only
-builds route legacy Secretary links to the regular screens. Older Secretary
-scenarios below that expect message or proposal controls in browser-only mode
-predate that change. Their browser-only steps need updating before reuse.
-Use the usability, Pages and settlement checks for current edition behavior.
-
 `npm run build && node scripts/usability-browser-check.mjs` checks workspace
 creation and explicit opening-date choices, compact saved-entry feedback after
 navigation, AI Secretary visibility by edition, basic/advanced runner settings with
@@ -54,36 +48,6 @@ reset, explicit save/reload, stale-reading review and workspace replacement at
 completion after history navigation and newer edits. Records and original-text
 fixtures are disposable and synthetic; financial records remain unchanged. No
 cleanup or provider requests run. OCR extraction is covered separately.
-
-`npm run build && node scripts/secretary-references-browser-check.mjs` checks named
-transaction, inbox and tool references in retained Secretary messages, full amounts
-for mixed-book purchases and refunds, current void/archive status, literal source
-titles, unavailable records and messages without links. Chromium/Firefox exercise
-exact source navigation, keyboard activation, Back/Forward and reload in service
-and browser-only modes at 1280/320px. Inspection leaves the entire synthetic
-workspace unchanged; no inference runs or real household records are used.
-
-`npm run build && node scripts/secretary-advice-browser-check.mjs` checks question
-and advice examples, clearing earlier change grants, exact scoped ledger/category
-context and processing-fee remainder,
-failed submission/retry, retained answers and transaction links in Chromium/Firefox
-service mode. Synthetic stub inference also checks missing decision facts, answer
-drafts/reload and a follow-up that retains the original question and clarifications
-without financial changes. Both engines inspect saved advice and conversation
-history/Back/Forward/reload in browser-only mode, with 1280/320px layouts. A
-maximum-length cleanup proposal also checks visible recorded outcomes, omitted-form
-warnings and the shortened-note marker in both modes without applying changes.
-Logs and screenshots stay private. This tests the workflow; real-model quality uses the
-separate opt-in evaluation, and browser-only job execution is unavailable.
-
-`npm run build && node scripts/secretary-execution-browser-check.mjs` checks selected
-financial batches, full proposal review/cancel, uncertain response/reload recovery,
-exact paycheck/receipt/statement-match saves, reviewed duplicate/conflict/rejected row skips,
-row reopening, exact statement-file links/reload, explicit human reconciliation completion,
-protected and successful source-backed corrections, current results, Back/Forward and
-1280/320px layouts in Chromium/Firefox service and browser-only modes. All records are
-disposable and synthetic; no provider inference or bank payment is performed. Screenshots
-and logs stay in a private temporary directory.
 
 `npm run build && node scripts/ocr-ui-browser-check.mjs` checks browser-only inbox
 attachment upload and document review through real controls in Chromium/Firefox.
@@ -129,95 +93,42 @@ Synthetic recurring records cover the last supported month, invalid horizon
 feedback, retaining a usable preview, reload and unchanged financial records at
 1280/320px. Screenshots and logs remain private.
 
-`npm run build && node scripts/secretary-queue-browser-check.mjs` checks durable
-general reviews in Chromium/Firefox with disposable records and stub inference.
-Service checks cover queueing during an active task, lost-response/reload retry,
-pause failure/retry/resume, monthly draft restoration, clamped month-end runs,
-one occurrence per local day, cancellation, one-time incomplete/future dates and
-exact result navigation. Both engines check retained review feedback and
-done/reload in browser-only mode without financial changes. Desktop/320px
-screenshots/logs stay private; actual provider quality, browser-only job execution
-and native packages are outside this check.
+### Secretary checks
 
-`npm run build && node scripts/secretary-scope-browser-check.mjs` checks inclusive
-date and exact-record task limits with disposable synthetic transactions, inbox
-sources and original text files. Chromium/Firefox service checks cover empty and
-selected previews, exact record inspection, concurrent-edit rejection, draft
-restoration, a lost-response retry retaining one task/message and follow-up scope
-with fresh permissions. Both engines also inspect saved original limits and
-done/reload in browser-only mode. Desktop/320px screenshots and logs stay private;
-stub inference does not establish real-provider quality or browser-only execution.
+Run `npm run check:secretary-browsers` to build once and run all the scenarios
+below in sequence. After a fresh build, use `node scripts/secretary-browser-checks.mjs`
+for the suite or substitute the scenario name in
+`node scripts/secretary-<scenario>-browser-check.mjs` for a focused check.
 
-`npm run build && node scripts/secretary-work-browser-check.mjs` checks grouped
-conversation work in Chromium/Firefox service and browser-only modes. Synthetic
-records cover current question/form filters, historical search, older pending
-forms, individual-message layout, exact navigation/Back/Forward and status batches
-without financial changes. Hosted stub inference also covers a partial batch
-failure/retry, separate date/amount/choice/text answers, draft restoration and a
-fresh-permission follow-up that prepares a form without executing it. Both modes
-exercise done/reopen and desktop/320px layouts. Screenshots/logs remain private;
-real-provider quality and native packaging are outside the scenario.
+The Secretary is available in service and desktop editions. These checks exercise
+the **service** in Chromium and Firefox at 1280 and 320 CSS pixels with disposable
+records and stub inference where needed. They do not exercise native packages,
+bank payments or real providers. Keep screenshots and logs private.
 
-`npm run build && node scripts/secretary-drafts-browser-check.mjs` checks durable
-Secretary inputs in Chromium/Firefox service mode. Disposable records and stub
-inference cover task scope/grant and per-message reply restoration after reload
-and navigation, two-tab conflicts with explicit resolution, injected IndexedDB
-quota/transaction-abort failures and retry, lost-response submission retry across
-reload, draft discard and workspace replacement isolation. Current message/report
-attention is checked after done/reopen and follow-up. Both engines also check
-derived message state, done/reload and unchanged finances in browser-only mode.
-Desktop/320px screenshots/logs remain private. No live-household/provider jobs.
+| Scenario | Service coverage |
+| --- | --- |
+| `advice` | Question examples, clearing grants, exact ledger and fee context, retry, answer links, clarification drafts, long messages and omitted-form warnings |
+| `budgets` | New and existing plans, edited targets, failed and lost saves, reload, stale alternatives, navigation and example instructions |
+| `conversations` | Original request across replies, fresh permissions, edited saves, retry without duplicates, history, latest reply and results after a void or schedule edit |
+| `drafts` | Task and reply restoration, multi-tab conflicts, quota and transaction failures, submission identity after reload, discard, attention and workspace isolation |
+| `execution` | Batch review and cancellation, uncertain responses, paychecks, receipts, statement matches, skipped rows, reopening, reconciliation and source-backed corrections |
+| `expanded-preparations` | Returns, owner funding and withdrawals, recurring edits, twelve-item messages, concurrent changes, failed and lost saves, stable IDs and current results |
+| `preparations` | Transfer and recurring forms, exact links, done messages, history, explicit saves, retry, duplicate prevention and unavailable targets |
+| `queue` | Busy queue, retry, pause and resume, monthly restoration, month-end clamping, one run per local day, cancellation, one-time dates and results |
+| `references` | Keyboard and history navigation to transactions, inbox items and tools, full mixed-book amounts, voided, archived and unavailable sources, literal titles and messages without links |
+| `scope` | Inclusive dates, exact record selection and inspection, empty previews, concurrent edits, restoration, lost responses and follow-up permissions |
+| `settlements` | Repayment proposals, edited saves, lost responses, stale forms, voided results, invoice allocation, navigation and missing targets |
+| `tasks` | Standalone expense and income tasks, grants, submission retry, persistent messages, follow-ups, manual tools, status failures and reopening |
+| `work` | Grouped conversations, history search, pending forms, status batches, partial retry, separate answers, restored drafts and follow-up without execution |
 
-`npm run build && node scripts/secretary-conversations-browser-check.mjs` checks
-multi-turn clarification and feedback in Chromium/Firefox at 1280/320px. A
-disposable service with stub inference verifies original-request retention across
-date/account replies, fresh permissions, edited prepared saves, failed/lost-response
-retry without duplicate messages, and updated results after a void/schedule edit.
-Both service and browser-only checks exercise collapsed conversation history,
-exact latest-reply navigation, Back/Forward, reload and current form results;
-browser-only checks also retain a done message. All records are synthetic;
-screenshots/logs remain private. Real-provider conversation quality is not tested.
+In **browser-only** mode the same scenarios exercise legacy links using portable
+workspaces containing saved messages. They check that the ordinary inbox or tool
+opens without Secretary controls, service requests or changes to the workspace,
+including after reload. Prepared links also cover Back and Forward. The
+`settlements` scenario separately exercises manual payment linking, receipt
+navigation and removal, checking exact balances without a second deposit.
 
-`npm run build && node scripts/secretary-settlements-browser-check.mjs` checks
-invoice allocation in Chromium and Firefox at 1280/320px. In service mode,
-synthetic Secretary proposals cover purchase, shared and returned-share repayments,
-edited saves, rejection and lost responses, durable save IDs, stale forms,
-voided results, invoice links, Back and missing targets. Browser-only mode ignores
-legacy Secretary drafts and exercises manual payment linking, receipt navigation,
-Back, reload and the history of a removed link. Both check exact remaining balances
-without a second deposit. No real provider runs.
-
-`node scripts/secretary-budgets-browser-check.mjs` exercises synthetic Secretary
-budget proposals in Chromium/Firefox service and browser-only modes: new and
-existing plans, edited targets, hosted failed/lost-response saves, reload, stale
-alternatives, exact message/tool navigation and 1280/320px layouts. Service checks
-also exercise budget, payroll and reconciliation example instructions. Inference
-is stubbed; no real household records or provider jobs are used.
-
-`npm run build && node scripts/secretary-expanded-preparations-browser-check.mjs`
-checks prepared expense/income returns, owner funding/withdrawals, existing
-recurring edits and twelve-item compact messages in Chromium/Firefox and both
-editions at 1280/320px. Synthetic records and stub inference cover edited saves,
-stale proposals, concurrent plan edits, failed/lost-response saves, stable outer
-and financial-record IDs, reload/reopen, current results and no automatic writes.
-Real-provider interpretation is outside these checks.
-
-`npm run build && node scripts/secretary-preparations-browser-check.mjs` checks
-structured transfer and recurring forms in Chromium/Firefox, service and
-browser-only modes, at 1280/320px. Disposable synthetic tasks and stub inference
-prepare forms without financial writes. The checks cover exact message links,
-done-message selection, Back/Forward, editing, explicit saves, service failures
-and lost-response retry, reload, duplicate prevention and unavailable targets.
-Screenshots/logs remain private; no real-provider or native-package claim.
-
-`npm run build && node scripts/secretary-tasks-browser-check.mjs` checks standalone
-expense/income task capture and Messages in Chromium/Firefox at 1280/320px.
-Disposable service records and stub inference exercise filing/recipient grants,
-failed submissions, a lost-response retry, persistent messages, fresh-permission
-follow-ups, manual-tool links, Back/Forward, status-save failure/retry, done/reopen
-and reload. Both engines also exercise retained messages and status changes in
-browser-only mode, with financial records unchanged. No live target, credentials,
-external messages or real-provider inference are used; screenshots/logs stay private.
+### Inbox and other workflows
 
 `npm run build && node scripts/inbox-browser-check.mjs` checks inbox navigation
 in Chromium and Firefox, service and browser-only modes. It accepts no live target

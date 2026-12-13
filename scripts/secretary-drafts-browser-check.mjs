@@ -11,7 +11,7 @@ import { createState } from "../build/src/shared/domain.js";
 import { workspaceData } from "../build/src/shared/workspace.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-drafts-"));
 console.log(`Evidence ${dir}`);
@@ -389,32 +389,14 @@ try {
         `${engine} service: durable drafts, multi-tab conflicts, quota/abort retry, reload-safe submission identity, current attention and workspace isolation passed`,
       );
 
-      const local = await browser.newContext(),
-        lp = await local.newPage();
-      lp.setDefaultTimeout(15000);
-      const localErrors = [];
-      lp.on("pageerror", (e) => localErrors.push(e.message));
-      await lp.goto(base + "/local/");
-      await lp.getByLabel("Household name", { exact: true }).waitFor();
-      await seedBrowser(lp, baseline);
-      await lp.goto(
-        `${base}/local/?page=inbox&inboxTab=messages&secretaryMessage=${first.messageId}`,
-      );
-      await lp
-        .locator(".secretary-message-detail .eyebrow")
-        .filter({ hasText: "Followed up" })
-        .waitFor();
-      await lp.getByRole("button", { name: "Mark done", exact: true }).click();
-      await lp.getByRole("button", { name: "Reopen", exact: true }).waitFor();
-      await lp.reload();
-      await lp.getByRole("button", { name: "Reopen", exact: true }).waitFor();
-      await shot(lp, `${engine}-browser-current-attention`);
-      assert.equal((await lp.evaluate(localWorkspace)).state.householdTransactions.length, 0);
-      assert.deepEqual(localErrors, []);
-      await local.close();
-      console.log(
-        `${engine} browser-only: followed-up/done state and reload with unchanged finances passed at 1280/320`,
-      );
+      await checkBrowserFallback({
+        browser,
+        engine,
+        base,
+        state: baseline,
+        shot,
+        messageId: first.messageId,
+      });
     } finally {
       await browser.close();
     }

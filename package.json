@@ -29,6 +29,7 @@
     "check:monthly-browsers": "npm run build && node scripts/monthly-browser-check.mjs",
     "check:projection-browsers": "npm run build && node scripts/projection-browser-check.mjs",
     "check:transfers": "npm run build && node scripts/data-transfer-browser-check.mjs",
+    "check:secretary-browsers": "npm run build && node scripts/secretary-browser-checks.mjs",
     "build:desktop": "node scripts/clean-server.mjs && tsc -p tsconfig.desktop.json && vite build --mode desktop && node scripts/ocr-assets.mjs dist/desktop && node scripts/desktop-assets.mjs",
     "desktop:install": "node node_modules/electron/install.js",
     "desktop:dev": "npm run build:desktop && electron .",

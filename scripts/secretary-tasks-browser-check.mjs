@@ -11,7 +11,7 @@ import { createState, accountBalance } from "../build/src/shared/domain.js";
 import { workspaceData } from "../build/src/shared/workspace.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-tasks-browser-"));
 console.log(`Evidence ${dir}`);
@@ -354,41 +354,10 @@ try {
       assert.equal(calls, 2);
       assert.deepEqual(errors, []);
       const retained = (await store.load()).state;
+      assert.equal(retained.householdTransactions.length, 2);
       await context.close();
-      const local = await browser.newContext();
-      const lp = await local.newPage();
-      lp.setDefaultTimeout(15000);
-      const localErrors = [];
-      lp.on("pageerror", (e) => localErrors.push(e.message));
-      await lp.goto(base + "/local/");
-      await lp.getByLabel("Household name", { exact: true }).waitFor();
-      await seedBrowser(lp, retained);
-      await lp.goto(base + "/local/?page=inbox&inboxTab=messages");
-      await lp.getByRole("heading", { name: "Set up your recurring bill", exact: true }).waitFor();
-      assert.equal(
-        await lp.getByRole("button", { name: "Prepare follow-up task", exact: true }).count(),
-        0,
-      );
-      await shot(lp, engine + "-browser-messages");
-      await lp.getByRole("button", { name: "Mark done", exact: true }).click();
-      await lp.getByLabel("Show messages", { exact: true }).selectOption("done");
-      await lp.reload();
-      await lp.getByLabel("Show messages", { exact: true }).selectOption("done");
-      await lp.getByRole("heading", { name: "Set up your recurring bill", exact: true }).waitFor();
-      const saved = await lp.evaluate(localWorkspace);
-      assert.equal(saved.state.householdTransactions.length, 2);
-      assert.equal(
-        workspaceData(saved.state).secretaryMessages.find(
-          (m) => m.title === "Set up your recurring bill",
-        ).status,
-        "done",
-      );
-      assert.deepEqual(localErrors, []);
-      assert.equal(calls, 2);
-      await local.close();
-      console.log(
-        `${engine}: service task entry, retry, feedback/follow-up and browser-only messages passed at 1280/320`,
-      );
+      await checkBrowserFallback({ browser, engine, base, state: retained, shot });
+      console.log(`${engine}: service task entry, retry, feedback/follow-up passed at 1280/320`);
     } finally {
       await browser.close();
     }

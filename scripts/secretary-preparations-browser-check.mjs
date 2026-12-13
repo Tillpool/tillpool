@@ -12,7 +12,7 @@ import { workspaceData } from "../build/src/shared/workspace.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
 import { secretaryPreparationId } from "../build/src/shared/secretary-preparations.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-preparations-"));
 console.log(`Evidence ${dir}`);
@@ -181,166 +181,160 @@ try {
     const browser = await type.launch({ headless: true });
     console.log(`${engine} ${browser.version()}`);
     try {
-      for (const mode of ["service", "browser"]) {
-        const context = await browser.newContext();
-        const page = await context.newPage();
-        page.setDefaultTimeout(15000);
-        const errors = [];
-        page.on("pageerror", (e) => errors.push(e.message));
-        const path = mode === "service" ? "/" : "/local/";
-        if (mode === "service")
-          await context.request.post(base + "/api/login", {
-            headers: { Origin: base, "X-Tillpool-Request": "1" },
-            data: { key: "synthetic-preparation-key" },
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const login = await context.request.post(base + "/api/login", {
+        headers: { Origin: base, "X-Tillpool-Request": "1" },
+        data: { key: "synthetic-preparation-key" },
+      });
+      assert(login.ok());
+
+      const messageUrl = `${base}/?page=inbox&inboxTab=messages&secretaryMessage=${first.messageId}`;
+      await page.goto(messageUrl);
+      await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
+      await shot(page, `${engine}-service-message`);
+      await page.goto(`${base}/?page=inbox&secretaryMessage=${second.messageId}`);
+      await page.getByRole("heading", { name: "A newer update", exact: true }).waitFor();
+      await page.goBack();
+      await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
+      await page.goForward();
+      await page.getByRole("heading", { name: "A newer update", exact: true }).waitFor();
+      await page.goto(messageUrl);
+      await page.getByRole("link", { name: "Review prepared form", exact: true }).nth(0).click();
+      assert.equal(await page.getByLabel("Amount (USD)", { exact: true }).inputValue(), "25.01");
+      assert.equal(
+        await page.getByLabel("Transfer date", { exact: true }).inputValue(),
+        "2026-11-03",
+      );
+      assert.equal(
+        await page.getByLabel("From account", { exact: true }).inputValue(),
+        "household.bank",
+      );
+      await page.getByLabel("Amount (USD)", { exact: true }).fill("26.02");
+      await shot(page, `${engine}-service-transfer`);
+      const save = page.getByRole("button", { name: "Save transfer", exact: true });
+      const posted = [];
+      await page.route(
+        "**/api/command",
+        async (route) => {
+          posted.push(route.request().postDataJSON());
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "Synthetic save failure" }),
           });
-        else {
-          await page.goto(base + path);
-          await page.getByLabel("Household name", { exact: true }).waitFor();
-          await seedBrowser(page, baseline);
-        }
-        const messageUrl = `${base}${path}?page=inbox&inboxTab=messages&secretaryMessage=${first.messageId}`;
-        await page.goto(messageUrl);
-        await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
-        await shot(page, `${engine}-${mode}-message`);
-        await page.goto(`${base}${path}?page=inbox&secretaryMessage=${second.messageId}`);
-        await page.getByRole("heading", { name: "A newer update", exact: true }).waitFor();
-        await page.goBack();
-        await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
-        await page.goForward();
-        await page.getByRole("heading", { name: "A newer update", exact: true }).waitFor();
-        await page.goto(messageUrl);
-        await page.getByRole("link", { name: "Review prepared form", exact: true }).nth(0).click();
-        assert.equal(await page.getByLabel("Amount (USD)", { exact: true }).inputValue(), "25.01");
-        assert.equal(
-          await page.getByLabel("Transfer date", { exact: true }).inputValue(),
-          "2026-11-03",
-        );
-        assert.equal(
-          await page.getByLabel("From account", { exact: true }).inputValue(),
-          "household.bank",
-        );
-        await page.getByLabel("Amount (USD)", { exact: true }).fill("26.02");
-        await shot(page, `${engine}-${mode}-transfer`);
-        const save = page.getByRole("button", { name: "Save transfer", exact: true });
-        const posted = [];
-        if (mode === "service") {
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              posted.push(route.request().postDataJSON());
-              await route.fulfill({
-                status: 503,
-                contentType: "application/json",
-                body: JSON.stringify({ error: "Synthetic save failure" }),
-              });
-            },
-            { times: 1 },
-          );
-          await save.click();
-          await page.getByRole("alert").filter({ hasText: "Synthetic save failure" }).waitFor();
-          assert.equal(
-            await page.getByLabel("Amount (USD)", { exact: true }).inputValue(),
-            "26.02",
-          );
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              posted.push(route.request().postDataJSON());
-              await route.fetch();
-              await route.fulfill({
-                status: 503,
-                contentType: "application/json",
-                body: JSON.stringify({ error: "Synthetic lost response" }),
-              });
-            },
-            { times: 1 },
-          );
-          await save.click();
-          await page.getByRole("alert").filter({ hasText: "Synthetic lost response" }).waitFor();
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              posted.push(route.request().postDataJSON());
-              await route.continue();
-            },
-            { times: 1 },
-          );
-        }
-        await save.click();
-        await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
-        if (mode === "service")
-          assert.equal(new Set(posted.map((c) => c.command?.id ?? c.id)).size, 1);
-        await page.getByRole("link", { name: "View saved result", exact: true }).click();
-        await page.getByText("This transfer is already recorded.", { exact: false }).waitFor();
-        await page.reload();
-        await page.getByText("This transfer is already recorded.", { exact: false }).waitFor();
-        assert.equal(
-          await page.getByRole("button", { name: "Save transfer", exact: true }).count(),
-          0,
-        );
-        await page.getByRole("link", { name: "Return to Secretary message", exact: false }).click();
-        await page.getByRole("link", { name: "Review prepared form", exact: true }).nth(0).click();
-        assert.equal(await page.getByLabel("Amount", { exact: true }).inputValue(), "40.25");
-        assert.equal(await page.getByLabel("Frequency", { exact: true }).inputValue(), "monthly");
-        await page.getByLabel("Amount", { exact: true }).fill("41.26");
-        await shot(page, `${engine}-${mode}-recurring`);
-        if (mode === "service") {
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              await route.fetch();
-              await route.fulfill({
-                status: 503,
-                contentType: "application/json",
-                body: JSON.stringify({ error: "Synthetic recurring lost response" }),
-              });
-            },
-            { times: 1 },
-          );
-          await page.getByRole("button", { name: "Save recurring item", exact: true }).click();
-          await page
-            .getByRole("alert")
-            .filter({ hasText: "Synthetic recurring lost response" })
-            .waitFor();
-          assert.equal(await page.getByLabel("Amount", { exact: true }).inputValue(), "41.26");
-        }
-        await page.getByRole("button", { name: "Save recurring item", exact: true }).click();
-        await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
-        await page.getByRole("link", { name: "View saved result", exact: true }).nth(1).click();
-        await page.getByText("This recurring item is already saved.", { exact: false }).waitFor();
-        await page.reload();
-        await page.getByText("This recurring item is already saved.", { exact: false }).waitFor();
-        await page.getByRole("link", { name: "Return to Secretary message", exact: false }).click();
-        await page.getByRole("link", { name: "Review prepared form", exact: true }).click();
-        assert.equal(
-          await page.getByLabel("Payer", { exact: true }).inputValue(),
-          "Synthetic employer",
-        );
-        assert.equal(await page.getByLabel("Frequency", { exact: true }).inputValue(), "biweekly");
-        assert.equal(await page.getByLabel("Amount", { exact: true }).inputValue(), "1200.30");
-        await page.getByRole("button", { name: "Save recurring item", exact: true }).click();
-        await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
-        const result =
-          mode === "service"
-            ? (await store.load()).state
-            : (await page.evaluate(localWorkspace)).state;
-        assert.equal(result.transfers.length, 1);
-        assert.equal(result.transfers[0].cents, "2602");
-        assert.equal(result.transfers[0].id, secretaryPreparationId(first.messageId, 0));
-        assert.equal(workspaceData(result).recurring.length, 2);
-        assert.equal(workspaceData(result).recurring[1].kind, "income");
-        assert.equal(result.householdTransactions.length, 0);
-        assert.equal(workspaceData(result).recurring[0].amount, "41.26");
-        await page.goto(`${base}${path}?page=transfer&secretaryMessage=missing&secretaryDraft=0`);
-        await page.getByText("This prepared form is unavailable", { exact: false }).waitFor();
-        await page.goto(`${base}${path}?page=inbox&secretaryMessage=missing`);
-        await page.getByRole("heading", { name: "Message unavailable", exact: true }).waitFor();
-        assert.deepEqual(errors, []);
-        await context.close();
-        console.log(
-          `${engine} ${mode}: exact messages, prepared forms, editing, save/retry/reopen and 1280/320 layouts passed`,
-        );
-      }
+        },
+        { times: 1 },
+      );
+      await save.click();
+      await page.getByRole("alert").filter({ hasText: "Synthetic save failure" }).waitFor();
+      assert.equal(await page.getByLabel("Amount (USD)", { exact: true }).inputValue(), "26.02");
+      await page.route(
+        "**/api/command",
+        async (route) => {
+          posted.push(route.request().postDataJSON());
+          await route.fetch();
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "Synthetic lost response" }),
+          });
+        },
+        { times: 1 },
+      );
+      await save.click();
+      await page.getByRole("alert").filter({ hasText: "Synthetic lost response" }).waitFor();
+      await page.route(
+        "**/api/command",
+        async (route) => {
+          posted.push(route.request().postDataJSON());
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      await save.click();
+      await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
+      assert.equal(new Set(posted.map((c) => c.command?.id ?? c.id)).size, 1);
+      await page.getByRole("link", { name: "View saved result", exact: true }).click();
+      await page.getByText("This transfer is already recorded.", { exact: false }).waitFor();
+      await page.reload();
+      await page.getByText("This transfer is already recorded.", { exact: false }).waitFor();
+      assert.equal(
+        await page.getByRole("button", { name: "Save transfer", exact: true }).count(),
+        0,
+      );
+      await page.getByRole("link", { name: "Return to Secretary message", exact: false }).click();
+      await page.getByRole("link", { name: "Review prepared form", exact: true }).nth(0).click();
+      assert.equal(await page.getByLabel("Amount", { exact: true }).inputValue(), "40.25");
+      assert.equal(await page.getByLabel("Frequency", { exact: true }).inputValue(), "monthly");
+      await page.getByLabel("Amount", { exact: true }).fill("41.26");
+      await shot(page, `${engine}-service-recurring`);
+      await page.route(
+        "**/api/command",
+        async (route) => {
+          await route.fetch();
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "Synthetic recurring lost response" }),
+          });
+        },
+        { times: 1 },
+      );
+      await page.getByRole("button", { name: "Save recurring item", exact: true }).click();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "Synthetic recurring lost response" })
+        .waitFor();
+      assert.equal(await page.getByLabel("Amount", { exact: true }).inputValue(), "41.26");
+      await page.getByRole("button", { name: "Save recurring item", exact: true }).click();
+      await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
+      await page.getByRole("link", { name: "View saved result", exact: true }).nth(1).click();
+      await page.getByText("This recurring item is already saved.", { exact: false }).waitFor();
+      await page.reload();
+      await page.getByText("This recurring item is already saved.", { exact: false }).waitFor();
+      await page.getByRole("link", { name: "Return to Secretary message", exact: false }).click();
+      await page.getByRole("link", { name: "Review prepared form", exact: true }).click();
+      assert.equal(
+        await page.getByLabel("Payer", { exact: true }).inputValue(),
+        "Synthetic employer",
+      );
+      assert.equal(await page.getByLabel("Frequency", { exact: true }).inputValue(), "biweekly");
+      assert.equal(await page.getByLabel("Amount", { exact: true }).inputValue(), "1200.30");
+      await page.getByRole("button", { name: "Save recurring item", exact: true }).click();
+      await page.getByRole("heading", { name: "Your prepared forms", exact: true }).waitFor();
+      const result = (await store.load()).state;
+      assert.equal(result.transfers.length, 1);
+      assert.equal(result.transfers[0].cents, "2602");
+      assert.equal(result.transfers[0].id, secretaryPreparationId(first.messageId, 0));
+      assert.equal(workspaceData(result).recurring.length, 2);
+      assert.equal(workspaceData(result).recurring[1].kind, "income");
+      assert.equal(result.householdTransactions.length, 0);
+      assert.equal(workspaceData(result).recurring[0].amount, "41.26");
+      await page.goto(`${base}/?page=transfer&secretaryMessage=missing&secretaryDraft=0`);
+      await page.getByText("This prepared form is unavailable", { exact: false }).waitFor();
+      await page.goto(`${base}/?page=inbox&secretaryMessage=missing`);
+      await page.getByRole("heading", { name: "Message unavailable", exact: true }).waitFor();
+      assert.deepEqual(errors, []);
+      await context.close();
+      console.log(
+        `${engine} service: exact messages, prepared forms, editing, save/retry/reopen and 1280/320 layouts passed`,
+      );
+      await checkBrowserFallback({
+        browser,
+        engine,
+        base,
+        state: baseline,
+        shot,
+        messageId: first.messageId,
+        drafts: [
+          ["transfer", 0, "Record a transfer"],
+          ["recurring", 1, "Recurring payments"],
+        ],
+      });
     } finally {
       await browser.close();
     }

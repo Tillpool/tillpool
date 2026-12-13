@@ -11,7 +11,7 @@ import { createState } from "../build/src/shared/domain.js";
 import { workspaceData } from "../build/src/shared/workspace.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-queue-"));
 console.log(`Evidence ${dir}`);
@@ -345,34 +345,19 @@ try {
       assert.equal(workspaceData(final).secretaryMessages.length, 5);
       assert.deepEqual(errors, []);
       await context.close();
-      const local = await browser.newContext(),
-        lp = await local.newPage(),
-        localErrors = [];
-      lp.on("pageerror", (error) => localErrors.push(error.message));
-      await lp.goto(base + "/local/");
-      await seedBrowser(lp, final);
       const message = workspaceData(final).secretaryMessages.find(
         (m) => m.title === "Review ready: Queued synthetic review",
       );
-      await lp.goto(`${base}/local/?page=inbox&inboxTab=messages&secretaryMessage=${message.id}`);
-      await lp.getByRole("heading", { name: message.title, exact: true }).waitFor();
-      assert.equal(
-        await lp
-          .getByRole("navigation", { name: "Inbox workspace", exact: true })
-          .getByRole("button", { name: "Secretary", exact: true })
-          .count(),
-        0,
-      );
-      await shot(lp, `${engine}-browser-review-feedback`);
-      await lp.getByRole("button", { name: "Mark done", exact: true }).click();
-      await lp.getByRole("button", { name: "Reopen", exact: true }).waitFor();
-      await lp.reload();
-      await lp.getByRole("button", { name: "Reopen", exact: true }).waitFor();
-      assert.equal(finances((await lp.evaluate(localWorkspace)).state), financial);
-      assert.deepEqual(localErrors, []);
-      await local.close();
+      await checkBrowserFallback({
+        browser,
+        engine,
+        base,
+        state: final,
+        shot,
+        messageId: message.id,
+      });
       console.log(
-        `${engine}: busy queue/lost-response retry, pause failure/retry/resume, monthly draft/reload/clamp/once-per-day/cancel, result navigation and service/browser feedback at 1280/320 passed`,
+        `${engine}: busy queue/lost-response retry, pause failure/retry/resume, monthly draft/reload/clamp/once-per-day/cancel, result navigation and service feedback at 1280/320 passed`,
       );
     } finally {
       release?.();

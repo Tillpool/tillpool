@@ -12,7 +12,7 @@ import { workspaceData } from "../build/src/shared/workspace.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
 import { secretaryPreparationId } from "../build/src/shared/secretary-preparations.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-conversations-"));
 console.log(`Evidence ${dir}`);
@@ -240,8 +240,7 @@ try {
         dialogs.push(dialog.message());
         await dialog.accept();
       });
-      const messageUrl = (id, local = false) =>
-        `${base}${local ? "/local/" : "/"}?page=inbox&inboxTab=messages&secretaryMessage=${id}`;
+      const messageUrl = (id) => `${base}/?page=inbox&inboxTab=messages&secretaryMessage=${id}`;
       await page.goto(messageUrl(first.messageId));
       async function followUp(instructions, title, fail = false) {
         await page.getByLabel("Follow-up instructions", { exact: true }).fill(instructions);
@@ -351,6 +350,7 @@ try {
       await page.getByRole("heading", { name: "Which payment date?", exact: true }).waitFor();
       await page.goForward();
       await page.getByRole("heading", { name: "Saved results confirmed", exact: true }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("secretaryMessage"), confirmed.messageId);
       const saved = (await store.load()).state;
       const changes = resultChanges(saved, prepared.messageId);
       const changed = changes.reduce((state, command) => applyCommand(state, command), saved);
@@ -360,6 +360,7 @@ try {
       await checkResults(page, true);
       await shot(page, `${engine}-service-current-results`);
       await page.getByRole("link", { name: "Open latest reply", exact: true }).click();
+      await page.getByRole("heading", { name: "Saved results confirmed", exact: true }).waitFor();
       await followUp("Check current results again.", "Current results changed");
       await page.reload();
       await page.getByRole("heading", { name: "Current results changed", exact: true }).waitFor();
@@ -380,45 +381,18 @@ try {
         `${engine} service: multi-turn context, edited/voided results, failed/lost-response retry, history/reload and 1280/320 layouts passed`,
       );
 
-      const local = await browser.newContext();
-      const lp = await local.newPage();
-      lp.setDefaultTimeout(15000);
-      const localErrors = [];
-      lp.on("pageerror", (e) => localErrors.push(e.message));
-      await lp.goto(base + "/local/");
-      await lp.getByLabel("Household name", { exact: true }).waitFor();
-      await seedBrowser(lp, saved);
-      await lp.goto(messageUrl(prepared.messageId, true));
-      await checkResults(lp, false);
-      await shot(lp, `${engine}-browser-saved`);
-      await lp.getByText("Conversation history · 3 messages", { exact: true }).click();
-      await lp.getByRole("link", { name: "Which payment date?", exact: true }).click();
-      await lp.getByRole("link", { name: "Open latest reply", exact: true }).click();
-      assert(new URL(lp.url()).searchParams.get("secretaryMessage") === confirmed.messageId);
-      await lp.goBack();
-      await lp.getByRole("heading", { name: "Which payment date?", exact: true }).waitFor();
-      await lp.goForward();
-      await lp.getByRole("heading", { name: "Saved results confirmed", exact: true }).waitFor();
-      await seedBrowser(lp, changed);
-      await lp.goto(messageUrl(prepared.messageId, true));
-      await checkResults(lp, true);
-      await lp.getByRole("button", { name: "Mark done", exact: true }).click();
-      await lp.getByRole("button", { name: "Reopen", exact: true }).waitFor();
-      await lp.reload();
-      await lp.getByRole("button", { name: "Reopen", exact: true }).waitFor();
-      await shot(lp, `${engine}-browser-current-results`);
-      assert.equal(
-        await lp.getByRole("button", { name: "Prepare follow-up task", exact: true }).count(),
-        0,
-      );
-      const localState = (await lp.evaluate(localWorkspace)).state;
-      assert.equal(localState.transfers.length, 1);
-      assert.equal(localState.householdTransactions.length, 0);
-      assert.deepEqual(localErrors, []);
-      await local.close();
-      console.log(
-        `${engine} browser-only: current saved/voided/paused results, history/Back/Forward, done/reload and 1280/320 layouts passed`,
-      );
+      await checkBrowserFallback({
+        browser,
+        engine,
+        base,
+        state: changed,
+        shot,
+        messageId: prepared.messageId,
+        drafts: [
+          ["transfer", 0, "Record a transfer"],
+          ["recurring", 1, "Recurring payments"],
+        ],
+      });
     } finally {
       await browser.close();
     }

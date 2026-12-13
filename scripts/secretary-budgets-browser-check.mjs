@@ -12,7 +12,7 @@ import { planningRows } from "../build/src/shared/planning-finance.js";
 import { secretaryPreparationId } from "../build/src/shared/secretary-preparations.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-budgets-"));
 console.log(`Evidence ${dir}`);
 const store = new SQLiteStore(join(dir, "ledger.sqlite"));
@@ -149,143 +149,134 @@ try {
     const browser = await type.launch({ headless: true });
     console.log(`${engine} ${browser.version()}`);
     try {
-      for (const mode of ["service", "browser"]) {
-        const context = await browser.newContext(),
-          page = await context.newPage(),
-          errors = [];
-        page.setDefaultTimeout(15000);
-        page.on("pageerror", (e) => errors.push(e.message));
-        const path = mode === "service" ? "/" : "/local/";
-        if (mode === "service")
-          await context.request.post(base + "/api/login", {
-            headers: { Origin: base, "X-Tillpool-Request": "1" },
-            data: { key: "synthetic-budget-key" },
-          });
-        else {
-          await page.goto(base + path);
-          await page.getByLabel("Household name", { exact: true }).waitFor();
-          await seedBrowser(page, baseline);
-        }
-        const url = (i) =>
-          `${base}${path}?page=budgets&secretaryMessage=${report.messageId}&secretaryDraft=${i}`;
-        const messages = `${base}${path}?page=inbox&secretaryMessage=${report.messageId}`;
-        const load = async () =>
-          mode === "service"
-            ? (await store.load()).state
-            : (await page.evaluate(localWorkspace)).state;
-        await page.goto(url(0));
-        await page.getByRole("heading", { name: "Plan utilities", exact: true }).waitFor();
+      const context = await browser.newContext(),
+        page = await context.newPage(),
+        errors = [];
+      page.setDefaultTimeout(15000);
+      page.on("pageerror", (e) => errors.push(e.message));
+      const login = await context.request.post(base + "/api/login", {
+        headers: { Origin: base, "X-Tillpool-Request": "1" },
+        data: { key: "synthetic-budget-key" },
+      });
+      assert(login.ok());
+
+      const url = (i) =>
+        `${base}/?page=budgets&secretaryMessage=${report.messageId}&secretaryDraft=${i}`;
+      const messages = `${base}/?page=inbox&secretaryMessage=${report.messageId}`;
+      const load = async () => (await store.load()).state;
+      await page.goto(url(0));
+      await page.getByRole("heading", { name: "Plan utilities", exact: true }).waitFor();
+      assert.equal(
+        await page.getByLabel("Monthly target (USD)", { exact: true }).inputValue(),
+        "100.01",
+      );
+      assert.equal(await page.getByLabel("Book", { exact: true }).count(), 0);
+      await page.getByLabel("Monthly target (USD)", { exact: true }).fill("95.03");
+      await shot(page, `${engine}-service-new`);
+      const posted = [];
+      for (const [label, fetch] of [
+        ["rejected", false],
+        ["lost response", true],
+      ]) {
+        await page.route(
+          "**/api/command",
+          async (route) => {
+            posted.push(route.request().postDataJSON());
+            if (fetch) await route.fetch();
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ error: `Synthetic ${label}` }),
+            });
+          },
+          { times: 1 },
+        );
+        await page.getByRole("button", { name: "Save category budget", exact: true }).click();
+        await page
+          .getByRole("alert")
+          .filter({ hasText: `Synthetic ${label}` })
+          .waitFor();
         assert.equal(
           await page.getByLabel("Monthly target (USD)", { exact: true }).inputValue(),
-          "100.01",
-        );
-        assert.equal(await page.getByLabel("Book", { exact: true }).count(), 0);
-        await page.getByLabel("Monthly target (USD)", { exact: true }).fill("95.03");
-        await shot(page, `${engine}-${mode}-new`);
-        const posted = [];
-        if (mode === "service") {
-          for (const [label, fetch] of [
-            ["rejected", false],
-            ["lost response", true],
-          ]) {
-            await page.route(
-              "**/api/command",
-              async (route) => {
-                posted.push(route.request().postDataJSON());
-                if (fetch) await route.fetch();
-                await route.fulfill({
-                  status: 503,
-                  contentType: "application/json",
-                  body: JSON.stringify({ error: `Synthetic ${label}` }),
-                });
-              },
-              { times: 1 },
-            );
-            await page.getByRole("button", { name: "Save category budget", exact: true }).click();
-            await page
-              .getByRole("alert")
-              .filter({ hasText: `Synthetic ${label}` })
-              .waitFor();
-            assert.equal(
-              await page.getByLabel("Monthly target (USD)", { exact: true }).inputValue(),
-              "95.03",
-            );
-          }
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              posted.push(route.request().postDataJSON());
-              await route.continue();
-            },
-            { times: 1 },
-          );
-        }
-        await page.getByRole("button", { name: "Save category budget", exact: true }).click();
-        await page.getByRole("heading", { name: "Review category budgets", exact: true }).waitFor();
-        if (mode === "service")
-          assert.equal(new Set(posted.map((c) => (c.command ?? c).id)).size, 1);
-        await page.goto(url(0));
-        await page.getByText("This budget has already been saved.", { exact: false }).waitFor();
-        await page.reload();
-        assert.equal(
-          await page.getByRole("button", { name: "Save category budget", exact: true }).count(),
-          0,
-        );
-        await shot(page, `${engine}-${mode}-saved`);
-        await page.getByRole("link", { name: "View saved budget", exact: true }).click();
-        assert(new URL(page.url()).searchParams.get("page") === "budgets");
-        await page.goBack();
-        await page.getByRole("heading", { name: "Plan utilities", exact: true }).waitFor();
-        await page.goto(url(1));
-        await page.getByText("Current saved budget", { exact: true }).waitFor();
-        await page.getByLabel("Monthly target (USD)", { exact: true }).fill("220.03");
-        await shot(page, `${engine}-${mode}-edit`);
-        await page.getByRole("button", { name: "Save category budget", exact: true }).click();
-        await page.getByRole("heading", { name: "Review category budgets", exact: true }).waitFor();
-        await page.goto(url(2));
-        await page.getByRole("alert").filter({ hasText: "budget changed" }).waitFor();
-        assert.equal(
-          await page.getByRole("button", { name: "Save category budget", exact: true }).count(),
-          0,
-        );
-        const after = await load(),
-          plans = planningRows(after, "category-budget");
-        assert.equal(plans.length, 2);
-        assert.equal(plans.find((b) => b.id === "groceries").monthlyCents, "22003");
-        assert.equal(
-          plans.find((b) => b.id === secretaryPreparationId(report.messageId, 0)).monthlyCents,
-          "9503",
-        );
-        assert.equal(
-          accountBalance(after, "household.bank"),
-          accountBalance(baseline, "household.bank"),
-        );
-        assert.equal(after.purchases.length, 0);
-        assert.equal(after.incomes.length, 0);
-        if (mode === "service") {
-          await page.goto(base + path + "?page=inbox&inboxTab=secretary");
-          await page.getByRole("button", { name: "Give a task", exact: true }).click();
-          await page.getByText("Task examples", { exact: true }).click();
-          for (const name of ["budget", "payroll", "reconciliation"]) {
-            await page
-              .getByRole("button", { name: `Use ${name} help example`, exact: true })
-              .click();
-            assert(
-              (await page.getByLabel("Task instructions", { exact: true }).inputValue()).length >
-                100,
-            );
-          }
-          await shot(page, `${engine}-${mode}-examples`);
-        }
-        await page.goto(messages);
-        await page.getByRole("heading", { name: "Review category budgets", exact: true }).waitFor();
-        await shot(page, `${engine}-${mode}-results`);
-        assert.deepEqual(errors, []);
-        await context.close();
-        console.log(
-          `${engine} ${mode}: new/current budgets, edited saves, retries/reload, stale alternatives, tool links, unchanged cash and 1280/320 layouts passed`,
+          "95.03",
         );
       }
+      await page.route(
+        "**/api/command",
+        async (route) => {
+          posted.push(route.request().postDataJSON());
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      await page.getByRole("button", { name: "Save category budget", exact: true }).click();
+      await page.getByRole("heading", { name: "Review category budgets", exact: true }).waitFor();
+      assert.equal(new Set(posted.map((c) => (c.command ?? c).id)).size, 1);
+      await page.goto(url(0));
+      await page.getByText("This budget has already been saved.", { exact: false }).waitFor();
+      await page.reload();
+      assert.equal(
+        await page.getByRole("button", { name: "Save category budget", exact: true }).count(),
+        0,
+      );
+      await shot(page, `${engine}-service-saved`);
+      await page.getByRole("link", { name: "View saved budget", exact: true }).click();
+      assert(new URL(page.url()).searchParams.get("page") === "budgets");
+      await page.goBack();
+      await page.getByRole("heading", { name: "Plan utilities", exact: true }).waitFor();
+      await page.goto(url(1));
+      await page.getByText("Current saved budget", { exact: true }).waitFor();
+      await page.getByLabel("Monthly target (USD)", { exact: true }).fill("220.03");
+      await shot(page, `${engine}-service-edit`);
+      await page.getByRole("button", { name: "Save category budget", exact: true }).click();
+      await page.getByRole("heading", { name: "Review category budgets", exact: true }).waitFor();
+      await page.goto(url(2));
+      await page.getByRole("alert").filter({ hasText: "budget changed" }).waitFor();
+      assert.equal(
+        await page.getByRole("button", { name: "Save category budget", exact: true }).count(),
+        0,
+      );
+      const after = await load(),
+        plans = planningRows(after, "category-budget");
+      assert.equal(plans.length, 2);
+      assert.equal(plans.find((b) => b.id === "groceries").monthlyCents, "22003");
+      assert.equal(
+        plans.find((b) => b.id === secretaryPreparationId(report.messageId, 0)).monthlyCents,
+        "9503",
+      );
+      assert.equal(
+        accountBalance(after, "household.bank"),
+        accountBalance(baseline, "household.bank"),
+      );
+      assert.equal(after.purchases.length, 0);
+      assert.equal(after.incomes.length, 0);
+      await page.goto(base + "/?page=inbox&inboxTab=secretary");
+      await page.getByRole("button", { name: "Give a task", exact: true }).click();
+      await page.getByText("Task examples", { exact: true }).click();
+      for (const name of ["budget", "payroll", "reconciliation"]) {
+        await page.getByRole("button", { name: `Use ${name} help example`, exact: true }).click();
+        assert(
+          (await page.getByLabel("Task instructions", { exact: true }).inputValue()).length > 100,
+        );
+      }
+      await shot(page, `${engine}-service-examples`);
+      await page.goto(messages);
+      await page.getByRole("heading", { name: "Review category budgets", exact: true }).waitFor();
+      await shot(page, `${engine}-service-results`);
+      assert.deepEqual(errors, []);
+      await context.close();
+      console.log(
+        `${engine} service: new/current budgets, edited saves, retries/reload, stale alternatives, tool links, unchanged cash and 1280/320 layouts passed`,
+      );
+      await checkBrowserFallback({
+        browser,
+        engine,
+        base,
+        state: baseline,
+        shot,
+        messageId: report.messageId,
+        drafts: [["budgets", 0, "Budgets & income planning"]],
+      });
     } finally {
       await browser.close();
     }

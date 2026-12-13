@@ -13,7 +13,7 @@ import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
 import { secretaryAdviceFixture } from "../build/test/support/secretary-advice-fixture.js";
 import { withoutSecretaryFeedback } from "../build/test/support/secretary-feedback.js";
-import { seedBrowser, localWorkspace } from "./browser-test-utils.mjs";
+import { checkBrowserFallback } from "./secretary-browser-utils.mjs";
 
 const dir = await mkdtemp(join(tmpdir(), "tillpool-secretary-advice-"));
 console.log(`Evidence ${dir}`);
@@ -164,8 +164,7 @@ const server = appServer(
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const base = `http://127.0.0.1:${server.address().port}`;
-const messageUrl = (id, local = false) =>
-  `${base}${local ? "/local/" : "/"}?page=inbox&inboxTab=messages&secretaryMessage=${id}`;
+const messageUrl = (id) => `${base}/?page=inbox&inboxTab=messages&secretaryMessage=${id}`;
 async function waitTask(instructions) {
   for (let n = 0; n < 500; n++) {
     const status = await secretary.status();
@@ -399,47 +398,16 @@ try {
       assert.deepEqual(errors, []);
       await context.close();
 
-      const local = await browser.newContext(),
-        lp = await local.newPage(),
-        localErrors = [];
-      lp.setDefaultTimeout(15000);
-      lp.on("pageerror", (e) => localErrors.push(e.message));
-      await lp.goto(base + "/local/");
-      await lp.getByLabel("Household name", { exact: true }).waitFor();
-      await seedBrowser(lp, saved);
-      await lp.goto(messageUrl(spending.messageId, true));
-      assert.match(
-        await lp.locator(".secretary-message-body").first().innerText(),
-        /300\.01.*102\.02.*187\.99/,
-      );
-      assert.match(
-        await lp.locator(".secretary-message-body").first().innerText(),
-        /Software subscriptions.*60\.01.*Other personal expense.*40\.00.*2\.01/,
-      );
-      await shot(lp, `${engine}-browser-category-advice`);
-      await lp.goto(messageUrl(long.messageId, true));
-      await recordedOutcome(lp);
-      await lp.reload();
-      await recordedOutcome(lp);
-      await shot(lp, `${engine}-browser-recorded-outcome`);
-      await lp.goto(messageUrl(latest.messageId, true));
-      await lp
-        .getByRole("heading", { name: "Check the funding balance before deciding", exact: true })
-        .waitFor();
-      await history(lp, decision, latest);
-      await shot(lp, `${engine}-browser-saved-advice`);
-      assert.equal(
-        await lp.getByRole("button", { name: "Prepare follow-up task", exact: true }).count(),
-        0,
-      );
-      assert.deepEqual(
-        withoutSecretaryFeedback((await lp.evaluate(localWorkspace)).state),
-        initial,
-      );
-      assert.deepEqual(localErrors, []);
-      await local.close();
+      await checkBrowserFallback({
+        browser,
+        engine,
+        base,
+        state: saved,
+        shot,
+        messageId: latest.messageId,
+      });
       console.log(
-        `${engine}: safe examples, scoped ledger/category context and exact fee remainder, failed submission/retry, answer links, clarification drafts, recorded outcomes/warnings in long messages, history/reload and 1280/320 layouts passed; browser-only saved advice inspected`,
+        `${engine}: safe examples, scoped ledger/category context and exact fee remainder, failed submission/retry, answer links, clarification drafts, recorded outcomes/warnings in long messages, history/reload and 1280/320 layouts passed`,
       );
     } finally {
       await browser.close();

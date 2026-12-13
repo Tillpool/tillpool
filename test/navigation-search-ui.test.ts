@@ -141,6 +141,7 @@ test("finder escapes records and preserves native links, keyboard submission and
       assert.equal(key.prevented, true);
       assert.deepEqual(slot.changes, [
         [1, ""],
+        [3, 0],
         [2, ""],
         [0, true],
       ]);
@@ -148,7 +149,7 @@ test("finder escapes records and preserves native links, keyboard submission and
     const html = renderToStaticMarkup(tree as ReactNode);
     assert.match(html, /Needle &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.doesNotMatch(html, /<script>/);
-    assert.match(html, /1 matching records \(showing 1\)/);
+    assert.match(html, /1 matching record · 0 tools/);
     const link = nodes(tree).find((node) => node.props.className === "record-search-result")!;
     assert.deepEqual(readRoute(new URL(link.props.href, "https://example.invalid")), {
       page: "inbox",

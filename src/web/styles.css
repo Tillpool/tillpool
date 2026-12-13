@@ -1364,14 +1364,6 @@ fieldset {
     display: none;
   }
 }
-@media (max-width: 700px) {
-  .page-finder {
-    margin-top: 24px;
-  }
-  .page-finder-input input {
-    font-size: 16px;
-  }
-}
 .agent-model-settings {
   min-width: 0;
   margin: 24px 0;

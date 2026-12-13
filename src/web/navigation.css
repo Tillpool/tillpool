@@ -200,7 +200,7 @@
   padding: 0;
   width: min(660px, calc(100% - 32px));
   max-height: min(760px, calc(100dvh - 48px));
-  margin: 6vh auto auto;
+  margin: min(5dvh, 32px) auto auto;
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -224,7 +224,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 24px 24px 18px;
+  padding: 14px 24px;
   background: var(--surface-soft);
   border-bottom: 1px solid var(--line);
   margin-bottom: 18px;
@@ -262,7 +262,7 @@
   right: 2px;
 }
 .page-finder-groups {
-  padding: 18px 24px 0;
+  padding: 12px 24px 0;
   gap: 6px;
 }
 .page-finder-groups > button {
@@ -270,15 +270,64 @@
   align-items: center;
   gap: 6px;
 }
-.page-finder-count {
-  margin: 14px 24px;
+.finder-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 6px 24px;
+  min-height: 38px;
   font-size: 12px;
+  color: var(--muted);
+}
+.page-finder-count {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.finder-pagination,
+.finder-keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.finder-pagination button {
+  border: 1px solid var(--line);
+  color: var(--accent);
+}
+.finder-keys kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: 12px var(--sans);
+}
+.finder-keys kbd:last-child {
+  margin-left: 8px;
+}
+.finder-group-select {
+  display: none;
+}
+.finder-record-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.finder-amount {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .page-finder-results {
   min-height: 0;
   flex-shrink: 1;
   border-top: 1px solid var(--line);
-  max-height: min(440px, calc(100dvh - 350px));
+  max-height: 500px;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
   overflow-y: auto;
   padding: 8px;
 }
@@ -413,7 +462,8 @@
     border-radius: 16px;
   }
   .page-finder-heading {
-    padding: 20px 16px 16px;
+    padding: 6px 12px 6px 16px;
+    margin-bottom: 12px;
   }
   .page-finder-heading h2 {
     font-size: 19px;
@@ -424,14 +474,23 @@
   .page-finder-input input {
     font-size: 16px;
   }
-  .page-finder-groups {
-    padding: 14px 16px 0;
+  .page-finder-results > :is(button, .record-search-result) {
+    gap: 9px;
+    padding: 10px 6px;
   }
-  .page-finder-count {
-    margin: 12px 16px;
+  .page-finder-results .landmark {
+    width: 28px;
+    height: 28px;
   }
-  .page-finder-results {
-    max-height: calc(100dvh - 350px);
+  .page-finder-results .landmark > svg {
+    width: 17px;
+    height: 17px;
+  }
+  .finder-toolbar {
+    margin: 8px 16px;
+  }
+  .page-finder .record-search-heading {
+    margin-inline: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -446,7 +505,7 @@
   font-size: 12px;
 }
 .record-search-heading {
-  margin: 12px 16px 4px;
+  margin: 8px 16px 2px;
   font-size: 13px;
   color: var(--muted);
 }
@@ -463,5 +522,48 @@
   .record-search-help {
     margin-right: 16px;
     margin-left: 16px;
+  }
+}
+
+@media (max-width: 670px), (max-height: 600px) {
+  .page-finder .page-finder-groups,
+  .finder-keys {
+    display: none;
+  }
+  .finder-toolbar .finder-group-select {
+    display: block;
+    color: var(--ink);
+    font-size: 13px;
+    min-height: 44px;
+    padding: 6px 8px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+  }
+  .page-finder-count {
+    flex: 1 1 120px;
+  }
+}
+@media (max-width: 420px) {
+  .finder-toolbar:has(.finder-pagination) .page-finder-count {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+@media (max-height: 520px) {
+  .page-finder[open] {
+    margin-top: 8px;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+  }
+  .page-finder-heading {
+    padding-block: 2px;
+    margin-bottom: 8px;
+  }
+  .record-search-help {
+    display: none;
+  }
+  .page-finder-results {
+    min-height: 112px;
   }
 }

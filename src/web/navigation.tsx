@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon, PageLandmark } from "./ui.js";
 import { PAGES, routeHref, type Page, type Route } from "./routes.js";
 import type { State } from "../shared/domain.js";
-import { searchRecords } from "../shared/record-search.js";
-import type { MouseEvent } from "react";
+import { createRecordSearch, RECORD_SEARCH_LIMIT } from "../shared/record-search.js";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent } from "react";
 import finMark from "../../assets/icon.svg";
 export type { Page } from "./routes.js";
 import "./navigation.css";
@@ -40,7 +40,9 @@ export function Navigation({
 }) {
   const [finding, setFinding] = useState(false),
     [query, setQuery] = useState(""),
-    [group, setGroup] = useState("");
+    [group, setGroup] = useState(""),
+    [recordPage, setRecordPage] = useState(0);
+  const resultList = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const currentGroup =
@@ -65,18 +67,52 @@ export function Navigation({
         .includes(query.trim().toLocaleLowerCase()),
   );
   const recordsEnabled = !!state && !!browse;
-  const records = useMemo(
-    () => (finding && state && browse ? searchRecords(state, query) : { total: 0, results: [] }),
-    [finding, state, browse, query],
+  const searching = finding && recordsEnabled && !!query.trim();
+  const search = useMemo(
+    () => (searching && state ? createRecordSearch(state) : null),
+    [searching, state],
   );
+  const records = useMemo(
+    () => search?.(query, recordPage) ?? { total: 0, page: 0, results: [] },
+    [search, query, recordPage],
+  );
+  const start = records.page * RECORD_SEARCH_LIMIT;
+
+  function changeQuery(value: string) {
+    setQuery(value);
+    setRecordPage(0);
+  }
+  function openFinder() {
+    changeQuery("");
+    setGroup("");
+    setFinding(true);
+    if (dialog.current?.open) searchInput.current?.focus();
+  }
+  function moveFocus(event: ReactKeyboardEvent) {
+    if (
+      busy ||
+      event.nativeEvent.isComposing ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+    )
+      return;
+    const items = Array.from(
+      resultList.current?.querySelectorAll<HTMLElement>("[data-finder-result]") ?? [],
+    );
+    const index = items.indexOf(event.target as HTMLElement);
+    if (!items.length || (index < 0 && event.target !== searchInput.current)) return;
+    event.preventDefault();
+    const next = event.key === "ArrowDown" ? index + 1 : index < 0 ? items.length - 1 : index - 1;
+    (items[next] ?? searchInput.current)?.focus();
+  }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !busy) {
         event.preventDefault();
-        setQuery("");
-        setGroup("");
-        setFinding(true);
-        if (dialog.current?.open) searchInput.current?.focus();
+        openFinder();
       }
     }
     window.addEventListener("keydown", shortcut);
@@ -89,6 +125,9 @@ export function Navigation({
       searchInput.current?.focus();
     } else if (!finding && element?.open) element.close();
   }, [finding]);
+  useEffect(() => {
+    if (resultList.current) resultList.current.scrollTop = 0;
+  }, [finding, query, group, records.page]);
   function follow(event: MouseEvent<HTMLAnchorElement>, next: Page) {
     if (busy) {
       event.preventDefault();
@@ -158,11 +197,9 @@ export function Navigation({
         <button
           className="page-search-trigger"
           disabled={busy}
-          onClick={() => {
-            setQuery("");
-            setGroup("");
-            setFinding(true);
-          }}
+          onClick={openFinder}
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+k Meta+k"
         >
           <Icon kind="search" size={18} />
           <span>All tools</span>
@@ -213,6 +250,7 @@ export function Navigation({
         ref={dialog}
         className="page-finder"
         aria-labelledby="page-finder-title"
+        onKeyDown={moveFocus}
         onCancel={(event) => {
           event.preventDefault();
           setFinding(false);
@@ -250,15 +288,20 @@ export function Navigation({
               aria-label={recordsEnabled ? "Search tools and records" : "Search tools"}
               placeholder={recordsEnabled ? "Search tools and records" : "Search tools"}
               aria-describedby={recordsEnabled ? "record-search-help" : undefined}
+              autoComplete="off"
+              spellCheck={false}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => changeQuery(e.target.value)}
             />
             {query && (
               <button
                 type="button"
                 className="icon-button"
                 aria-label="Clear page search"
-                onClick={() => setQuery("")}
+                onClick={() => {
+                  changeQuery("");
+                  searchInput.current?.focus();
+                }}
               >
                 <Icon kind="close" size={18} />
               </button>
@@ -267,8 +310,7 @@ export function Navigation({
         </form>
         {recordsEnabled && (
           <p className="record-search-help" id="record-search-help">
-            Search saved transactions, invoice references and payers, and inbox titles and text.
-            Tool groups only filter pages.
+            Find transactions, invoices and inbox items. Groups filter tools only.
           </p>
         )}
         <div className="quick-choices page-finder-groups" role="group" aria-label="Page groups">
@@ -279,21 +321,70 @@ export function Navigation({
             </button>
           ))}
         </div>
-        <p className="page-finder-count" role="status">
-          {results.length} {results.length === 1 ? "page" : "pages"}
-          {recordsEnabled &&
-            query.trim() &&
-            ` · ${records.total} matching records (showing ${records.results.length})`}
-          {(!recordsEnabled || !query.trim()) && " · Choose a page below."}
-        </p>
-        <div className="page-finder-results">
-          {recordsEnabled && query.trim() && (
+        <div className="finder-toolbar">
+          <select
+            className="finder-group-select"
+            aria-label="Filter tools by group"
+            value={group}
+            onChange={(event) => setGroup(event.target.value)}
+          >
+            {["", ...GROUPS].map((value) => (
+              <option key={value} value={value}>
+                {value || "All pages"}
+              </option>
+            ))}
+          </select>
+          <p className="page-finder-count" role="status">
+            {searching && (
+              <>
+                {records.total > RECORD_SEARCH_LIMIT &&
+                  `${start + 1}–${start + records.results.length} of `}
+                {records.total} matching {records.total === 1 ? "record" : "records"} ·{" "}
+              </>
+            )}
+            {results.length} {results.length === 1 ? "tool" : "tools"}
+          </p>
+          {records.total > RECORD_SEARCH_LIMIT ? (
+            <div className="finder-pagination" role="group" aria-label="Saved record pages">
+              <button
+                className="icon-button"
+                aria-label="Previous records"
+                disabled={!records.page}
+                onClick={() => {
+                  setRecordPage(records.page - 1);
+                  searchInput.current?.focus();
+                }}
+              >
+                <Icon kind="chevron-left" size={17} />
+              </button>
+              <button
+                className="icon-button"
+                aria-label="Next records"
+                disabled={start + records.results.length >= records.total}
+                onClick={() => {
+                  setRecordPage(records.page + 1);
+                  searchInput.current?.focus();
+                }}
+              >
+                <Icon kind="chevron-right" size={17} />
+              </button>
+            </div>
+          ) : (
+            <span className="finder-keys">
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> Move <kbd>Enter</kbd> Open
+            </span>
+          )}
+        </div>
+        <div ref={resultList} className="page-finder-results">
+          {searching && (
             <>
               <h3 className="record-search-heading">Saved records</h3>
               {records.results.map((record) => (
                 <a
                   key={`${record.kind}:${record.id}`}
                   className="record-search-result"
+                  data-finder-result=""
                   href={routeHref(record.target)}
                   aria-disabled={busy || undefined}
                   onClick={(event) => followRecord(event, record.target)}
@@ -303,7 +394,15 @@ export function Navigation({
                     <small>
                       {record.type} · {record.status}
                     </small>
-                    <strong>{record.title}</strong>
+                    <span className="finder-record-title">
+                      <strong>{record.title}</strong>
+                      {record.amount && (
+                        <span className="finder-amount">
+                          {record.amount}
+                          {record.kind === "invoice" && " total"}
+                        </span>
+                      )}
+                    </span>
                     <small>
                       {record.date} · {record.books.join(" / ") || "No book"}
                     </small>
@@ -317,18 +416,13 @@ export function Navigation({
                   No matching saved records. Try a payee, reference or words from a document.
                 </p>
               )}
-              {records.total > records.results.length && (
-                <p className="record-search-help">
-                  Showing the newest {records.results.length} of {records.total} matching records.
-                  Add terms to narrow the results.
-                </p>
-              )}
               <h3 className="record-search-heading">Tools</h3>
             </>
           )}
           {results.map((p) => (
             <button
               key={p.id}
+              data-finder-result=""
               disabled={busy}
               onClick={() => choose(p.id)}
               aria-current={page === p.id ? "page" : undefined}
@@ -347,8 +441,9 @@ export function Navigation({
               <button
                 className="text-button"
                 onClick={() => {
-                  setQuery("");
+                  changeQuery("");
                   setGroup("");
+                  searchInput.current?.focus();
                 }}
               >
                 Show all pages

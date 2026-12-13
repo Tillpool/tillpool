@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyCommand, createState, type Command } from "../src/shared/domain.js";
-import { RECORD_SEARCH_LIMIT, searchRecords } from "../src/shared/record-search.js";
+import {
+  createRecordSearch,
+  RECORD_SEARCH_LIMIT,
+  searchRecords,
+} from "../src/shared/record-search.js";
 import { readRoute, routeHref } from "../src/web/routes.js";
 import type { IntakeItem } from "../src/shared/workspace.js";
 
@@ -212,6 +216,18 @@ test("display limit retains full count and stable order without changing source 
     result.results.map((r) => r.id),
     Array.from({ length: RECORD_SEARCH_LIMIT }, (_, i) => `document-${String(i).padStart(3, "0")}`),
   );
+  const search = createRecordSearch(f.state);
+  const last = search("batch", 1);
+  assert.equal(last.page, 1);
+  assert.equal(last.total, result.total);
+  assert.deepEqual(
+    last.results.map((r) => r.id),
+    ["document-020", "document-021", "document-022", "document-023", "document-024"],
+  );
+  assert.deepEqual(search("batch", 2), last);
+  assert.deepEqual(search("batch", -1), result);
+  assert.deepEqual(search("needle", 1), searchRecords(f.state, "needle"));
+  assert.deepEqual(search(" ", 1), { page: 0, total: 0, results: [] });
   assert.equal(JSON.stringify(f.state), before);
   assert.deepEqual(searchRecords(f.state, "batch"), result);
 });
@@ -232,4 +248,16 @@ test("excerpt includes a matching term deep in recorded text and bounds displaye
   const hit = searchRecords(f.state, "unique-saved-term").results[0]!;
   assert.match(hit.excerpt, /unique-saved-term/);
   assert.ok(hit.excerpt.length <= 162);
+});
+
+test("finder amounts distinguish similar records without broadening searchable fields", () => {
+  const search = createRecordSearch(fixture().state);
+  assert.deepEqual(
+    search("needle").results.map((r) => r.amount),
+    [undefined, "$100.00", "$80.00"],
+  );
+  assert.equal(search("80.00").total, 0);
+  assert.equal(search("Synthetic studio").total, 0);
+  assert.equal(search("cancelled").total, 0);
+  assert.equal(search("needle ".repeat(140000)).total, 3);
 });

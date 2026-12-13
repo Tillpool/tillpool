@@ -1,6 +1,6 @@
 import type { State } from "./domain.js";
 import { invoiceBalances } from "./portfolio.js";
-import { parseMoney } from "./money.js";
+import { money, parseMoney } from "./money.js";
 import { transactionRecords } from "./transactions.js";
 import { workspaceData, type IntakeItem } from "./workspace.js";
 
@@ -15,6 +15,7 @@ export interface RecordSearchResult {
   type: string;
   title: string;
   excerpt: string;
+  amount?: string;
   date: string;
   books: string[];
   status: string;
@@ -22,38 +23,51 @@ export interface RecordSearchResult {
 }
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Local, literal AND terms over an explicit allowlist. Never traverses arbitrary state JSON. */
-export function searchRecords(state: State, query: string) {
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return { total: 0, results: [] as RecordSearchResult[] };
-  const matches = (fields: string[]) => {
-    const values = fields.map((field) => field.toLowerCase());
-    return terms.every((term) => values.some((value) => value.includes(term)));
-  };
-  const excerpt = (fields: string[]) => {
-    const source =
-      fields.find((field) => terms.some((term) => field.toLowerCase().includes(term))) ??
-      fields[0] ??
-      "";
-    const first = Math.min(
-      ...terms.map((term) => source.toLowerCase().indexOf(term)).filter((index) => index >= 0),
-    );
-    const start = Number.isFinite(first) ? Math.max(0, first - 45) : 0;
-    const text = source.slice(start, start + 160);
-    return `${start ? "…" : ""}${text}${start + text.length < source.length ? "…" : ""}`;
-  };
+interface SearchEntry {
+  record: Omit<RecordSearchResult, "excerpt">;
+  fields: string[];
+  details: string[];
+}
+
+function excerpt(details: string[], terms: string[]) {
+  let source = details[0] ?? "";
+  let start = 0;
+  for (const detail of details) {
+    const value = detail.toLowerCase();
+    let first = Infinity;
+    for (const term of terms) {
+      const position = value.indexOf(term);
+      if (position >= 0 && position < first) first = position;
+    }
+    if (first !== Infinity) {
+      source = detail;
+      start = Math.max(0, first - 45);
+      break;
+    }
+  }
+  const text = source.slice(start, start + 160);
+  return `${start ? "…" : ""}${text}${start + text.length < source.length ? "…" : ""}`;
+}
+
+/** Prepare only the allowed fields, once per open finder and immutable workspace snapshot. */
+export function createRecordSearch(state: State) {
   const books = new Map(state.books.map((book) => [book.id, book.name]));
   const bookNames = (ids: string[]) => ids.map((id) => books.get(id) ?? id);
-  const results: RecordSearchResult[] = [];
+  const entries: SearchEntry[] = [];
+  function add(title: string, details: string[], record: SearchEntry["record"]) {
+    entries.push({
+      record,
+      details,
+      fields: [title, ...details].map((field) => field.toLowerCase()),
+    });
+  }
   for (const row of transactionRecords(state)) {
-    const fields = [row.description, row.category, row.memo, row.reference];
-    if (!matches(fields)) continue;
-    results.push({
+    add(row.description, [row.memo, row.category, row.reference], {
       id: row.id,
       kind: "transaction",
       type: `Transaction · ${row.label}`,
       title: row.description || row.label,
-      excerpt: excerpt([row.memo, row.category, row.reference]),
+      amount: money(row.cents),
       date: row.date,
       books: bookNames(row.bookIds),
       status: row.voided ? "Voided" : "Active",
@@ -62,14 +76,13 @@ export function searchRecords(state: State, query: string) {
   }
   const balances = invoiceBalances(state);
   for (const invoice of balances.invoices) {
-    if (!matches([invoice.reference, invoice.payer])) continue;
     const outstanding = balances.outstanding(invoice);
-    results.push({
+    add(invoice.reference, [invoice.payer], {
       id: invoice.id,
       kind: "invoice",
       type: "Invoice",
       title: invoice.reference || "Invoice",
-      excerpt: excerpt([invoice.payer]),
+      amount: money(parseMoney(invoice.amount)),
       date: invoice.issuedDate,
       books: bookNames([invoice.bookId]),
       status:
@@ -84,13 +97,11 @@ export function searchRecords(state: State, query: string) {
     });
   }
   for (const item of workspaceData(state).inbox) {
-    if (!matches([item.title, item.text])) continue;
-    results.push({
+    add(item.title, [item.text], {
       id: item.id,
       kind: "inbox",
       type: "Inbox document",
       title: item.title || "Untitled document",
-      excerpt: excerpt([item.text]),
       date: item.recordedAt.slice(0, 10),
       books: item.bookId ? bookNames([item.bookId]) : ["Unassigned"],
       status: {
@@ -102,6 +113,33 @@ export function searchRecords(state: State, query: string) {
       target: { page: "inbox", item: item.id, status: item.status, inboxDetail: "source" },
     });
   }
-  results.sort((a, b) => compare(b.date, a.date) || compare(a.kind, b.kind) || compare(a.id, b.id));
-  return { total: results.length, results: results.slice(0, RECORD_SEARCH_LIMIT) };
+  entries.sort(
+    ({ record: a }, { record: b }) =>
+      compare(b.date, a.date) || compare(a.kind, b.kind) || compare(a.id, b.id),
+  );
+
+  return (query: string, requestedPage = 0) => {
+    const terms = [...new Set(query.trim().toLowerCase().split(/\s+/).filter(Boolean))];
+    const matches = terms.length
+      ? entries.filter(({ fields }) =>
+          terms.every((term) => fields.some((value) => value.includes(term))),
+        )
+      : [];
+    const lastPage = Math.max(0, Math.ceil(matches.length / RECORD_SEARCH_LIMIT) - 1);
+    const page = Number.isSafeInteger(requestedPage)
+      ? Math.max(0, Math.min(requestedPage, lastPage))
+      : 0;
+    const start = page * RECORD_SEARCH_LIMIT;
+    const results = matches
+      .slice(start, start + RECORD_SEARCH_LIMIT)
+      .map(({ record, details }) => ({
+        ...record,
+        excerpt: excerpt(details, terms),
+      }));
+    return { total: matches.length, page, results };
+  };
+}
+
+export function searchRecords(state: State, query: string, page = 0) {
+  return createRecordSearch(state)(query, page);
 }

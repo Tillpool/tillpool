@@ -96,6 +96,24 @@ change("invoice-create", "portfolio-change", {
     notes: "",
   },
 });
+// Tied dates force a stable ID order across the record page boundary.
+for (let i = 21; i >= 0; i--) {
+  const id = `archive-${String(i).padStart(2, "0")}`;
+  change(`add-${id}`, "portfolio-change", {
+    kind: "invoice",
+    value: {
+      id,
+      bookId: "business-a",
+      payer: "Finder fixture",
+      reference: id,
+      issuedDate: shift(-5),
+      dueDate: shift(-1),
+      amount: `${i + 1}.25`,
+      status: "cancelled",
+      notes: "",
+    },
+  });
+}
 for (const id of ["alpha", "beta"])
   change(`note-${id}`, "workspace-change", {
     kind: "intake",
@@ -231,6 +249,7 @@ try {
           await page.goBack();
           await shot("today");
 
+          await checkFinder(page, shot, snapshot);
           await go("page=inbox");
           const inboxSearch = page.getByLabel("Search inbox", { exact: true });
           await inboxSearch.fill("alpha");
@@ -698,4 +717,68 @@ try {
   await once(server, "close");
   store.close();
   await rm(directory, { recursive: true, force: true });
+}
+
+async function checkFinder(page, shot, snapshot) {
+  const before = await snapshot();
+  const finder = page.getByRole("dialog", { name: "All tools", exact: true });
+  const input = finder.getByRole("textbox");
+  const records = finder.locator(".record-search-result");
+  const next = finder.getByRole("button", { name: "Next records" });
+  const previous = finder.getByRole("button", { name: "Previous records" });
+  await page.keyboard.press("Control+k");
+  await input.fill("finder fixture");
+  assert.equal(await records.count(), 20);
+  assert.equal(await previous.isDisabled(), true);
+  await shot("finder-pages");
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 640, height: 320 },
+  ]) {
+    await page.setViewportSize(viewport);
+    assert(await finder.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth));
+    assert((await finder.locator(".page-finder-results").boundingBox()).height >= 100);
+    await finder.getByLabel("Filter tools by group").selectOption("Planning");
+    await next.click();
+    assert.match(await finder.getByRole("status").innerText(), /21–22 of 22/);
+    assert.equal(await records.count(), 2);
+    assert.equal(await next.isDisabled(), true);
+    assert.match(await records.first().innerText(), /\$21\.25 total/);
+    await page.keyboard.press("ArrowDown");
+    assert(await records.first().evaluate((link) => document.activeElement === link));
+    await page.keyboard.press("ArrowUp");
+    assert(await input.evaluate((field) => document.activeElement === field));
+    await previous.click();
+    assert.equal(await records.count(), 20);
+    await finder.getByLabel("Filter tools by group").selectOption("");
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await next.click();
+  await input.fill("unmatched finder phrase");
+  assert.equal(await records.count(), 0);
+  await finder.getByText(/No matching saved records/).waitFor();
+  await finder.getByRole("button", { name: "Clear page search" }).click();
+  assert(await input.evaluate((field) => document.activeElement === field));
+  await input.fill("finder fixture");
+  assert.equal(await previous.isDisabled(), true);
+  await next.click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const selected = page.getByText("Showing selected invoice #archive-21.", { exact: true });
+  await selected.waitFor();
+  await page.goBack();
+  await page.locator(".today-summary").waitFor();
+  await page.goForward();
+  await selected.waitFor();
+  await page.reload();
+  await selected.waitFor();
+  await page.keyboard.press("Control+k");
+  assert.equal(await input.inputValue(), "");
+  assert.equal(await records.count(), 0);
+  await input.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.locator(".today-summary").waitFor();
+  assert.deepEqual(await snapshot(), before);
 }

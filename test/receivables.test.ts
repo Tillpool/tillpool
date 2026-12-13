@@ -8,7 +8,12 @@ import {
   type State,
   type Command,
 } from "../src/shared/domain.js";
-import { type PortfolioCommand, type PortfolioValues } from "../src/shared/portfolio.js";
+import {
+  invoiceBalances,
+  invoiceOutstanding,
+  type PortfolioCommand,
+  type PortfolioValues,
+} from "../src/shared/portfolio.js";
 import { invoiceReview } from "../src/shared/receivables.js";
 import { statementEntries } from "../src/shared/reconciliation.js";
 
@@ -257,4 +262,46 @@ test("due status uses calendar days across leap day and daylight saving changes"
     1,
   );
   assert.throws(() => invoiceReview(s, "2026-02-30"), /valid date/);
+});
+
+test("split receipts and relinks count exact cents once and retain inactive history", () => {
+  let s = fixture();
+  s = invoice(s, "second", "business-a", "2026-10-31", "40.01");
+  const unlink = (id: string) => {
+    s = applyCommand(s, {
+      id: `void-${id}`,
+      type: "void",
+      expectedRevision: s.revision,
+      payload: {
+        targetId: id,
+        reason: "Synthetic correction",
+        recordedAt: "2026-10-21T12:00:00.000Z",
+      },
+    });
+  };
+  unlink("link-late");
+  const link = (id: string, invoiceId: string, amount: string) =>
+    change(s, "invoice-payment", { id, invoiceId, amount, transactionId: "receipt-late" });
+  s = link("split-a", "late", "0.01");
+  s = link("split-b", "second", "40");
+  assert.throws(() => link("over", "second", "0.01"), /allocation exceeds/);
+  const before = invoiceBalances(s);
+  assert.equal(before.allocated("receipt-late"), 4001n);
+  assert.equal(before.paid("late"), 1n);
+  assert.equal(invoiceOutstanding(s, "late"), 10000n);
+  assert.equal(invoiceOutstanding(s, "second"), 1n);
+  assert.equal(invoiceOutstanding(s, "missing"), 0n);
+  assert.deepEqual(
+    before.history("late").map((p) => p.id),
+    ["link-late", "split-a"],
+  );
+  unlink("receipt-late");
+  const after = invoiceBalances(s);
+  assert.equal(after.allocated("receipt-late"), 0n);
+  assert.equal(after.paid("late"), 0n);
+  assert.equal(after.paid("second"), 0n);
+  assert.equal(after.allocated("receipt-paid"), 5000n);
+  assert.deepEqual(after.history("late"), before.history("late"));
+  assert.equal(before.allocated("receipt-late"), 4001n);
+  assert.deepEqual(validateState(s), s);
 });

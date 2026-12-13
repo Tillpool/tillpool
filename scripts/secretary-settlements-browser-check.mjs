@@ -123,7 +123,7 @@ async function shot(page, name) {
 }
 try {
   for (const [engine, type] of Object.entries({ chromium, firefox })) {
-    let w = await store.load();
+    const w = await store.load();
     await store.restore(
       secretarySettlementFixture({ receiptId, invoiceId }),
       w.slotId,
@@ -151,253 +151,8 @@ try {
     const browser = await type.launch({ headless: true });
     console.log(`${engine} ${browser.version()}`);
     try {
-      for (const mode of ["service", "browser"]) {
-        const context = await browser.newContext(),
-          page = await context.newPage(),
-          errors = [];
-        page.setDefaultTimeout(15000);
-        page.on("pageerror", (e) => errors.push(e.message));
-        const path = mode === "service" ? "/" : "/local/";
-        if (mode === "service")
-          await context.request.post(base + "/api/login", {
-            headers: { Origin: base, "X-Tillpool-Request": "1" },
-            data: { key: "synthetic-settlement-key" },
-          });
-        else {
-          await page.goto(base + path);
-          await page.getByLabel("Household name", { exact: true }).waitFor();
-          await seedBrowser(page, baseline);
-        }
-        const messageUrl = `${base}${path}?page=inbox&secretaryMessage=${report.messageId}`;
-        const preparedUrl = (i) =>
-          `${base}${path}?page=${i % 4 === 3 ? "receivables" : "shared"}&secretaryMessage=${report.messageId}&secretaryDraft=${i}`;
-        const load = async () =>
-          mode === "service"
-            ? (await store.load()).state
-            : (await page.evaluate(localWorkspace)).state;
-        await page.goto(messageUrl);
-        await page
-          .getByRole("heading", { name: "Repayments and invoice allocation", exact: true })
-          .waitFor();
-        assert.equal(await page.locator(".secretary-prepared-form").count(), 8);
-        await shot(page, `${engine}-${mode}-message`);
-        await page.getByRole("link", { name: "Review prepared form", exact: true }).nth(0).click();
-        assert.equal(
-          await page.getByLabel("Repayment amount (USD)", { exact: true }).inputValue(),
-          "60.01",
-        );
-        await page.getByLabel("Repayment amount (USD)", { exact: true }).fill("59.00");
-        await shot(page, `${engine}-${mode}-purchase`);
-        const posted = [];
-        if (mode === "service") {
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              posted.push(route.request().postDataJSON());
-              await route.fulfill({
-                status: 503,
-                contentType: "application/json",
-                body: JSON.stringify({ error: "Synthetic rejected repayment" }),
-              });
-            },
-            { times: 1 },
-          );
-          await page.getByRole("button", { name: "Save repayment", exact: true }).click();
-          await page
-            .getByRole("alert")
-            .filter({ hasText: "Synthetic rejected repayment" })
-            .waitFor();
-          assert.equal(
-            await page.getByLabel("Repayment amount (USD)", { exact: true }).inputValue(),
-            "59.00",
-          );
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              posted.push(route.request().postDataJSON());
-              await route.fetch();
-              await route.fulfill({
-                status: 503,
-                contentType: "application/json",
-                body: JSON.stringify({ error: "Synthetic lost repayment response" }),
-              });
-            },
-            { times: 1 },
-          );
-          await page.getByRole("button", { name: "Save repayment", exact: true }).click();
-          await page
-            .getByRole("alert")
-            .filter({ hasText: "Synthetic lost repayment response" })
-            .waitFor();
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              posted.push(route.request().postDataJSON());
-              await route.continue();
-            },
-            { times: 1 },
-          );
-        }
-        await page.getByRole("button", { name: "Save repayment", exact: true }).click();
-        await page
-          .getByRole("heading", { name: "Repayments and invoice allocation", exact: true })
-          .waitFor();
-        if (mode === "service")
-          assert.equal(new Set(posted.map((c) => (c.command ?? c).id)).size, 1);
-        await page.goto(preparedUrl(0));
-        await page.getByText("This repayment is already recorded.", { exact: false }).waitFor();
-        await page.reload();
-        assert.equal(
-          await page.getByRole("button", { name: "Save repayment", exact: true }).count(),
-          0,
-        );
-        for (const [i, amount] of [
-          [1, "49.00"],
-          [2, "19.00"],
-        ]) {
-          await page.goto(preparedUrl(i));
-          await page.getByLabel("Repayment amount (USD)", { exact: true }).fill(amount);
-          await shot(page, `${engine}-${mode}-repayment-${i}`);
-          await page.getByRole("button", { name: "Save repayment", exact: true }).click();
-          await page
-            .getByRole("heading", { name: "Repayments and invoice allocation", exact: true })
-            .waitFor();
-        }
-        await page.goto(preparedUrl(3));
-        await page.getByRole("heading", { name: "Link payment to SYN-01", exact: true }).waitFor();
-        assert.equal(
-          await page.getByLabel("Recorded payment", { exact: true }).inputValue(),
-          receiptId,
-        );
-        await page.getByLabel("Amount to link (USD)", { exact: true }).fill("74.00");
-        const concurrentPage = await context.newPage();
-        concurrentPage.setDefaultTimeout(15000);
-        concurrentPage.on("pageerror", (e) => errors.push(e.message));
-        await concurrentPage.goto(preparedUrl(7));
-        await concurrentPage.getByLabel("Amount to link (USD)", { exact: true }).fill("1.00");
-        await shot(page, `${engine}-${mode}-invoice`);
-        if (mode === "service") {
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              const c = route.request().postDataJSON();
-              assert.equal((c.command ?? c).id, (c.command ?? c).payload.value.id);
-              await route.fetch();
-              await route.fulfill({
-                status: 503,
-                contentType: "application/json",
-                body: JSON.stringify({ error: "Synthetic lost allocation response" }),
-              });
-            },
-            { times: 1 },
-          );
-          await page.getByRole("button", { name: "Link payment", exact: true }).click();
-          await page
-            .getByRole("alert")
-            .filter({ hasText: "Synthetic lost allocation response" })
-            .waitFor();
-        }
-        await page.getByRole("button", { name: "Link payment", exact: true }).click();
-        await page
-          .getByRole("heading", { name: "Repayments and invoice allocation", exact: true })
-          .waitFor();
-        if (
-          await concurrentPage.getByRole("button", { name: "Link payment", exact: true }).count()
-        ) {
-          await concurrentPage.getByRole("button", { name: "Link payment", exact: true }).click();
-          await concurrentPage
-            .getByText(/changed|conflict|refresh|Could not save/i)
-            .first()
-            .waitFor();
-        }
-        await concurrentPage.reload();
-        await concurrentPage.getByRole("alert").filter({ hasText: "refreshed form" }).waitFor();
-        await concurrentPage.close();
-        await page.goto(preparedUrl(3));
-        await page.getByText("This payment link is already saved.", { exact: false }).waitFor();
-        await shot(page, `${engine}-${mode}-saved-invoice`);
-        await page.getByRole("link", { name: "View saved invoice payment", exact: true }).click();
-        await page.getByText(`Showing selected invoice #${invoiceId}.`, { exact: true }).waitFor();
-        assert.equal(new URL(page.url()).searchParams.get("record"), invoiceId);
-        await shot(page, `${engine}-${mode}-selected-invoice`);
-        await page.getByRole("button", { name: "Show all invoices", exact: true }).click();
-        assert.equal(new URL(page.url()).searchParams.has("record"), false);
-        await page.goBack();
-        await page.getByText(`Showing selected invoice #${invoiceId}.`, { exact: true }).waitFor();
-        await page.goBack();
-        await page.getByText("This payment link is already saved.", { exact: false }).waitFor();
-        for (const i of [4, 5, 6, 7]) {
-          await page.goto(preparedUrl(i));
-          await page.getByRole("alert").filter({ hasText: "refreshed form" }).waitFor();
-          assert.equal(
-            await page
-              .getByRole("button", {
-                name: i === 7 ? "Link payment" : "Save repayment",
-                exact: true,
-              })
-              .count(),
-            0,
-          );
-        }
-        let result = await load();
-        validateState(result);
-        assert.equal(result.purchases.length, 2);
-        assert.equal(result.incomes.length, 1);
-        assert.equal(portfolioData(result).expenses.length, 1);
-        assert.equal(result.repayments.length, 2);
-        assert.equal(portfolioData(result).payments.length, 1);
-        assert.equal(portfolioData(result).invoicePayments.length, 1);
-        assert.equal(invoiceOutstanding(result, invoiceId), 4602n);
-        assert.equal(
-          accountBalance(result, "business-a.bank"),
-          accountBalance(baseline, "business-a.bank") + 900n,
-        );
-        assert.equal(
-          accountBalance(result, "household.bank"),
-          accountBalance(baseline, "household.bank") + 4000n,
-        );
-        for (const i of [0, 3]) {
-          const command = {
-            id: crypto.randomUUID(),
-            expectedRevision: result.revision,
-            type: "void",
-            payload: {
-              targetId: secretaryPreparationId(report.messageId, i),
-              reason: "Synthetic correction",
-              recordedAt: "2026-11-04T00:00:00.000Z",
-            },
-          };
-          if (mode === "service") {
-            w = await store.load();
-            await store.execute(w.slotId, command);
-            result = (await store.load()).state;
-          } else result = applyCommand(result, command);
-        }
-        if (mode === "browser") await seedBrowser(page, result);
-        await page.goto(messageUrl);
-        await page.getByText("Repayment voided", { exact: true }).waitFor();
-        await page.getByText("Payment link voided", { exact: true }).waitFor();
-        await shot(page, `${engine}-${mode}-current-results`);
-        await page.goto(preparedUrl(3));
-        await page.getByText("This payment link is already saved.", { exact: false }).waitFor();
-        assert.equal(
-          await page.getByRole("button", { name: "Link payment", exact: true }).count(),
-          0,
-        );
-        await page.goto(preparedUrl(4));
-        await page.getByRole("alert").filter({ hasText: "refreshed form" }).waitFor();
-        await page.goto(`${base}${path}?page=receivables&record=missing-invoice`);
-        await page
-          .getByText("This invoice is unavailable in this workspace.", { exact: true })
-          .waitFor();
-        await page.getByRole("button", { name: "Show all invoices", exact: true }).click();
-        assert.equal(new URL(page.url()).searchParams.has("record"), false);
-        assert.deepEqual(errors, []);
-        await context.close();
-        console.log(
-          `${engine} ${mode}: three repayment routes, invoice allocation/deep links, edited saves, failures/retries, concurrent/stale guards, void/reload results and 1280/320 layouts passed`,
-        );
-      }
+      await checkService(browser, engine, report, baseline);
+      await checkManualLink(browser, engine, report, baseline);
     } finally {
       await browser.close();
     }
@@ -406,4 +161,271 @@ try {
   await new Promise((r) => server.close(r));
   secretary.close();
   store.close();
+}
+
+async function checkService(browser, engine, report, baseline) {
+  const context = await browser.newContext(),
+    page = await context.newPage(),
+    errors = [];
+  page.setDefaultTimeout(15000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  await context.request.post(base + "/api/login", {
+    headers: { Origin: base, "X-Tillpool-Request": "1" },
+    data: { key: "synthetic-settlement-key" },
+  });
+  const messageUrl = `${base}/?page=inbox&secretaryMessage=${report.messageId}`;
+  const preparedUrl = (i) =>
+    `${base}/?page=${i % 4 === 3 ? "receivables" : "shared"}&secretaryMessage=${report.messageId}&secretaryDraft=${i}`;
+  await page.goto(messageUrl);
+  await page
+    .getByRole("heading", { name: "Repayments and invoice allocation", exact: true })
+    .waitFor();
+  assert.equal(await page.locator(".secretary-prepared-form").count(), 8);
+  await shot(page, `${engine}-service-message`);
+  await page.getByRole("link", { name: "Review prepared form", exact: true }).nth(0).click();
+  assert.equal(
+    await page.getByLabel("Repayment amount (USD)", { exact: true }).inputValue(),
+    "60.01",
+  );
+  await page.getByLabel("Repayment amount (USD)", { exact: true }).fill("59.00");
+  await shot(page, `${engine}-service-purchase`);
+  const posted = [];
+  await page.route(
+    "**/api/command",
+    async (route) => {
+      posted.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Synthetic rejected repayment" }),
+      });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Save repayment", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "Synthetic rejected repayment" }).waitFor();
+  assert.equal(
+    await page.getByLabel("Repayment amount (USD)", { exact: true }).inputValue(),
+    "59.00",
+  );
+  await page.route(
+    "**/api/command",
+    async (route) => {
+      posted.push(route.request().postDataJSON());
+      await route.fetch();
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Synthetic lost repayment response" }),
+      });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Save repayment", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "Synthetic lost repayment response" }).waitFor();
+  await page.route(
+    "**/api/command",
+    async (route) => {
+      posted.push(route.request().postDataJSON());
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Save repayment", exact: true }).click();
+  await page
+    .getByRole("heading", { name: "Repayments and invoice allocation", exact: true })
+    .waitFor();
+  assert.equal(new Set(posted.map((c) => (c.command ?? c).id)).size, 1);
+  await page.goto(preparedUrl(0));
+  await page.getByText("This repayment is already recorded.", { exact: false }).waitFor();
+  await page.reload();
+  assert.equal(await page.getByRole("button", { name: "Save repayment", exact: true }).count(), 0);
+  for (const [i, amount] of [
+    [1, "49.00"],
+    [2, "19.00"],
+  ]) {
+    await page.goto(preparedUrl(i));
+    await page.getByLabel("Repayment amount (USD)", { exact: true }).fill(amount);
+    await shot(page, `${engine}-service-repayment-${i}`);
+    await page.getByRole("button", { name: "Save repayment", exact: true }).click();
+    await page
+      .getByRole("heading", { name: "Repayments and invoice allocation", exact: true })
+      .waitFor();
+  }
+  await page.goto(preparedUrl(3));
+  await page.getByRole("heading", { name: "Link payment to SYN-01", exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Recorded payment", { exact: true }).inputValue(), receiptId);
+  await page.getByLabel("Amount to link (USD)", { exact: true }).fill("74.00");
+  const concurrentPage = await context.newPage();
+  concurrentPage.setDefaultTimeout(15000);
+  concurrentPage.on("pageerror", (e) => errors.push(e.message));
+  await concurrentPage.goto(preparedUrl(7));
+  await concurrentPage.getByLabel("Amount to link (USD)", { exact: true }).fill("1.00");
+  await shot(page, `${engine}-service-invoice`);
+  await page.route(
+    "**/api/command",
+    async (route) => {
+      const c = route.request().postDataJSON();
+      assert.equal((c.command ?? c).id, (c.command ?? c).payload.value.id);
+      await route.fetch();
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Synthetic lost allocation response" }),
+      });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Link payment", exact: true }).click();
+  await page.getByRole("alert").filter({ hasText: "Synthetic lost allocation response" }).waitFor();
+  await page.getByRole("button", { name: "Link payment", exact: true }).click();
+  await page
+    .getByRole("heading", { name: "Repayments and invoice allocation", exact: true })
+    .waitFor();
+  if (await concurrentPage.getByRole("button", { name: "Link payment", exact: true }).count()) {
+    await concurrentPage.getByRole("button", { name: "Link payment", exact: true }).click();
+    await concurrentPage
+      .getByText(/changed|conflict|refresh|Could not save/i)
+      .first()
+      .waitFor();
+  }
+  await concurrentPage.reload();
+  await concurrentPage.getByRole("alert").filter({ hasText: "refreshed form" }).waitFor();
+  await concurrentPage.close();
+  await page.goto(preparedUrl(3));
+  await page.getByText("This payment link is already saved.", { exact: false }).waitFor();
+  await shot(page, `${engine}-service-saved-invoice`);
+  await page.getByRole("link", { name: "View saved invoice payment", exact: true }).click();
+  await page.getByText(`Showing selected invoice #${invoiceId}.`, { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("record"), invoiceId);
+  await shot(page, `${engine}-service-selected-invoice`);
+  await page.getByRole("button", { name: "Show all invoices", exact: true }).click();
+  assert.equal(new URL(page.url()).searchParams.has("record"), false);
+  await page.goBack();
+  await page.getByText(`Showing selected invoice #${invoiceId}.`, { exact: true }).waitFor();
+  await page.goBack();
+  await page.getByText("This payment link is already saved.", { exact: false }).waitFor();
+  for (const i of [4, 5, 6, 7]) {
+    await page.goto(preparedUrl(i));
+    await page.getByRole("alert").filter({ hasText: "refreshed form" }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", {
+          name: i === 7 ? "Link payment" : "Save repayment",
+          exact: true,
+        })
+        .count(),
+      0,
+    );
+  }
+  let result = (await store.load()).state;
+  validateState(result);
+  assert.equal(result.purchases.length, 2);
+  assert.equal(result.incomes.length, 1);
+  assert.equal(portfolioData(result).expenses.length, 1);
+  assert.equal(result.repayments.length, 2);
+  assert.equal(portfolioData(result).payments.length, 1);
+  assert.equal(portfolioData(result).invoicePayments.length, 1);
+  assert.equal(invoiceOutstanding(result, invoiceId), 4602n);
+  assert.equal(
+    accountBalance(result, "business-a.bank"),
+    accountBalance(baseline, "business-a.bank") + 900n,
+  );
+  assert.equal(
+    accountBalance(result, "household.bank"),
+    accountBalance(baseline, "household.bank") + 4000n,
+  );
+  for (const i of [0, 3]) {
+    const command = {
+      id: crypto.randomUUID(),
+      expectedRevision: result.revision,
+      type: "void",
+      payload: {
+        targetId: secretaryPreparationId(report.messageId, i),
+        reason: "Synthetic correction",
+        recordedAt: "2026-11-04T00:00:00.000Z",
+      },
+    };
+    const w = await store.load();
+    await store.execute(w.slotId, command);
+    result = (await store.load()).state;
+  }
+
+  await page.goto(messageUrl);
+  await page.getByText("Repayment voided", { exact: true }).waitFor();
+  await page.getByText("Payment link voided", { exact: true }).waitFor();
+  await shot(page, `${engine}-service-current-results`);
+  await page.goto(preparedUrl(3));
+  await page.getByText("This payment link is already saved.", { exact: false }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Link payment", exact: true }).count(), 0);
+  await page.goto(preparedUrl(4));
+  await page.getByRole("alert").filter({ hasText: "refreshed form" }).waitFor();
+  await page.goto(`${base}/?page=receivables&record=missing-invoice`);
+  await page.getByText("This invoice is unavailable in this workspace.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Show all invoices", exact: true }).click();
+  assert.equal(new URL(page.url()).searchParams.has("record"), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log(
+    `${engine} service: three repayment routes, invoice allocation/deep links, edited saves, failures/retries, concurrent/stale guards, void/reload results and 1280/320 layouts passed`,
+  );
+}
+
+// Browser-only mode retains the records, but ignores old Secretary draft links.
+async function checkManualLink(browser, engine, report, baseline) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(base + "/local/");
+  await page.getByLabel("Household name", { exact: true }).waitFor();
+  await seedBrowser(page, baseline);
+  await page.goto(
+    `${base}/local/?page=receivables&record=${invoiceId}&secretaryMessage=${report.messageId}&secretaryDraft=3`,
+  );
+  await page.getByText(`Showing selected invoice #${invoiceId}.`, { exact: true }).waitFor();
+  assert.equal(await page.locator(".receipt-link-panel").count(), 0);
+  await page.getByRole("button", { name: /Link recorded payment/ }).click();
+  await page.getByLabel("Recorded payment", { exact: true }).selectOption(receiptId);
+  const amount = page.getByLabel("Amount to link (USD)", { exact: true });
+  assert.equal(await amount.inputValue(), "120.02");
+  await amount.fill("74.00");
+  await page.getByRole("button", { name: "Link payment", exact: true }).click();
+  await page.getByText("$74.00 linked", { exact: true }).waitFor();
+  await page.reload();
+  const history = page.locator(".invoice-payment-history");
+  await history.locator("summary").click();
+  assert.match(await history.innerText(), /Linked actual receipt/);
+  const { state } = await page.evaluate(localWorkspace);
+  validateState(state);
+  assert.equal(invoiceOutstanding(state, invoiceId), 4602n);
+  assert.deepEqual(state.entries, baseline.entries);
+  await shot(page, `${engine}-browser-linked`);
+  await history.getByRole("link", { name: /View recorded receipt/ }).click();
+  await page.getByText("Viewing one linked transaction.", { exact: false }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("record"), receiptId);
+  await page.goBack();
+  await page.getByText("$74.00 linked", { exact: true }).waitFor();
+  const corrected = applyCommand(state, {
+    id: crypto.randomUUID(),
+    expectedRevision: state.revision,
+    type: "void",
+    payload: {
+      targetId: portfolioData(state).invoicePayments[0].id,
+      reason: "Synthetic correction",
+      recordedAt: "2026-11-04T00:00:00.000Z",
+    },
+  });
+  await seedBrowser(page, corrected);
+  await page.reload();
+  await history.locator("summary").click();
+  assert.match(await history.innerText(), /Link removed · Synthetic correction/);
+  assert.equal(invoiceOutstanding((await page.evaluate(localWorkspace)).state, invoiceId), 12002n);
+  await shot(page, `${engine}-browser-unlinked`);
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log(
+    `${engine} browser: manual payment allocation, receipt link, Back, reload and removed link history passed`,
+  );
 }

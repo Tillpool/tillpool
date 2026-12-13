@@ -1,18 +1,26 @@
 import type { State } from "./domain.js";
 import { parseMoney } from "./money.js";
-import { invoiceOutstanding, portfolioData } from "./portfolio.js";
+import { invoiceBalances } from "./portfolio.js";
 import { validDate } from "./validation.js";
 
 export type InvoiceStatus = "open" | "part-paid" | "overdue" | "paid" | "cancelled";
 
 /** Current invoice configuration and linked receipts; this is not a historical ledger report. */
 export function invoiceReview(state: State, asOf: string, bookId = "") {
+  return reviewBalances(invoiceBalances(state), asOf, bookId);
+}
+
+export function reviewBalances(
+  balances: ReturnType<typeof invoiceBalances>,
+  asOf: string,
+  bookId: string,
+) {
   validDate(asOf);
   const day = Date.parse(`${asOf}T00:00:00Z`);
-  const rows = portfolioData(state)
-    .invoices.filter((invoice) => !bookId || invoice.bookId === bookId)
+  const rows = balances.invoices
+    .filter((invoice) => !bookId || invoice.bookId === bookId)
     .map((invoice) => {
-      const outstanding = invoiceOutstanding(state, invoice.id);
+      const outstanding = balances.outstanding(invoice);
       const daysUntilDue = Math.round(
         (Date.parse(`${invoice.dueDate}T00:00:00Z`) - day) / 86400000,
       );

@@ -1,5 +1,5 @@
 import type { State } from "./domain.js";
-import { invoiceOutstanding, portfolioData } from "./portfolio.js";
+import { invoiceBalances } from "./portfolio.js";
 import { parseMoney } from "./money.js";
 import { transactionRecords } from "./transactions.js";
 import { workspaceData, type IntakeItem } from "./workspace.js";
@@ -60,9 +60,10 @@ export function searchRecords(state: State, query: string) {
       target: { page: "transactions", record: row.id, activity: "all" },
     });
   }
-  for (const invoice of portfolioData(state).invoices) {
+  const balances = invoiceBalances(state);
+  for (const invoice of balances.invoices) {
     if (!matches([invoice.reference, invoice.payer])) continue;
-    const outstanding = invoiceOutstanding(state, invoice.id);
+    const outstanding = balances.outstanding(invoice);
     results.push({
       id: invoice.id,
       kind: "invoice",

@@ -1,7 +1,7 @@
 import { accountBalance, type State } from "./domain.js";
 import { paymentAccounts } from "./accounts.js";
 import { parseMoney } from "./money.js";
-import { forecastHorizon, invoiceOutstanding, portfolioData } from "./portfolio.js";
+import { forecastHorizon, invoiceBalances, portfolioData } from "./portfolio.js";
 import { nextOccurrence, workspaceData } from "./workspace.js";
 import { validDate } from "./validation.js";
 import { recurringExpected, recurringMatches } from "./planning-finance.js";
@@ -61,8 +61,9 @@ export function forecast(state: State, options: ForecastOptions) {
         cents,
       });
   }
+  const balances = invoiceBalances(state, data);
   for (const invoice of data.invoices) {
-    const cents = invoiceOutstanding(state, invoice.id);
+    const cents = balances.outstanding(invoice);
     if (cents > 0n)
       add({
         id: `invoice:${invoice.id}`,

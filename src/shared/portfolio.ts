@@ -278,18 +278,38 @@ export function sharedOutstanding(
       .reduce((sum, p) => sum + parseMoney(p.amount), 0n)
   );
 }
+/** Index a single snapshot. Keep all links for inspection, but count only active pairs. */
+export function invoiceBalances(state: State, data = portfolioData(state)) {
+  const voided = new Set(state.voids.map((v) => v.targetId));
+  const byInvoice = new Map<string, bigint>();
+  const byReceipt = new Map<string, bigint>();
+  const history = new Map<string, InvoicePayment[]>();
+  for (const payment of data.invoicePayments) {
+    const { invoiceId, transactionId } = payment;
+    const links = history.get(invoiceId) ?? [];
+    links.push(payment);
+    history.set(invoiceId, links);
+    if (voided.has(payment.id) || voided.has(transactionId)) continue;
+    const cents = parseMoney(payment.amount);
+    byInvoice.set(invoiceId, (byInvoice.get(invoiceId) ?? 0n) + cents);
+    byReceipt.set(transactionId, (byReceipt.get(transactionId) ?? 0n) + cents);
+  }
+  return {
+    invoices: data.invoices,
+    outstanding: (invoice: Invoice) =>
+      invoice.status === "cancelled"
+        ? 0n
+        : parseMoney(invoice.amount) - (byInvoice.get(invoice.id) ?? 0n),
+    paid: (invoiceId: string) => byInvoice.get(invoiceId) ?? 0n,
+    allocated: (transactionId: string) => byReceipt.get(transactionId) ?? 0n,
+    history: (invoiceId: string): readonly InvoicePayment[] => history.get(invoiceId) ?? [],
+  };
+}
+
 export function invoiceOutstanding(state: State, invoiceId: string): bigint {
-  const data = portfolioData(state),
-    invoice = data.invoices.find((i) => i.id === invoiceId);
-  if (!invoice || invoice.status === "cancelled") return 0n;
-  return (
-    parseMoney(invoice.amount) -
-    data.invoicePayments
-      .filter(
-        (p) => p.invoiceId === invoiceId && active(state, p.id) && active(state, p.transactionId),
-      )
-      .reduce((sum, p) => sum + parseMoney(p.amount), 0n)
-  );
+  const balances = invoiceBalances(state);
+  const invoice = balances.invoices.find((i) => i.id === invoiceId);
+  return invoice ? balances.outstanding(invoice) : 0n;
 }
 export function validatePortfolioValue(
   state: State,
@@ -521,17 +541,14 @@ export function validatePortfolioValue(
     text(i.notes, "Notes", 2000, true);
     check(["open", "cancelled"].includes(i.status), "Invalid invoice status.");
     const prior = data.invoices.find((p) => p.id === i.id);
-    const linked = data.invoicePayments
-      .filter((p) => p.invoiceId === i.id && active(state, p.id) && active(state, p.transactionId))
-      .reduce((a, p) => a + parseMoney(p.amount), 0n);
+    const balances = invoiceBalances(state, data);
+    const linked = balances.paid(i.id);
     check(
       linked <= parseMoney(i.amount) && !(i.status === "cancelled" && linked > 0n),
       "Remove payment links before cancelling or reducing this invoice below payments.",
     );
     check(
-      !prior ||
-        !data.invoicePayments.some((p) => p.invoiceId === i.id) ||
-        prior.bookId === i.bookId,
+      !prior || balances.history(i.id).length === 0 || prior.bookId === i.bookId,
       "An invoice with payment history cannot move to another book.",
     );
   } else if (kind === "invoice-payment") {
@@ -552,13 +569,9 @@ export function validatePortfolioValue(
     const available = income
       ? BigInt(income.grossCents) - returnedAmount(state, income.id)
       : parseMoney(settlement!.gross) - parseMoney(settlement!.refunds);
-    const linked = data.invoicePayments
-      .filter(
-        (p) => p.transactionId === (value as InvoicePayment).transactionId && active(state, p.id),
-      )
-      .reduce((s, p) => s + parseMoney(p.amount), 0n);
+    const balances = invoiceBalances(state, data);
     check(
-      n <= invoiceOutstanding(state, i.id) && n + linked <= available,
+      n <= balances.outstanding(i) && n + balances.allocated(p.transactionId) <= available,
       "Payment allocation exceeds the invoice balance or recorded gross payment.",
     );
   } else if (kind === "goal") {

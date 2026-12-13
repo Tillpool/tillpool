@@ -171,12 +171,13 @@ browser-only checks also retain a done message. All records are synthetic;
 screenshots/logs remain private. Real-provider conversation quality is not tested.
 
 `npm run build && node scripts/secretary-settlements-browser-check.mjs` checks
-purchase/shared/returned-share repayments and invoice allocation in Chromium/Firefox,
-service and browser-only modes at 1280/320px. Synthetic records/stub inference cover
-exact balances, edited saves, service rejection/lost responses, durable save IDs,
-concurrent/stale guards, actual voided results, exact invoice links/Back and missing
-invoice targets. Long generated-style IDs exercise narrow saved-result/source views.
-No second expense or deposit is created; no real-provider quality is claimed.
+invoice allocation in Chromium and Firefox at 1280/320px. In service mode,
+synthetic Secretary proposals cover purchase, shared and returned-share repayments,
+edited saves, rejection and lost responses, durable save IDs, stale forms,
+voided results, invoice links, Back and missing targets. Browser-only mode ignores
+legacy Secretary drafts and exercises manual payment linking, receipt navigation,
+Back, reload and the history of a removed link. Both check exact remaining balances
+without a second deposit. No real provider runs.
 
 `node scripts/secretary-budgets-browser-check.mjs` exercises synthetic Secretary
 budget proposals in Chromium/Firefox service and browser-only modes: new and

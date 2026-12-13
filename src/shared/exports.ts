@@ -1,5 +1,5 @@
 import { financeRecords } from "./finance.js";
-import { portfolioData, invoiceOutstanding } from "./portfolio.js";
+import { portfolioData, invoiceBalances } from "./portfolio.js";
 import { parseMoney } from "./money.js";
 import {
   accountBalance,
@@ -482,7 +482,8 @@ export function exportCsv(
       "Status",
       "Notes",
     ]);
-    for (const i of portfolioData(state).invoices.filter((i) => include(i.bookId, i.issuedDate)))
+    const balances = invoiceBalances(state);
+    for (const i of balances.invoices.filter((i) => include(i.bookId, i.issuedDate)))
       rows.push([
         i.id,
         bookName(i.bookId),
@@ -491,7 +492,7 @@ export function exportCsv(
         i.issuedDate,
         i.dueDate,
         { number: decimal(parseMoney(i.amount)) },
-        { number: decimal(invoiceOutstanding(state, i.id)) },
+        { number: decimal(balances.outstanding(i)) },
         i.status,
         i.notes,
       ]);

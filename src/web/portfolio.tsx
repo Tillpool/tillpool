@@ -5,6 +5,7 @@ import { paymentAccounts } from "../shared/accounts.js";
 import { decimal, parseMoney } from "../shared/money.js";
 import {
   allocateAmount,
+  invoiceBalances,
   ownershipAt,
   portfolioData,
   sharedOutstanding,
@@ -16,7 +17,7 @@ import { CashPlanning } from "./affordability.js";
 import { goalProgress } from "../shared/goal-progress.js";
 import { GoalProgress } from "./goal-progress.js";
 import { InvoiceDocumentTools, InvoiceItemComposer } from "./invoice-document.js";
-import { invoiceReview, type InvoiceStatus } from "../shared/receivables.js";
+import { reviewBalances, type InvoiceStatus } from "../shared/receivables.js";
 import { PageTitle, Field, SuggestedField, Icon, today } from "./ui.js";
 import { INVOICE_FILTERS, type Page, type Route } from "./routes.js";
 import { RouteLink } from "./route-link.js";
@@ -929,7 +930,8 @@ export function ReceivablesPage(
     [link, setLink] = useState<PortfolioValues["invoice-payment"] | null>(null),
     [settlementKey, setSettlementKey] = useState(uid());
   const linkTrigger = useRef<HTMLButtonElement | null>(null);
-  const review = invoiceReview(state, today(), book);
+  const balances = invoiceBalances(state, data);
+  const review = reviewBalances(balances, today(), book);
   const visible = review.rows.filter(
     (r) =>
       (!props.route.record || r.invoice.id === props.route.record) &&
@@ -966,16 +968,10 @@ export function ReceivablesPage(
       cents: parseMoney(s.gross) - parseMoney(s.refunds),
     })),
   ];
+  const receiptNames = new Map(receipts.map((s) => [s.id, s.name]));
   const sources = receipts
     .filter((s) => active(state, s.id))
-    .map((s) => ({
-      ...s,
-      available:
-        s.cents -
-        data.invoicePayments
-          .filter((p) => p.transactionId === s.id && active(state, p.id))
-          .reduce((n, p) => n + parseMoney(p.amount), 0n),
-    }));
+    .map((s) => ({ ...s, available: s.cents - balances.allocated(s.id) }));
   return (
     <Frame page="receivables" title="Invoices & settlements" writer={w}>
       <p className="quiet">
@@ -1208,6 +1204,7 @@ export function ReceivablesPage(
             </thead>
             <tbody>
               {visible.map(({ invoice: i, outstanding, status: invoiceStatus, daysPastDue }) => {
+                const history = balances.history(i.id);
                 return (
                   <tr key={i.id}>
                     <th scope="row">
@@ -1274,52 +1271,49 @@ export function ReceivablesPage(
                           </button>
                         )}
                       </div>
-                      {data.invoicePayments.some((p) => p.invoiceId === i.id) && (
+                      {history.length > 0 && (
                         <details className="invoice-payment-history">
                           <summary>
                             <Icon kind="chevron" size={14} />
                             Payment history
                             <span className="sr-only"> for {i.reference}</span>
                           </summary>
-                          {data.invoicePayments
-                            .filter((p) => p.invoiceId === i.id)
-                            .map((p) => (
-                              <small key={p.id}>
-                                {money(parseMoney(p.amount))} ·{" "}
-                                {receipts.find((s) => s.id === p.transactionId)?.name}
-                                <br />
-                                {!active(state, p.id)
-                                  ? `Link removed · ${state.voids.find((v) => v.targetId === p.id)?.reason}`
-                                  : active(state, p.transactionId)
-                                    ? "Linked actual receipt"
-                                    : "Receipt voided · balance reopened"}
-                                <RouteLink
-                                  className="text-button receipt-source-link"
-                                  route={{
-                                    page: "transactions",
-                                    record: p.transactionId,
-                                    activity: "all",
-                                  }}
-                                  navigate={props.navigate}
+                          {history.map((p) => (
+                            <small key={p.id}>
+                              {money(parseMoney(p.amount))} · {receiptNames.get(p.transactionId)}
+                              <br />
+                              {!active(state, p.id)
+                                ? `Link removed · ${state.voids.find((v) => v.targetId === p.id)?.reason}`
+                                : active(state, p.transactionId)
+                                  ? "Linked actual receipt"
+                                  : "Receipt voided · balance reopened"}
+                              <RouteLink
+                                className="text-button receipt-source-link"
+                                route={{
+                                  page: "transactions",
+                                  record: p.transactionId,
+                                  activity: "all",
+                                }}
+                                navigate={props.navigate}
+                              >
+                                View recorded receipt
+                                <span className="sr-only"> #{p.transactionId}</span>
+                              </RouteLink>
+                              {correct && active(state, p.id) && (
+                                <button
+                                  className="text-button"
+                                  disabled={busy || w.saving}
+                                  onClick={() => correct(p.id)}
                                 >
-                                  View recorded receipt
-                                  <span className="sr-only"> #{p.transactionId}</span>
-                                </RouteLink>
-                                {correct && active(state, p.id) && (
-                                  <button
-                                    className="text-button"
-                                    disabled={busy || w.saving}
-                                    onClick={() => correct(p.id)}
-                                  >
-                                    Remove payment link
-                                    <span className="sr-only">
-                                      {" "}
-                                      for {i.reference}, {money(parseMoney(p.amount))}
-                                    </span>
-                                  </button>
-                                )}
-                              </small>
-                            ))}
+                                  Remove payment link
+                                  <span className="sr-only">
+                                    {" "}
+                                    for {i.reference}, {money(parseMoney(p.amount))}
+                                  </span>
+                                </button>
+                              )}
+                            </small>
+                          ))}
                         </details>
                       )}
                     </td>

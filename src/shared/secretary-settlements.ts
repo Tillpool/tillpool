@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { purchaseOutstanding, voidFor, type State, type Command } from "./domain.js";
-import { portfolioData, sharedOutstanding, invoiceOutstanding, type Invoice } from "./portfolio.js";
+import { portfolioData, sharedOutstanding, invoiceBalances, type Invoice } from "./portfolio.js";
 import {
   refunds,
   refundPayments,
@@ -169,6 +169,7 @@ export function secretarySettlementContext(
       }
     }
   }
+  const balances = invoiceBalances(state, data);
   const receipts = [
     ...state.incomes.map((i) => ({
       id: i.id,
@@ -192,12 +193,7 @@ export function secretarySettlementContext(
     )
     .map(({ total, ...r }) => ({
       ...r,
-      available: decimal(
-        total -
-          data.invoicePayments
-            .filter((p) => p.transactionId === r.id && !voidFor(state, p.id))
-            .reduce((n, p) => n + parseMoney(p.amount), 0n),
-      ),
+      available: decimal(total - balances.allocated(r.id)),
       version: version(r.id),
     }));
   return {
@@ -211,7 +207,7 @@ export function secretarySettlementContext(
       )
       .map((i) => ({
         ...i,
-        remaining: decimal(invoiceOutstanding(state, i.id)),
+        remaining: decimal(balances.outstanding(i)),
         version: version(i.id),
       })),
     receipts,

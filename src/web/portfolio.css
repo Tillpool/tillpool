@@ -199,6 +199,20 @@
 .collection-overdue > span {
   color: #a04c28;
 }
+.invoice-documents > iframe {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+.invoice-documents > h3 {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.invoice-documents > .field {
+  margin-top: 16px;
+}
 .invoice-filters {
   display: grid;
   grid-template-columns: 2fr 1fr;

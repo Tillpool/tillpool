@@ -3,8 +3,10 @@
 **Needs attention & calendar** collects current unresolved import batches, new
 inbox items, overdue invoices, due recurring schedules, reached renewal and
 cancellation deadlines, and bank/card statement coverage through the last full
-month. Open it from Overview or All tools. Book and review date survive reload,
-shared links and browser navigation. Unavailable books require explicit selection.
+month. Open it from Overview or All tools. By default the review date follows
+local midnight, including when you change books. Selecting a date pins the review
+to that day until you choose **Use today**. The book and any pinned date survive
+reload, shared links and browser navigation. Unavailable books require explicit selection.
 Unassigned inbox items appear only in All books. Filters change the visible list,
 not the total count or stored records. Resolve tasks at their linked source;
 viewing the queue never acknowledges a task or posts money.

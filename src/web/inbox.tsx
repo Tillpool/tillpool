@@ -169,7 +169,7 @@ export function InboxPage({
   const scopedItems = inboxItems(data.inbox, "all", bookFilter, search);
   // Status is the explicit review outcome; a saved transaction may still need follow-up.
   const queue = scopedItems.filter((item) => item.status === "new");
-  const progress = `${scopedItems.length - queue.length} of ${scopedItems.length} items reviewed or archived · ${queue.length} need review`;
+  const progress = `${scopedItems.length - queue.length} of ${scopedItems.length} reviewed or archived · ${queue.length} left`;
   const sourceRoute = (id: string): Route => ({
     page: "inbox",
     item: id,

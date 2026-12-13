@@ -61,6 +61,7 @@ const controls = `data:text/javascript,${encodeURIComponent(`
   export const fileSize = (size) => String(size);
   export const download = () => {throw Error("Unexpected download");};
   export const today = () => "2026-10-19";
+  export const useToday = today;
   export const entryTypeLabel = () => "Movement";
   export const accountLabel = (state, id) => id;
   export const queueSecretaryItem = () => {throw Error("Unexpected Secretary call");};

@@ -158,9 +158,11 @@ native desktop compatibility and cross-device draft recovery are not claimed.
 Overview across local midnight in UTC and America/Chicago, including 23/25-hour
 daylight-saving days. Chromium and Firefox run service and browser-only cases with
 simulated browser clocks. Cash/date/evidence links update on midnight, focus and
-visibility changes; correcting the clock backward updates the summary too.
+visibility changes. Correcting the clock backward updates the summary too.
+UTC checks also cover invoice aging, refreshed print previews, retained reminder
+edits and renewed approval, recurring due filters, ownership and pinned review dates.
 Applied report dates and unfinished inbox capture remain intact, layouts fit
-1280/320px, and financial records stay unchanged. All fixtures are disposable and
+1280/320px, and the complete workspace stays unchanged. All fixtures are disposable and
 loopback-only; this does not change the host clock or verify native desktop wake.
 
 `npm run build && node scripts/income-browser-check.mjs` checks the income

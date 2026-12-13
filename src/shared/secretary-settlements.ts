@@ -1,13 +1,8 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { purchaseOutstanding, voidFor, type State, type Command } from "./domain.js";
 import { portfolioData, sharedOutstanding, invoiceBalances, type Invoice } from "./portfolio.js";
-import {
-  refunds,
-  refundPayments,
-  refundOwed,
-  returnSources,
-  returnedAmount,
-} from "./returns-finance.js";
+import { refunds, refundPayments, refundOwed, returnSources } from "./returns-finance.js";
+import { invoiceReceipts } from "./receivables.js";
 import { parseMoney, decimal } from "./money.js";
 import { canonical, check, id, object, text, validDate } from "./validation.js";
 
@@ -170,31 +165,17 @@ export function secretarySettlementContext(
     }
   }
   const balances = invoiceBalances(state, data);
-  const receipts = [
-    ...state.incomes.map((i) => ({
-      id: i.id,
-      bookId: i.bookId,
-      date: i.date,
-      label: `${i.payer}${i.reference ? ` · ${i.reference}` : ""}`,
-      kind: "income" as const,
-      total: BigInt(i.grossCents) - returnedAmount(state, i.id),
-    })),
-    ...data.settlements.map((s) => ({
-      id: s.id,
-      bookId: s.bookId,
-      date: s.date,
-      label: `${s.payer}${s.reference ? ` · ${s.reference}` : ""}`,
-      kind: "settlement" as const,
-      total: parseMoney(s.gross) - parseMoney(s.refunds),
-    })),
-  ]
-    .filter(
-      (r) => transactionIds.includes(r.id) && bookIds.includes(r.bookId) && !voidFor(state, r.id),
-    )
-    .map(({ total, ...r }) => ({
-      ...r,
-      available: decimal(total - balances.allocated(r.id)),
-      version: version(r.id),
+  const permitted = new Set(transactionIds);
+  const receipts = invoiceReceipts(state, data, balances)
+    .filter((r) => r.active && permitted.has(r.id) && bookIds.includes(r.bookId))
+    .map(({ id, bookId, date, label, kind, available }) => ({
+      id,
+      bookId,
+      date,
+      label,
+      kind,
+      available: decimal(available),
+      version: version(id),
     }));
   return {
     reimbursements,

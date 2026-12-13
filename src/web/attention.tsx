@@ -1,3 +1,4 @@
+import { useToday } from "./use-today.js";
 import { useMemo, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { money } from "../shared/domain.js";
@@ -11,7 +12,7 @@ import {
 } from "../shared/attention.js";
 import { paymentAccounts } from "../shared/accounts.js";
 import { workspaceData } from "../shared/workspace.js";
-import { PageTitle, Field, today, download } from "./ui.js";
+import { PageTitle, Field, download } from "./ui.js";
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import "./attention.css";
@@ -39,8 +40,9 @@ export function AttentionPage({
   route: Route;
   navigate: (route: Route) => void;
 }) {
+  const currentDate = useToday();
   const book = route.book ?? "all",
-    asOf = route.from || today();
+    asOf = route.from || currentDate;
   const validBook = book === "all" || state.books.some((b) => b.id === book);
   const [days, setDays] = useState("90"),
     [kind, setKind] = useState("all"),
@@ -66,7 +68,7 @@ export function AttentionPage({
   const recurring = workspaceData(state).recurring.filter(
     (r) => book === "all" || r.bookId === book,
   );
-  const change = (nextBook: string, date: string) =>
+  const change = (nextBook: string, date?: string) =>
     navigate({ page: "attention", book: nextBook, from: date });
   return (
     <div className="finance-page attention-page">
@@ -77,9 +79,9 @@ export function AttentionPage({
         </p>
       </div>
       <section className="panel">
-        <div className="form-grid">
+        <div className="attention-scope">
           <Field label="Book">
-            <select value={book} onChange={(e) => change(e.target.value, asOf)}>
+            <select value={book} onChange={(e) => change(e.target.value, route.from)}>
               <option value="all">All books</option>
               {!validBook && <option value={book}>Unavailable book</option>}
               {state.books.map((b) => (
@@ -99,6 +101,11 @@ export function AttentionPage({
               }}
             />
           </Field>
+          {route.from && (
+            <button type="button" className="secondary" onClick={() => change(book)}>
+              Use today
+            </button>
+          )}
         </div>
         <p className="quiet">
           The queue uses current record status at the selected date, rather than reconstructing past

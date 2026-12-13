@@ -1,4 +1,4 @@
-import { returnedAmount } from "../shared/returns-finance.js";
+import { useToday } from "./use-today.js";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { accountBalance, money, type State } from "../shared/domain.js";
 import { paymentAccounts } from "../shared/accounts.js";
@@ -17,7 +17,7 @@ import { CashPlanning } from "./affordability.js";
 import { goalProgress } from "../shared/goal-progress.js";
 import { GoalProgress } from "./goal-progress.js";
 import { InvoiceDocumentTools, InvoiceItemComposer } from "./invoice-document.js";
-import { reviewBalances, type InvoiceStatus } from "../shared/receivables.js";
+import { invoiceReceipts, reviewBalances, type InvoiceStatus } from "../shared/receivables.js";
 import { PageTitle, Field, SuggestedField, Icon, today } from "./ui.js";
 import { INVOICE_FILTERS, type Page, type Route } from "./routes.js";
 import { RouteLink } from "./route-link.js";
@@ -155,7 +155,8 @@ export function OwnershipPage(props: PortfolioPageProps) {
   const [ownerKey, setOwnerKey] = useState(uid());
   const [movementKey, setMovementKey] = useState(uid()),
     [snapshotKey, setSnapshotKey] = useState(uid());
-  const snapshot = ownershipAt(state, book, today());
+  const asOf = useToday();
+  const snapshot = ownershipAt(state, book, asOf);
   return (
     <Frame page="ownership" title="Ownership" writer={w}>
       <p className="quiet">
@@ -469,7 +470,7 @@ export function OwnershipPage(props: PortfolioPageProps) {
                           <td key={k}>
                             {money(
                               state.accounts.some((a) => a.id === id)
-                                ? accountBalance(state, id, { through: today() })
+                                ? accountBalance(state, id, { through: asOf })
                                 : 0n,
                             )}
                           </td>
@@ -917,7 +918,7 @@ export function ReceivablesPage(
   props: PortfolioPageProps & { route: Route; navigate: (route: Route) => void },
 ) {
   const { state, busy, correct } = props,
-    data = portfolioData(state),
+    data = useMemo(() => portfolioData(state), [state]),
     w = usePortfolioSubmit(props);
   const book = props.route.book === "all" ? "" : (props.route.book ?? "");
   const status = INVOICE_FILTERS.find((value) => value === props.route.filter) ?? "all";
@@ -930,8 +931,9 @@ export function ReceivablesPage(
     [link, setLink] = useState<PortfolioValues["invoice-payment"] | null>(null),
     [settlementKey, setSettlementKey] = useState(uid());
   const linkTrigger = useRef<HTMLButtonElement | null>(null);
-  const balances = invoiceBalances(state, data);
-  const review = reviewBalances(balances, today(), book);
+  const balances = useMemo(() => invoiceBalances(state, data), [state, data]);
+  const asOf = useToday();
+  const review = useMemo(() => reviewBalances(balances, asOf, book), [balances, asOf, book]);
   const visible = review.rows.filter(
     (r) =>
       (!props.route.record || r.invoice.id === props.route.record) &&
@@ -952,26 +954,17 @@ export function ReceivablesPage(
     setLink(null);
     linkTrigger.current?.focus({ preventScroll: true });
   }
-  const receipts = [
-    ...state.incomes.map((i) => ({
-      id: i.id,
-      bookId: i.bookId,
-      kind: "income" as const,
-      name: `${i.date} · ${i.payer}${i.reference ? ` · ${i.reference}` : ""} · Income · ${state.accounts.find((a) => a.id === i.destinationAccountId)?.name ?? i.destinationAccountId} · #${i.id.slice(-8)}`,
-      cents: BigInt(i.grossCents) - returnedAmount(state, i.id),
-    })),
-    ...data.settlements.map((s) => ({
-      id: s.id,
-      bookId: s.bookId,
-      kind: "settlement" as const,
-      name: `${s.date} · ${s.payer}${s.reference ? ` · ${s.reference}` : ""} · Settlement · ${state.accounts.find((a) => a.id === s.accountId)?.name ?? s.accountId} · #${s.id.slice(-8)}`,
-      cents: parseMoney(s.gross) - parseMoney(s.refunds),
-    })),
-  ];
-  const receiptNames = new Map(receipts.map((s) => [s.id, s.name]));
-  const sources = receipts
-    .filter((s) => active(state, s.id))
-    .map((s) => ({ ...s, available: s.cents - balances.allocated(s.id) }));
+  const { receiptNames, sources } = useMemo(() => {
+    const accounts = new Map(state.accounts.map((a) => [a.id, a.name]));
+    const receipts = invoiceReceipts(state, data, balances).map((r) => ({
+      ...r,
+      name: `${r.date} · ${r.label} · ${r.kind === "income" ? "Income" : "Settlement"} · ${accounts.get(r.accountId) ?? r.accountId} · #${r.id.slice(-8)}`,
+    }));
+    return {
+      receiptNames: new Map(receipts.map((r) => [r.id, r.name])),
+      sources: receipts.filter((r) => r.active),
+    };
+  }, [state, data, balances]);
   return (
     <Frame page="receivables" title="Invoices & settlements" writer={w}>
       <p className="quiet">
@@ -983,6 +976,7 @@ export function ReceivablesPage(
           key={documentId}
           state={state}
           invoiceId={documentId}
+          asOf={asOf}
           close={() => setDocumentId(null)}
         />
       )}
@@ -1220,7 +1214,7 @@ export function ReceivablesPage(
                         <small className="invoice-past-due">
                           {daysPastDue} {daysPastDue === 1 ? "day" : "days"} past due
                         </small>
-                      ) : outstanding > 0n && i.dueDate === today() ? (
+                      ) : outstanding > 0n && i.dueDate === asOf ? (
                         <small>Due today</small>
                       ) : null}
                     </td>

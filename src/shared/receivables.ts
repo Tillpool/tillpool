@@ -1,6 +1,7 @@
 import type { State } from "./domain.js";
 import { parseMoney } from "./money.js";
-import { invoiceBalances } from "./portfolio.js";
+import { invoiceBalances, portfolioData } from "./portfolio.js";
+import { refunds } from "./returns-finance.js";
 import { validDate } from "./validation.js";
 
 export type InvoiceStatus = "open" | "part-paid" | "overdue" | "paid" | "cancelled";
@@ -65,4 +66,45 @@ export function reviewBalances(
     dueSoon: total(dueSoon),
     dueSoonCount: dueSoon.length,
   };
+}
+
+/** Keep voided receipts for link history, but never offer them for allocation. */
+export function invoiceReceipts(
+  state: State,
+  data = portfolioData(state),
+  balances = invoiceBalances(state, data),
+) {
+  const voided = new Set(state.voids.map((v) => v.targetId));
+  const returned = new Map<string, bigint>();
+  for (const refund of refunds(state)) {
+    if (voided.has(refund.id)) continue;
+    returned.set(
+      refund.targetId,
+      (returned.get(refund.targetId) ?? 0n) + parseMoney(refund.amount),
+    );
+  }
+  return [
+    ...state.incomes.map((i) => ({
+      id: i.id,
+      bookId: i.bookId,
+      date: i.date,
+      label: `${i.payer}${i.reference ? ` · ${i.reference}` : ""}`,
+      kind: "income" as const,
+      accountId: i.destinationAccountId,
+      total: BigInt(i.grossCents) - (returned.get(i.id) ?? 0n),
+    })),
+    ...data.settlements.map((s) => ({
+      id: s.id,
+      bookId: s.bookId,
+      date: s.date,
+      label: `${s.payer}${s.reference ? ` · ${s.reference}` : ""}`,
+      kind: "settlement" as const,
+      accountId: s.accountId,
+      total: parseMoney(s.gross) - parseMoney(s.refunds),
+    })),
+  ].map(({ total, ...receipt }) => ({
+    ...receipt,
+    active: !voided.has(receipt.id),
+    available: voided.has(receipt.id) ? 0n : total - balances.allocated(receipt.id),
+  }));
 }

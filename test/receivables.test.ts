@@ -14,7 +14,7 @@ import {
   type PortfolioCommand,
   type PortfolioValues,
 } from "../src/shared/portfolio.js";
-import { invoiceReview } from "../src/shared/receivables.js";
+import { invoiceReceipts, invoiceReview } from "../src/shared/receivables.js";
 import { statementEntries } from "../src/shared/reconciliation.js";
 
 function initial() {
@@ -304,4 +304,54 @@ test("split receipts and relinks count exact cents once and retain inactive hist
   assert.deepEqual(after.history("late"), before.history("late"));
   assert.equal(before.allocated("receipt-late"), 4001n);
   assert.deepEqual(validateState(s), s);
+});
+
+test("receipt availability subtracts active returns and allocations and retains voided history", () => {
+  let state = fixture();
+  const receipt = () => invoiceReceipts(state).find((r) => r.id === "receipt-late")!;
+  const voidRecord = (targetId: string) => {
+    state = applyCommand(state, {
+      id: `void-${targetId}`,
+      type: "void",
+      expectedRevision: state.revision,
+      payload: { targetId, reason: "Correction", recordedAt: "2026-10-21T12:00:00.000Z" },
+    });
+  };
+  assert.equal(receipt().available, 0n);
+  voidRecord("link-late");
+  assert.equal(receipt().available, 4001n);
+  for (const id of ["return-a", "return-b"]) {
+    state = applyCommand(state, {
+      id,
+      expectedRevision: state.revision,
+      type: "finance-change",
+      payload: {
+        kind: "refund",
+        value: {
+          id,
+          targetId: "receipt-late",
+          date: "2026-10-05",
+          amount: "1.03",
+          accountId: "business-a.bank",
+          reason: "Partial return",
+        },
+      },
+    });
+  }
+  assert.equal(receipt().available, 3795n);
+  voidRecord("return-a");
+  assert.equal(receipt().available, 3898n);
+  state = change(state, "invoice-payment", {
+    id: "relink",
+    invoiceId: "late",
+    transactionId: "receipt-late",
+    amount: "38.97",
+  });
+  assert.equal(receipt().available, 1n);
+  voidRecord("relink");
+  voidRecord("return-b");
+  voidRecord("receipt-late");
+  assert.equal(receipt().active, false);
+  assert.equal(receipt().available, 0n);
+  assert.deepEqual(validateState(state), state);
 });

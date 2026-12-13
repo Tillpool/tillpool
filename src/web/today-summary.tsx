@@ -164,7 +164,7 @@ export function TodaySummary({
               {summary.unresolved > 0
                 ? `${summary.unresolved} unresolved import rows across bank and card accounts in this scope. `
                 : "No unresolved imports in this scope. "}
-              <RouteLink route={{ page: "attention", book, from: asOf }} navigate={navigate}>
+              <RouteLink route={{ page: "attention", book }} navigate={navigate}>
                 Review coverage and pending work
               </RouteLink>
               .
@@ -252,7 +252,7 @@ export function TodaySummary({
             </section>
           </div>
           <div className="overview-panel-footer">
-            <RouteLink route={{ page: "attention", book, from: asOf }} navigate={navigate}>
+            <RouteLink route={{ page: "attention", book }} navigate={navigate}>
               Open full review queue & calendar <Icon kind="arrow" size={16} />
             </RouteLink>
           </div>

@@ -31,13 +31,15 @@ changes the next statement. Already exported files remain unchanged.
 For an unpaid invoice, **Prepare reminder draft** creates editable plain text
 using the current business, customer, reference, due date and outstanding balance.
 Review the text and check the explicit review checkbox to enable copying or
-text-file download. Editing the text clears review. If the workspace revision
-changes, the old draft stays visible but export is blocked until you explicitly
-replace it with a current reminder and review again. Paid and cancelled invoices
-cannot produce collection reminders. Clipboard/export failures preserve the draft
-for manual selection or retry. Download success means a download was requested;
-the browser controls whether it is saved. No recipient is looked up and nothing
-is automatically sent. Sharing is a separate manual action.
+text-file download. Editing the text clears review. The preview updates when the
+local date or records change. Your draft stays visible, with your edits intact.
+Replace it with a current reminder and review it again to re-enable export.
+
+Paid and cancelled invoices cannot produce collection reminders. Clipboard and
+export failures preserve the draft for manual selection or retry. Download success
+means a download was requested. The browser controls whether it is saved. No
+recipient is looked up and nothing is automatically sent. Sharing is a separate
+manual action.
 
 ## Optional line items
 

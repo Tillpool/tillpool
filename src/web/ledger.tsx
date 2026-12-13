@@ -403,10 +403,7 @@ export function Overview({
                 <p className="overview-balance-context">
                   Recorded through {through ?? "no recorded date"} · {unresolved} unresolved import
                   rows.{" "}
-                  <RouteLink
-                    route={{ page: "attention", book: b.id, from: asOf }}
-                    navigate={browse}
-                  >
+                  <RouteLink route={{ page: "attention", book: b.id }} navigate={browse}>
                     Review coverage
                   </RouteLink>
                   . Unentered or unresolved activity may change these balances; see Today for

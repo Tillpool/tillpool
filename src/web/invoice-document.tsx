@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import {
   composeInvoiceItems,
@@ -26,15 +26,19 @@ function download(text: string, name: string) {
 export function InvoiceDocumentTools({
   state,
   invoiceId,
+  asOf,
   close,
 }: {
   state: State;
   invoiceId: string;
+  asOf: string;
   close: () => void;
 }) {
   const [draft, setDraft] = useState(""),
-    [draftRevision, setDraftRevision] = useState(-1),
-    [reviewed, setReviewed] = useState(false),
+    [source, setSource] = useState<{ revision: number; preparedDate: string } | null>(null),
+    [reviewedDocument, setReviewedDocument] = useState<ReturnType<typeof invoiceDocument> | null>(
+      null,
+    ),
     [message, setMessage] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -42,10 +46,15 @@ export function InvoiceDocumentTools({
     heading.current?.focus();
   }, []);
   const [loadedHtml, setLoadedHtml] = useState("");
-  let doc;
-  try {
-    doc = invoiceDocument(state, invoiceId, today());
-  } catch {
+  const preview = useMemo(() => {
+    try {
+      const doc = invoiceDocument(state, invoiceId, asOf);
+      return { doc, html: printableInvoice(doc, printStylesheet) };
+    } catch {
+      return null;
+    }
+  }, [state, invoiceId, asOf]);
+  if (!preview) {
     return (
       <section className="panel panel-body">
         <p role="alert">This invoice is unavailable. Your reminder draft is retained below.</p>
@@ -60,11 +69,13 @@ export function InvoiceDocumentTools({
       </section>
     );
   }
-  const html = printableInvoice(doc, printStylesheet),
-    canRemind = doc.outstanding > 0n && doc.status !== "cancelled",
-    stale = draftRevision !== state.revision;
+  const { doc, html } = preview;
+  const canRemind = doc.outstanding > 0n && doc.status !== "cancelled",
+    stale = source?.revision !== doc.revision || source.preparedDate !== doc.preparedDate,
+    reviewed = reviewedDocument === doc && !stale,
+    canExport = reviewed && canRemind && !!draft.trim();
   async function exportDraft(copy: boolean) {
-    if (!reviewed || stale || !canRemind) return;
+    if (!canExport || today() !== asOf) return;
     try {
       if (copy) await navigator.clipboard.writeText(draft);
       else download(draft, "invoice-reminder.txt");
@@ -80,7 +91,10 @@ export function InvoiceDocumentTools({
     }
   }
   return (
-    <section className="panel panel-body" aria-label={`Documents for ${doc.invoice.reference}`}>
+    <section
+      className="panel panel-body invoice-documents"
+      aria-label={`Documents for ${doc.invoice.reference}`}
+    >
       <div className="planning-heading">
         <h2 ref={heading} tabIndex={-1}>
           Invoice documents · {doc.invoice.reference}
@@ -131,25 +145,32 @@ export function InvoiceDocumentTools({
           reminder. You can print their statement.
         </p>
       )}
+      {source && stale && (
+        <p className="alert error" role="alert">
+          {source.revision !== doc.revision ? "Records changed" : "The date changed"} after this
+          draft was prepared. Your text is retained.
+          {canRemind && " Replace the draft and review it again before exporting."}
+        </p>
+      )}
       <button
         className="secondary"
         type="button"
         disabled={!canRemind}
         onClick={() => {
           try {
-            const next = invoiceReminder(invoiceDocument(state, invoiceId, today()));
+            const next = invoiceReminder(doc);
             setDraft(next);
-            setDraftRevision(state.revision);
-            setReviewed(false);
+            setSource({ revision: doc.revision, preparedDate: doc.preparedDate });
+            setReviewedDocument(null);
             setMessage("Draft prepared from current records. Review before exporting.");
           } catch {
             setMessage("Could not prepare a reminder. Your existing draft is preserved.");
           }
         }}
       >
-        {draft ? "Replace draft with current reminder" : "Prepare reminder draft"}
+        {source ? "Replace draft with current reminder" : "Prepare reminder draft"}
       </button>
-      {!!draft && (
+      {source && (
         <>
           <Field label="Reminder text">
             <textarea
@@ -157,22 +178,17 @@ export function InvoiceDocumentTools({
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);
-                setReviewed(false);
+                setReviewedDocument(null);
+                setMessage("");
               }}
             />
           </Field>
-          {stale && (
-            <p role="alert">
-              Records changed after this draft was prepared. Your text is retained. Prepare a
-              current reminder and review it again before exporting.
-            </p>
-          )}
-          <label>
+          <label className="portfolio-check">
             <input
               type="checkbox"
-              checked={reviewed && !stale}
-              disabled={stale || !canRemind}
-              onChange={(e) => setReviewed(e.target.checked)}
+              checked={reviewed}
+              disabled={stale || !canRemind || !draft.trim()}
+              onChange={(e) => setReviewedDocument(e.target.checked ? doc : null)}
             />{" "}
             I reviewed the customer, business identity, current amount and message for sharing.
           </label>
@@ -180,7 +196,7 @@ export function InvoiceDocumentTools({
             <button
               className="secondary"
               type="button"
-              disabled={!reviewed || stale || !canRemind || !draft.trim()}
+              disabled={!canExport}
               onClick={() => void exportDraft(true)}
             >
               Copy reviewed reminder
@@ -188,7 +204,7 @@ export function InvoiceDocumentTools({
             <button
               className="secondary"
               type="button"
-              disabled={!reviewed || stale || !canRemind || !draft.trim()}
+              disabled={!canExport}
               onClick={() => void exportDraft(false)}
             >
               Download reviewed reminder
@@ -196,7 +212,7 @@ export function InvoiceDocumentTools({
           </div>
         </>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{source && stale ? "" : message}</p>
     </section>
   );
 }

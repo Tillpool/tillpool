@@ -1,3 +1,4 @@
+import { useToday } from "./use-today.js";
 import { RouteLink } from "./route-link.js";
 import { PaychecksPanel } from "./paychecks.js";
 import { portfolioData } from "../shared/portfolio.js";
@@ -1269,6 +1270,7 @@ export function RecurringPage(
   const [query, setQuery] = useState("");
   const book = props.route.book === "all" ? "" : (props.route.book ?? "");
   const unavailable = !!book && !state.books.some((b) => b.id === book);
+  const asOf = useToday();
   const status = RECURRING_FILTERS.find((value) => value === props.route.filter) ?? "all";
   const setBook = (value: string) => props.navigate({ ...props.route, book: value || undefined });
   const setStatus = (value: string) =>
@@ -1278,9 +1280,7 @@ export function RecurringPage(
       (r) =>
         (!book || r.bookId === book) &&
         (status === "all" ||
-          (status === "due"
-            ? r.status === "active" && r.nextDate <= today()
-            : r.status === status)) &&
+          (status === "due" ? r.status === "active" && r.nextDate <= asOf : r.status === status)) &&
         [r.name, r.payee, r.category, data.people.find((p) => p.id === r.personId)?.name ?? ""]
           .join(" ")
           .toLocaleLowerCase()
@@ -1407,7 +1407,8 @@ export function RecurringPage(
           </div>
           <div className="recurring-results">
             <p role="status">
-              {visible.length} of {data.recurring.length} items · Active items first, then next date
+              {visible.length} of {data.recurring.length}{" "}
+              {data.recurring.length === 1 ? "item" : "items"} · Active items first, then next date
             </p>
             {(query || book || status !== "all") && (
               <button
@@ -1450,9 +1451,9 @@ export function RecurringPage(
                     <dt>Next date</dt>
                     <dd>
                       <time dateTime={r.nextDate}>{r.nextDate}</time>
-                      {r.status === "active" && r.nextDate <= today() && (
+                      {r.status === "active" && r.nextDate <= asOf && (
                         <small className="due-label">
-                          {r.nextDate === today() ? "Due today" : "Scheduled date passed"}
+                          {r.nextDate === asOf ? "Due today" : "Scheduled date passed"}
                         </small>
                       )}
                     </dd>

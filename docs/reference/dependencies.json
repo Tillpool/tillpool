@@ -1,6 +1,6 @@
 {
   "reviewed": "2026-11-29",
-  "node": "v24.22.3",
+  "node": "v24.24.0",
   "installScriptsExecuted": true,
   "admission": "Pinned React UI and @noble/hashes browser hashing; native Node APIs for HTTP, SQLite, cryptography and tests. Portable OCR admits Tesseract.js 7.0.0, PDF.js 6.4.299, npm canvas 1.0.13 and English language data 1.0.0. Node and browser adapters use local installed/bundled assets, no CDN/system OCR/Python. Selected Linux x64 GNU native canvas is prebuilt in the npm tarball. No dependency lifecycle scripts executed; .npmrc ignore-scripts remains enabled. npm audit reported zero advisories on 2026-11-01. Upstream APIs, licenses, package metadata, dependency tree, worker/core loading and install behavior reviewed; real image and mixed-PDF OCR verified. Tesseract.js postinstall only invokes opencollective-postinstall and was skipped without affecting functionality. Playwright 1.64.1 and playwright-core 1.64.1 admitted for isolated Chromium/Firefox development checks; Apache-2.0, no lifecycle scripts. npm audit: zero advisories; npm audit signatures: 50 verified signatures and 24 attestations on 2026-11-01. Electron 45.2.1 (MIT) and Electron Forge 8.0.1 (MIT; packager/signing transitives BSD-2-Clause) admitted for native desktop runtime and manual ZIP packaging. Electron ships its own MIT/Chromium third-party notices. npm ci still executes no scripts; explicit npm run desktop:install invokes only the reviewed Electron installer, with bundled checksums, on disposable development/release hosts. Forge also obtains the pinned Electron binary. No package lifecycle hook was enabled. Native canvas stays N-API/prebuilt. ASAR-only overrides pin glob 14.0.3 and minimatch 11.0.3 to remove advisories in upstream ranges; actual package creation verifies their API compatibility. No installer makers admitted. Locked package licenses include MIT, BSD-2-Clause, ISC, BlueOak-1.0.0, Apache-2.0 and MIT OR CC0-1.0. npm audit: zero advisories; npm audit signatures: 181 verified registry signatures and 56 attestations on 2026-11-01. Other platform optional binary verification belongs to the native manual CI jobs. Canvas 1.1.0 supersedes 1.0.13 for the Electron Linux C++ symbol isolation fix (https://github.com/Brooooooklyn/canvas/pull/1406), with unchanged MIT licensing and prebuilt runtime artifacts. Matching optional registry manifests, sources, hooks and exact integrities reviewed; portable text rendering changes require repeated OCR/PDF/media checks.",
   "packages": [
@@ -2514,13 +2514,13 @@
     },
     {
       "name": "electron",
-      "version": "45.8.0",
+      "version": "45.8.1",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/electron",
-      "integrity": "sha512-gbNQuhxd9nqOG43MJyKs2AXjFuPlDcD3mVQAz/k6/fKuwV0xvKl8J4bikC/+b483WCcH/uy+RXtgw6BJ0k/mTQ==",
+      "integrity": "sha512-3d2izUW6e6NBlGMToQLQ6PUj4/MJx2xNmxpLjIC21cLIa012dkSgjbtmBnrmASXxmxhtDdXKh2TBLUe1YX3nyA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "maintenance": "Reviewed exact npm registry manifest, source, license (MIT), dependency edges, lifecycle scripts, release notes (Chromium 156.0.8078.157), and locked integrity on 2026-12-17. Install scripts disabled.",
       "dependencies": {
         "@electron-internal/extract-zip": "^1.0.1",
         "@electron/get": "^5.0.0",
@@ -4208,6 +4208,21 @@
     "date": "2026-12-16",
     "node": "v24.22.3",
     "scope": "Updated the pinned browser hashing library and compatible web, desktop and validation tooling. Compared the exact locked artifacts with npm registry manifests, sources, licenses, dependency edges and install hooks. The frozen install kept dependency lifecycle scripts disabled. Linux x64 uses the native Rolldown binding. Optional artifacts for other platforms are recorded from their registry metadata.",
+    "advisoryAudit": {
+      "command": "npm run audit:dependencies",
+      "vulnerabilities": 0
+    },
+    "signatureAudit": {
+      "command": "npm run audit:signatures",
+      "platform": "Linux x64",
+      "verifiedRegistrySignatures": 176,
+      "verifiedAttestations": 64
+    }
+  },
+  "dependencyRefresh20261217": {
+    "date": "2026-12-17",
+    "node": "v24.24.0",
+    "scope": "Updated pinned Node 24 runtime to security release 24.24.0, Electron development package to 45.8.1 (Chromium 156.0.8078.157), and GitHub Actions workflow pins (actions/setup-node v7.2.0, actions/upload-pages-artifact v5.0.1). Reviewed exact locked electron@45.8.1 manifest, license, dependencies, lifecycle scripts, and integrity. Dependency lifecycle scripts remained disabled.",
     "advisoryAudit": {
       "command": "npm run audit:dependencies",
       "vulnerabilities": 0

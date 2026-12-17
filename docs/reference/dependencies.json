@@ -6,7 +6,7 @@
   "packages": [
     {
       "name": "@oxc-project/types",
-      "version": "0.160.0",
+      "version": "0.163.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -14,13 +14,13 @@
         "url": "git+https://github.com/oxc-project/oxc.git",
         "directory": "npm/oxc-types"
       },
-      "integrity": "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==",
+      "integrity": "sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "@oxfmt/binding-linux-x64-gnu",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -28,13 +28,14 @@
         "url": "git+https://github.com/oxc-project/oxc",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-5ZZBWDHwGYsqprHma9UwFXNJfkTo4IXu/obbxhz8y/qsQfl/k00HQsXZYBnIlytEWjE1tZZmSimjIObqj8Jyog==",
+      "integrity": "sha512-KRyITNuZN+l3ESj5YChrfEwquNz8Zio3dAXk2/Xo3/MGPc10HVjVbGXAt1GETTHBHDboKHx0oWLluEx26i4AuQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-x64-gnu",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -42,13 +43,14 @@
         "url": "git+https://github.com/oxc-project/oxc",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-yVeOyVdjI0ZeV2mdbvm9SacPCN587uUaO+wNOyGiFHddobnalsW3G2RS3k6rf1BAlhiptb4UgEAywkdz9PuY6Q==",
+      "integrity": "sha512-r6A3IyTU7U113qPuv/UsBexArktO8KUVk3ohboIi15H/IoxzjVgO45P+CAyBkv3cYqXBd/YMuJUd7JGkTLJmew==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-linux-x64-gnu",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -56,13 +58,14 @@
         "url": "git+https://github.com/rolldown/rolldown.git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-W9mGtTa0w4fWh8RLMNPyaEhhcuqUfO07Q4I1bBc4PDMNg7gQSw0yPQNQ3D0qwbkXwxbyL4YrIzc8n6k1vuFExQ==",
+      "integrity": "sha512-yzBS3zezW2JNz2r7yaMNafe5A6bJ+Tno/ZaKPsNDF6Kocor7Km+Hom+OBOw00FwtwfFT7d0uIlT+7S8yT+D45Q==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/pluginutils",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -70,13 +73,13 @@
         "url": "git+https://github.com/rolldown/plugins.git",
         "directory": "packages/pluginutils"
       },
-      "integrity": "sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==",
+      "integrity": "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-16: exact registry version/integrity, upstream source, license, dependency edges, Node 24 compatibility and installation hooks inspected. Hooks remain disabled. Native optional artifacts retain their platform constraints; only Linux x64 GNU is exercised locally. Development WASM fallback includes upstream-pinned emnapi 2.0.0-beta.2; it is not a runtime application dependency."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "@types/node",
-      "version": "24.19.4",
+      "version": "24.19.5",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -84,13 +87,16 @@
         "url": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
         "directory": "types/node"
       },
-      "integrity": "sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw==",
+      "integrity": "sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "undici-types": ">=7.24.0 <7.24.7"
+      }
     },
     {
       "name": "@types/react",
-      "version": "19.3.3",
+      "version": "19.3.4",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -98,9 +104,12 @@
         "url": "https://github.com/DefinitelyTyped/DefinitelyTyped.git",
         "directory": "types/react"
       },
-      "integrity": "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==",
+      "integrity": "sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "csstype": "^3.2.2"
+      }
     },
     {
       "name": "@types/react-dom",
@@ -200,7 +209,7 @@
     },
     {
       "name": "oxfmt",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -208,13 +217,37 @@
         "url": "git+https://github.com/oxc-project/oxc",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-jy8/kYEomtC6g1LqXDl1LEXk5Ih+c7a1jB5wxqEp8qBmDoOD7Ei+XCxU2jGEjGUdBfoPef6rDiSENVLJ5gWq+Q==",
+      "integrity": "sha512-adO1lpcbDm74FxJyBCbVUmYGP7I2mNYk+7nph3lcKVgmRklELS3x2dXVB0Os/tVN3DxY/13bWqGaXxRcKismSA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "tinypool": "2.2.0"
+      },
+      "optionalDependencies": {
+        "@oxfmt/binding-android-arm-eabi": "0.83.0",
+        "@oxfmt/binding-android-arm64": "0.83.0",
+        "@oxfmt/binding-darwin-arm64": "0.83.0",
+        "@oxfmt/binding-darwin-x64": "0.83.0",
+        "@oxfmt/binding-freebsd-x64": "0.83.0",
+        "@oxfmt/binding-linux-arm-gnueabihf": "0.83.0",
+        "@oxfmt/binding-linux-arm-musleabihf": "0.83.0",
+        "@oxfmt/binding-linux-arm64-gnu": "0.83.0",
+        "@oxfmt/binding-linux-arm64-musl": "0.83.0",
+        "@oxfmt/binding-linux-ppc64-gnu": "0.83.0",
+        "@oxfmt/binding-linux-riscv64-gnu": "0.83.0",
+        "@oxfmt/binding-linux-riscv64-musl": "0.83.0",
+        "@oxfmt/binding-linux-s390x-gnu": "0.83.0",
+        "@oxfmt/binding-linux-x64-gnu": "0.83.0",
+        "@oxfmt/binding-linux-x64-musl": "0.83.0",
+        "@oxfmt/binding-openharmony-arm64": "0.83.0",
+        "@oxfmt/binding-win32-arm64-msvc": "0.83.0",
+        "@oxfmt/binding-win32-ia32-msvc": "0.83.0",
+        "@oxfmt/binding-win32-x64-msvc": "0.83.0"
+      }
     },
     {
       "name": "oxlint",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -222,9 +255,30 @@
         "url": "git+https://github.com/oxc-project/oxc",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-0BSyNQtxjPxmp1e+suEfyKdNtT6b8oaMyeQy1kf1dO4slkJq2JOgdKsLGXBTZRtTtjXKhC6rEkkd731+6u4law==",
+      "integrity": "sha512-k/3NgYWuZy5u6bTZ0vM5Wp3lFF31iu5fiUZ5VCLE6YtwOigHNg9+KNZpVTVpV5uhwloUAcwrbB5D+xpYmJ+aiQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optionalDependencies": {
+        "@oxlint/binding-android-arm-eabi": "1.98.0",
+        "@oxlint/binding-android-arm64": "1.98.0",
+        "@oxlint/binding-darwin-arm64": "1.98.0",
+        "@oxlint/binding-darwin-x64": "1.98.0",
+        "@oxlint/binding-freebsd-x64": "1.98.0",
+        "@oxlint/binding-linux-arm-gnueabihf": "1.98.0",
+        "@oxlint/binding-linux-arm-musleabihf": "1.98.0",
+        "@oxlint/binding-linux-arm64-gnu": "1.98.0",
+        "@oxlint/binding-linux-arm64-musl": "1.98.0",
+        "@oxlint/binding-linux-ppc64-gnu": "1.98.0",
+        "@oxlint/binding-linux-riscv64-gnu": "1.98.0",
+        "@oxlint/binding-linux-riscv64-musl": "1.98.0",
+        "@oxlint/binding-linux-s390x-gnu": "1.98.0",
+        "@oxlint/binding-linux-x64-gnu": "1.98.0",
+        "@oxlint/binding-linux-x64-musl": "1.98.0",
+        "@oxlint/binding-openharmony-arm64": "1.98.0",
+        "@oxlint/binding-win32-arm64-msvc": "1.98.0",
+        "@oxlint/binding-win32-ia32-msvc": "1.98.0",
+        "@oxlint/binding-win32-x64-msvc": "1.98.0"
+      }
     },
     {
       "name": "picocolors",
@@ -247,13 +301,18 @@
     },
     {
       "name": "postcss",
-      "version": "8.5.34",
+      "version": "8.5.35",
       "scope": "development",
       "license": "MIT",
       "source": "postcss/postcss",
-      "integrity": "sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==",
+      "integrity": "sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "nanoid": "^3.3.20",
+        "picocolors": "^1.1.1",
+        "source-map-js": "^1.3.0"
+      }
     },
     {
       "name": "react",
@@ -283,7 +342,7 @@
     },
     {
       "name": "rolldown",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -291,19 +350,41 @@
         "url": "git+https://github.com/rolldown/rolldown.git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-p2rq4bfBmF0M6yaR8+A89fbkBQynZI2fxUW4G07eq9kpctAkpo7q5BZ4X4Mo4XZ7HHROu33cX9PeopUFN6u+2Q==",
+      "integrity": "sha512-KWyt0TfYKmhdnGQk1+fXT2KWrH6bwdBL3hbUk4or2hA5NO3pVaKSY4905CwzntZi1pXIp9tcKNazviqlm0JAwQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@oxc-project/types": "=0.163.0",
+        "@rolldown/pluginutils": "^1.0.0"
+      },
+      "optionalDependencies": {
+        "@rolldown/binding-android-arm-eabi": "1.5.1",
+        "@rolldown/binding-android-arm64": "1.5.1",
+        "@rolldown/binding-darwin-arm64": "1.5.1",
+        "@rolldown/binding-darwin-x64": "1.5.1",
+        "@rolldown/binding-freebsd-x64": "1.5.1",
+        "@rolldown/binding-linux-arm-gnueabihf": "1.5.1",
+        "@rolldown/binding-linux-arm64-gnu": "1.5.1",
+        "@rolldown/binding-linux-arm64-musl": "1.5.1",
+        "@rolldown/binding-linux-ppc64-gnu": "1.5.1",
+        "@rolldown/binding-linux-s390x-gnu": "1.5.1",
+        "@rolldown/binding-linux-x64-gnu": "1.5.1",
+        "@rolldown/binding-linux-x64-musl": "1.5.1",
+        "@rolldown/binding-openharmony-arm64": "1.5.1",
+        "@rolldown/binding-wasm32-wasi": "1.5.1",
+        "@rolldown/binding-win32-arm64-msvc": "1.5.1",
+        "@rolldown/binding-win32-x64-msvc": "1.5.1"
+      }
     },
     {
       "name": "source-map-js",
-      "version": "1.2.4",
+      "version": "1.3.0",
       "scope": "development",
       "license": "BSD-3-Clause",
       "source": "7rulnik/source-map-js",
-      "integrity": "sha512-J7ZjMvHd9O1fcT/5V09QWaaSl2BbWx3F6O08spde82Namf9UB0GxRVIPiNbVsdKkoizHiSpTodo3vp2bAy91MA==",
+      "integrity": "sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "tinyglobby",
@@ -355,7 +436,7 @@
     },
     {
       "name": "vite",
-      "version": "8.4.0",
+      "version": "8.4.4",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -363,23 +444,34 @@
         "url": "git+https://github.com/vitejs/vite.git",
         "directory": "packages/vite"
       },
-      "integrity": "sha512-X2nUJg+9cutlz3hzqyO6p+WTwk9H257DjwAEf9EQYUFrQbDItmetadi9gYmb+l7VDy4r3VXLUnmLTwuPmzejDw==",
+      "integrity": "sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "lightningcss": "^1.33.0",
+        "picomatch": "^4.0.7",
+        "postcss": "^8.5.35",
+        "rolldown": "~1.5.0",
+        "tinyglobby": "^0.2.17"
+      },
+      "optionalDependencies": {
+        "fsevents": "~2.3.3",
+        "napi-windows-process-start-time": "^0.1.0"
+      }
     },
     {
       "name": "@noble/hashes",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "scope": "browser runtime",
       "license": "MIT",
       "source": {
         "type": "git",
         "url": "git+https://github.com/paulmillr/noble-hashes.git"
       },
-      "integrity": "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==",
+      "integrity": "sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==",
       "lifecycleScripts": {},
       "dependencies": {},
-      "maintenance": "Upstream maintained package, incremental SHA-256 implementation and published test vectors; exact npm version pinned."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "@tesseract.js-data/eng",
@@ -636,29 +728,32 @@
     },
     {
       "name": "playwright",
-      "version": "1.65.1",
+      "version": "1.66.0",
       "scope": "development",
       "license": "Apache-2.0",
       "source": {
         "type": "git",
         "url": "git+https://github.com/microsoft/playwright.git"
       },
-      "integrity": "sha512-vJ1FuoOrNwOKHUIVEvSt3jT1L+wjjDpwhwIstKtfvTh8XIG4FG4bIFuvNdMxi81LGfAhUgUZleVFaOLY4RIUUw==",
+      "integrity": "sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-16: exact registry version/integrity, upstream source, license, dependency edges, Node 24 compatibility and installation hooks inspected. Hooks remain disabled. Native optional artifacts retain their platform constraints; only Linux x64 GNU is exercised locally. Development WASM fallback includes upstream-pinned emnapi 2.0.0-beta.2; it is not a runtime application dependency."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "playwright-core": "1.66.0"
+      }
     },
     {
       "name": "playwright-core",
-      "version": "1.65.1",
+      "version": "1.66.0",
       "scope": "development",
       "license": "Apache-2.0",
       "source": {
         "type": "git",
         "url": "git+https://github.com/microsoft/playwright.git"
       },
-      "integrity": "sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==",
+      "integrity": "sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-16: exact registry version/integrity, upstream source, license, dependency edges, Node 24 compatibility and installation hooks inspected. Hooks remain disabled. Native optional artifacts retain their platform constraints; only Linux x64 GNU is exercised locally. Development WASM fallback includes upstream-pinned emnapi 2.0.0-beta.2; it is not a runtime application dependency."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "@alcalzone/ansi-tokenize",
@@ -677,125 +772,196 @@
     },
     {
       "name": "@electron-forge/cli",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-zbkmgt7vtL8OBY7YDwVizhCfAHJLpmQtA35iOKGWPpLWRZbGADVyIUZz3QZrbc2V81/BkrBerURIBXdd/fnyhQ==",
+      "integrity": "sha512-wi/tnfFTSnwi+P433zB7woXjski5erQ2ogwC7ayAWhtSSqYoprkDz+sK6jzutgC1nV67YTM0qKqOySwdOwrNhg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/core": "8.1.2",
+        "@electron-forge/core-utils": "8.1.2",
+        "@electron-forge/shared-types": "8.1.2",
+        "@electron/get": "^5.1.0",
+        "commander": "^11.1.0",
+        "debug": "^4.3.1",
+        "listr2": "^11.1.0",
+        "semver": "^7.2.1"
+      }
     },
     {
       "name": "@electron-forge/core",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-8K46Qf6bd+VCUv5XZlKT/ippvSzHWRgEDTGc9SNXbf92N1mZ1kNk/qHscImOxpNR06KTXSNVzV4dJtUCbv4bRQ==",
+      "integrity": "sha512-40w0MHx7UH7/9WhSC45WbqYhw15kqJPRfxxJ4A5GwTCSlx4AtPRd8nVsJ1IFfUdTRl4D+mQyp96qFvr0OnyBWA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/core-utils": "8.1.2",
+        "@electron-forge/maker-base": "8.1.2",
+        "@electron-forge/multi-logger": "8.1.2",
+        "@electron-forge/plugin-base": "8.1.2",
+        "@electron-forge/publisher-base": "8.1.2",
+        "@electron-forge/shared-types": "8.1.2",
+        "@electron-forge/tracer": "8.1.2",
+        "@electron/get": "^5.1.0",
+        "@electron/packager": "^20.3.0",
+        "debug": "^4.3.1",
+        "graceful-fs": "^4.2.11",
+        "jiti": "^2.4.2",
+        "listr2": "^11.1.0",
+        "semver": "^7.2.1"
+      }
     },
     {
       "name": "@electron-forge/core-utils",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-lSPxwPt4Yum64NFzCLmE3E4TKtYWp63y5NguMYmm3VDOxIiGfw7kbcBcEvzHly3avbZDACeZfvpjF8SuKoUcMQ==",
+      "integrity": "sha512-V20G+AwnoW85EQWTBXuUoEUD3/cHuUUK6mmgv8CEcWYfhZNEhz8OuTC/KBiiRlWln7xd+oIZsMw1IvnOo7v0mQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/shared-types": "8.1.2",
+        "@electron/rebuild": "^4.2.0",
+        "@malept/cross-spawn-promise": "^2.0.0",
+        "debug": "^4.3.1",
+        "graceful-fs": "^4.2.11",
+        "semver": "^7.2.1"
+      }
     },
     {
       "name": "@electron-forge/maker-base",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-DNuGxgICA8RisFlq1zfu1jUAPGsB/8DDM0pJd/iWlpMYtgDvJS4jc/QZVfnMDQopWIVlFaiYwsLzPApqkA9j1g==",
+      "integrity": "sha512-wvqm/wvDR/cWzBXNA6wyxV3XTE35fKavgV6xeGywaP0sZUvl1plEBrIQetJNQcOO5W6u2aydBWYPrms17DiGdA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/shared-types": "8.1.2",
+        "which": "^6.0.0"
+      }
     },
     {
       "name": "@electron-forge/maker-zip",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-EyMyAMFRZTPKbe6K1HEAgnpAMC7OvR8tQ2iG/5Vd++iG2AVdFJ9usChfW72n172jk9CTfFc7L88IF8lXMYYvIQ==",
+      "integrity": "sha512-OP0K19K20W+ZDhl6e+F+27iCZ6KDUh38DlFm5ZR5unCg5eJun42A4BRXVvCnvFVI8tCFZfa811OGp+SY25ofQg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/core-utils": "8.1.2",
+        "@electron-forge/maker-base": "8.1.2",
+        "@electron-forge/shared-types": "8.1.2",
+        "cross-zip": "^4.1.0"
+      }
     },
     {
       "name": "@electron-forge/multi-logger",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-cgYcETMtlkcYiMC8YcaaW8jFDmVZ6mbNBL0Yi0ekjoOjcBecJS/uy7+9GvM9DWq3Ie5YCfe4+AWuVR3HF56/sQ==",
+      "integrity": "sha512-7uHaPRyzWSI5sdfIXhOr4dvCYEXNVI1wztb4Xb3n57GU2kzv5AAQ+fil+rv379YoFaK1woMxkmN3Mkiw7139wg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "debug": "^4.3.1",
+        "ink": "^7.1.1",
+        "react": "^19.2.0",
+        "string-width": "^8.2.0",
+        "wrap-ansi": "^10.0.0"
+      }
     },
     {
       "name": "@electron-forge/plugin-base",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-lN0ZQyRmMNC/m/XV+Pc7mb/YnLlmSGzWb46McZrk5/vwDyS6t4ZqyA9LDpKs21chjEoQS7q7PLNDRuyh4Lb6KQ==",
+      "integrity": "sha512-Y+hrq5n5++LKPYHHmASh2DmwVcDqv3yAsEyw44yCiKhpXVBvpGYDy/QYwU2ZiP5daER8BM5YOTQE/Itwel0t9w==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/shared-types": "8.1.2"
+      }
     },
     {
       "name": "@electron-forge/plugin-fuses",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-H1mbQgRfyWkudz4nsDWVOXK15DodVYIKNXGmR+OZJhSBQTirLWlPYqG+JR3OnnDtdSklb/nsllogh2SGt151VA==",
+      "integrity": "sha512-X7nmJ005LpDaWOVIhRSnQfKPzrU74+N1vKT1Gzf2E9ucRdSE1MQvpqxTqo40Icp22/B1bCSvIuis84SiROnrgQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/plugin-base": "8.1.2",
+        "@electron-forge/shared-types": "8.1.2"
+      }
     },
     {
       "name": "@electron-forge/publisher-base",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-b+Rm5/RAyVRYRWzFgtsh2LDjuqYDZAUVnm/3LjvwNOmt2lM/ET0nUENdlGPsvjEf55SwRAlgRiKXxYKApeaT8Q==",
+      "integrity": "sha512-AeW+O5U7KX9g+cBZAhMOXJIWYN98u303bcSKnL1eKj6/hv+qSgDJ+Dhuu7aPQ/vEe4jrwdWETuB/cLnGu7pp2A==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/shared-types": "8.1.2"
+      }
     },
     {
       "name": "@electron-forge/shared-types",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-ErJ5an0HQnJhT3YkwbuogH+9YVi8icM7j2Lg1lkVaLjGa2JzKHCspMQ8rr2dUtPl6MSxhAWo6pAvRR9+b3nbbg==",
+      "integrity": "sha512-BCdhmSgV6PH9EFoTsAuC8ptUa6Ymt1Inx4aOpV5NaCL7YwUOiD3yFuFxboO/LUYyjTj7mwEbPSp9E30TwSqU5g==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-forge/multi-logger": "8.1.2",
+        "@electron-forge/tracer": "8.1.2",
+        "@electron/packager": "^20.3.0",
+        "@electron/rebuild": "^4.2.0",
+        "listr2": "^11.1.0"
+      }
     },
     {
       "name": "@electron-forge/tracer",
-      "version": "8.0.1",
+      "version": "8.1.2",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/forge",
-      "integrity": "sha512-vaUAFyD0QHlD90QdzW4hZh3oKCiTiPGmlWxvr3yBEgFFQr2iNw9t8l/dt0UrfbRMHnW9sGaoe6GzPGEpHbvImQ==",
+      "integrity": "sha512-BiBaiVL8Sy1W1XP2yupLelNYVkR866WHoQDiHpo9GLfJ8JBvwEs11SFV6DRuWxudmyg2P6QlC40x8qIGPxTI5g==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "chrome-trace-event": "^1.0.3"
+      }
     },
     {
       "name": "@electron-internal/extract-zip",
-      "version": "1.0.10",
+      "version": "1.0.11",
       "scope": "development",
       "license": "MIT",
       "source": {
         "url": "https://github.com/electron/extract-zip"
       },
-      "integrity": "sha512-3ZpfrVbqRKZ1/K0BjUfziapy3aZQzDeJX70SbsO8tc+gGlzJYnFAgZGE8LtxMV19RsoF8+Uwvd04FtIiMD4KyA==",
+      "integrity": "sha512-CJnEAEpghOV29cBCQCLUptZOwW4ttzFuSvGsRHwSbbSb03C/mo5crmt8Q3dpS1AC2L/KtYS3I1R+DSAHaUzZjA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "@electron/asar",
@@ -829,15 +995,26 @@
     },
     {
       "name": "@electron/get",
-      "version": "5.1.0",
+      "version": "5.1.1",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/get",
-      "integrity": "sha512-3kSBtG8ObcTVfXanm5vVJ6UnBLEVmVsRk1M+vGqCuMBV+XLCbJYuWQful+yIy0GQDsSlK0kHEriEHn7SPk4EnA==",
+      "integrity": "sha512-OC6XSVNXlxkG03eeyr24PwAn+omERyFlZVrUPkmtpgcqmF2WKdR3/Z7kNQG7r//wUNYVw34VtECQfFq2/vwTjg==",
       "lifecycleScripts": {
         "prepare": "husky"
       },
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "debug": "^4.1.1",
+        "env-paths": "^3.0.0",
+        "graceful-fs": "^4.2.11",
+        "progress": "^2.0.3",
+        "semver": "^7.6.3",
+        "sumchecker": "^3.0.1"
+      },
+      "optionalDependencies": {
+        "undici": "^7.24.4"
+      }
     },
     {
       "name": "@electron/notarize",
@@ -1111,7 +1288,7 @@
     },
     {
       "name": "@oxfmt/binding-android-arm-eabi",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1119,13 +1296,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-IKgbKL684l/0zb1yAIr7YkqmUsZmO6O02ELkb+78SLFsDJAJxCtPtLypHGUGNpeOrsdIHXIZMxYGo/9QYSHuhg==",
+      "integrity": "sha512-4VohJpL1r/O4fGE1jMOQvyDIAw59BTcQP/Y2k4McA+3TuI0xLX8osXPm5q18+B6KrMJ7xhPWiVgcYKQbkCBfPA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-android-arm64",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1133,13 +1311,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-fGqMAgBeKlE1CsnpKNuIlahJmJgYxLrOiwacsYdqK0fv8hu7flDAQN0MTa5joCoc0gfLV/RJKAKp0b6FsODGYQ==",
+      "integrity": "sha512-y9lCwMnmua2d4cGHAwPFoYfe+B75i0J9RkvGwHli/kvFxFBRX3RW2Gl0zR5xT8bmtnjt/IR45yL+YHGuD4nJTA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-darwin-arm64",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1147,13 +1326,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-6EyFZdBrB+86OK/C4CqqqRwRPnp/sLxzFf1vWg8Ghd369zAyNLkxAu9JMXnzkXoW491j7X7cRNs/ayuFs7hMwg==",
+      "integrity": "sha512-dobCsYvoc0pVY8c0I8MDZRbAnqmqThbCw4m+wOWjcP1syaPrPXtE9rSHeD101nPIB5N9YEUCnCpN2lLReh/xyA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-darwin-x64",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1161,13 +1341,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-ZZEKe4O/3qrRTYcMWVBpfBN3+ANDwwEGt5FijDw4Q31zqXDj8WXfnytWsTGu0sh3nJ7tLbIzypY+oYRCfb9ffg==",
+      "integrity": "sha512-VVQTPSIoHI4+OrTkah5kYitBHyHOABWlCROFTsG1s7xOPutbeff6gJ9hiCHgaTPHwk+F6U4DASkSU1Y7ge4XNw==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-freebsd-x64",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1175,13 +1356,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-yBTHy84SOBhag+A/KRMp0vctB0t5Vn6PjlVHfYWpqzWhWgvgktzdFplTSSV8Lu9oXY4Xr8EU+01N88J1S2tNCg==",
+      "integrity": "sha512-3bTcEmykj9b8tQDVmyMBMIhDBpcPydkkrfPORYPY/1x9Qup0XVeLP7mRR5GPx7qfh90pkCNOcoWcjhybEIf8Lg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-arm-gnueabihf",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1189,13 +1371,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-HwSZYzbNF04nwduBcn0KZZ2kwnCuzEf8hCfsZ4bkRbDIzjIjhTsI6O3l+0sIKpU2F718szvkEfVPMkIksZ/NYQ==",
+      "integrity": "sha512-pJ2VKanrlX7YUdFS5oJ/WJjQm3wCqih/lnwHu/iBcY6yogKsfQSNsRCv8o/vyB6QKWkm07xmOhYL+EdhM6Ixsw==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-arm-musleabihf",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1203,13 +1386,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-rVPpw9dRTiBLgxdfySNhKihMTPy1SPb1+y+EDrVK0aUj/k8pm51zTANKfFr9bMgVxcDuGO227QwzZRhT0WQcHQ==",
+      "integrity": "sha512-j8ptlcuuJe4Vt6sYYLWvuzCfH7y4JVaGt4w7ZuBmjK63MK4XVYEIJMucHRLOVwt0vYdflK352IW2odIsKdR6zA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-arm64-gnu",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1217,13 +1401,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-1yZ3eWD9X2TcwpMt/SaQjlclyZqVVmBNh+62svgGBRZJIzWz4EIBq0ZMj5Unn20gzm3y9OLEnWdmJ4b9/izmLw==",
+      "integrity": "sha512-RKiHnz+SS4st+OIWih1aUL167CVwtDgKC5qN79xorcthKS4CYU42m19kYHfXzTSDOiBBxcDs8e2KtgvTVRvd5g==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-arm64-musl",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1231,13 +1416,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-FTCv1p32lqfXNmicCXvluPACYrqqMChrI4bVJWh8UrvwlaxO9YkF3toLu6MaESav0e3X/GA7BkK2c7wyok7qyQ==",
+      "integrity": "sha512-HGOwKz0Rbn4HfMWy1SOTuFyPHh7hAgR2I+eUCDXKLWNteUMr+eKGnOiwQKvEpkqKlKaHVCTmnkANxTtTWj+1FA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-ppc64-gnu",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1245,13 +1431,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-jl0ivd2WpjlWbe/sgcvW3E4CbJyxVXNBc9vVTSv1mNN28phPXczG97nXxWhdQu+oAikpXtyf5VAP41P4OT+48A==",
+      "integrity": "sha512-1GXmvk1J/ju80laRyKqInTbP6C0kNpZPK+YRQH2dkN4uJZcPY/24DDXW/2QCuV5/Z+WIr8Aoj206A0Ya788pAQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-riscv64-gnu",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1259,13 +1446,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-Iu6q6EsvYtGag7pxQl9HV/k+lEv9SbatZb4fyrWYwIFeAivAl9NNh7o4kizpzsfDOIFKWSmEPkbhzKrucSdQZg==",
+      "integrity": "sha512-uTrFUfLos2oQlz6EniZ9LeCbbnBXilNbGUhfRB/inKa8YmihAfCd6V25T0YSpddYfBMLH6wgjjwHHC9wqIH1HA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-riscv64-musl",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1273,13 +1461,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-e6QIq9l1yHQuNp1u8+veTkQGOHBeayekax5ZfWoi2gwBGJoFVaq9Klovdt8wg/I8R+3eHQVB7yzhXekfMXozQw==",
+      "integrity": "sha512-4qgLWmTjqr8f/DsRqtXl7p+Q28P4mmJFpUUwWtV2iCPE94y7UykySmmSc9XEgNIU1zqi+B4b/8FCcbCRroAC6Q==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-s390x-gnu",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1287,13 +1476,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-Fqs2/RNU3MaHvGvLinaRIhZbXJV6MwloGnyK0COfHbF4oTmfgfmdXzrMgk/04DD+0RfdZvdF/82DoaWbYWgfqA==",
+      "integrity": "sha512-YmGYySX3U+zb1SHk3Q4oMPEbzrHubw1RXhBwT41zY+TcYc4LoFKt88b4FTckenKW3RDGBtD2f2lj0rJh8ZdavA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-linux-x64-musl",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1301,13 +1491,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-3hbDeK3hijv3zyoZm0kONLkqJbfd4nr0cfFL/veo1chgcnovp9lyiuFiFltCqFKs0qnuEz7qA99mee0Pcm+fXw==",
+      "integrity": "sha512-uJU8Qklp0ldgo3VPIqidR1aYSXuCGO42EVdu8BNkarB6gkPBgSW2rMgWRFHF0AbU/eq0ExjeV3VCdkm5UEkWWA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-openharmony-arm64",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1315,13 +1506,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-5ThMiM6QKqfWaOxtzq+HaYyrWe48MGg49pDc9ll5KFvPEPo2Hqagz0JSk6hhZ3vOF/7tIhGIGu3mVnVuulwMQA==",
+      "integrity": "sha512-EbROKbkEKf0YR5Eg4zgOpPJcGFuwW0/UJUycvnpAhhRR76uu+uKwpHrXXHH2B/QlhLeU0/9EzNL+OQ4eEP2t5Q==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-win32-arm64-msvc",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1329,13 +1521,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-YEPyJo02Wc9fzHBqp8OofJVmb9i92PtYTfpUJ5oXmCOGjfiDoqVlIh7vGVts91LnKL8UZ3cyXuM3tuqPKoZ40g==",
+      "integrity": "sha512-Of37WC1Lg0NuuBQ+Zj/RozLoVlNNOvoaVxayE9kzkoiNOoXvGL8E5lMti+gV9FVoqFamElRtJJx2zfExrA/k9g==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-win32-ia32-msvc",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1343,13 +1536,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-vimQJkghBVQO/+YEe6ybFaqUd2oMl2srd/jJFGgVlpdSOIWmOVIsBv9dn9SyjzSFXJnhDrBCtU0pnTutjNWnSg==",
+      "integrity": "sha512-vX1FwkktREuAR8xnfx6Pxq9hcyJDQY0UYxbYlg9n5cDbonu8FlrCWwHC4q/h65dWCVy/mWSn71laaa/CD/Y2Ag==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxfmt/binding-win32-x64-msvc",
-      "version": "0.80.0",
+      "version": "0.83.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1357,13 +1551,14 @@
         "type": "git",
         "directory": "npm/oxfmt"
       },
-      "integrity": "sha512-kfJaMYppxdcTfZe+4Ify0uAVCgwEMFg/yp9WDnZ2Vh4KFd09dN5dgsomYDWN0UhzSTb9/OqDY3S7IczL+XOmaA==",
+      "integrity": "sha512-fQiWP4LOKWrOywQwMrmVW1Mq+uL9h57GBnyw61MMhsalIk6Hfgwcbi+/GHL/+/2J1uX2fJY9OBvFHXxbQkARAQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-android-arm-eabi",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1371,13 +1566,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-5uklqjkask/3kyCF7I3rVFm2BcjaytqwDIjGRU1uuW3FrpC5/xrXcY5hsrT8fIfr4IihBU2JBUkVn3fGFDtSTg==",
+      "integrity": "sha512-Zwg7fBmib5IeNHHP1GeJg8jnuAdANJP4d2qLsVYzGXhhxgrm71xaxqhrpbhgaSGWblAqJ4/GOdTgjWRBKxM8Tw==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-android-arm64",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1385,13 +1581,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-ZAZk0N8smiFe/ka4JSevY+vLDMnfXktX1oPZEzQIlZf984QENwz21DXP3KJldmL9T2XSDPNsjaEuaEBt2hyYzA==",
+      "integrity": "sha512-ksu0e+X185COmThzasI5fxhR25o2uRUdsLtMpiAgXWSY5zxLbz9Mu+SQ4lRsSHnUHqi29HYeZXOSMZGT00aorQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-darwin-arm64",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1399,13 +1596,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-xXbITaaMA8H5q7TqGbPRrg1Jm03s2ziLfE5MV6QjGe2UYNxy5tn1zpfvoQmFl5qwHhK4t5jCYvOgaDFwHEwc9w==",
+      "integrity": "sha512-1BJPex6tudFE8Y6vsW8U1Iq3xBY1IjuNPpzd8oCfjAfuhiUkjcQibNgHcxZSNiex8dnaw8rr7XetxlbMIp+jQQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-darwin-x64",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1413,13 +1611,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-LEdjrqh78mX/uttsYCxPJ7hx5HttHuCWs5RIFlEdhChiP/ypH5ICJbF23EoMZ12Iz58qMnKk298/X9xwOP0lTw==",
+      "integrity": "sha512-MP3riT0sQAzfFEiX1Dau2gcOl/bbvQLpKpe1Hq0ToZdrEZVglz0W1brPlDPYtTc7Oyg+gSGS1alz0tY2qOpTcg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-freebsd-x64",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1427,13 +1626,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-cpoTw5SfarPBNqHo5fC/b1bF0uouSUNzoKXLilD8DEs+/B+5sbyWlRdA66dRyLodXHs41OW02QEw+g7XctAshQ==",
+      "integrity": "sha512-5CqVV2foaL68gI40ESe0SYMxyOwcqfP0Pp3PqQendnUuH7+gjZR+jv3zVFI8gUP8iqoU4EeQgCX0+1DDPLoynA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-arm-gnueabihf",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1441,13 +1641,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-hG7V+JCk4n30FvNNsSMd7ROM6Tx66+zuOg/2Ip1loFuVbpWEhGQQK7ZdDFixpJhHPUIsdyJfqzZ1L28xC6eV1w==",
+      "integrity": "sha512-mUGtKb2uyi96Bhsdn3pfx9SRF7AEUmZHjRC9guZl4GVz4RIp3Wp92HoIMHZGrn6fvSyBQCN635QwupgOn/gXjg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-arm-musleabihf",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1455,13 +1656,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-xjc8QwvOeogva6+7lNXlJW5OzQfFRG7dhnzDOMehHSoIABO5MUF9resXDwKBKX4ySJSkvCTZXnI9HUc9fNYQPQ==",
+      "integrity": "sha512-p8zAcgVeKXa+V4q5+3x/VwTpyuE9618GaOyamUYjjvy8iAYaVXGg1zOxKisRqqMoXMjFwBOkk9Zasb2+mmK78Q==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-arm64-gnu",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1469,13 +1671,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-Q6GnE7snPVS2fbJu7/CBpERM6kjPiWGoxhFeSGf8g3vBUEmrSmZ4nwG5inju0LTMpZTLN0djNlMFoAwob9hmMg==",
+      "integrity": "sha512-zWr9H7hDK0NcjITzPjhiFzmnp7rbjrC+v3IAkw4j5FF5WY6IA6x3dFpFVq59SASSLCA5gE62LINAdZAKv+kzNA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-arm64-musl",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1483,13 +1686,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-gh8KZuFl+EhQ91k9mjom6fUXrr7zBw6XSf/CNLSCiHSTUUkPbnTYHOU7FxFYmdMWOi7ZjT4N9qBDIYQr2UpigA==",
+      "integrity": "sha512-ZPfi0ukNIYcJ4/rTxMQoD5XzbBqfrk3+Evk/yYsglnD5J6Hjsl8o2dqQiJBz5BYSTL1QgwEaP2fB4r+EPF5OFw==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-ppc64-gnu",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1497,13 +1701,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-55HK67esIoxOqIGqDJSAUUxLG3hgNsBiCJG8twNU0DVfTvis3EpQ93pR8ooZ5JCN24J22ln21n9sAfnQ/G4Rvw==",
+      "integrity": "sha512-g8zY26JRoZxJIZvYTb2u9xP9JvAv4qyonzwZ+hClIaP7vajkxxBwoeeErmmXZHLXO2M2SR0fk2ZN+qdpWPKOKQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-riscv64-gnu",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1511,13 +1716,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-gdMxVJVH8gXa+mhNT9SKodIkdaebCyICXGmhQ5N6Cpxu58p7i/yixjWPc/PyNub90+m8sX8XaM26BwQ1FtQU6w==",
+      "integrity": "sha512-pK4vHAengEEHCYdN0CGRuWIa9L7i+P9DQTQu2zo6DUDQumAI8WwH0KwU3FmR1Z7ialnFVCL+KGfhiN2XxOg8HA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-riscv64-musl",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1525,13 +1731,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-KaARgePY7ZlgqRkenkDH1wL0M6dkKY5UjBwjquq9600HNso0OHwjD6KoDzdAyovmFutuUUJnHbzQ/rxHcLVCUA==",
+      "integrity": "sha512-h5Q7RRZHFlEWOHp4SVbZ0fqvwVkA5ZT0Ce9iSEkqomDhmg4xEbQ8lHSgvjtwCS4BYKj+y9GncJGFmCkhtrdcOQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-s390x-gnu",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1539,13 +1746,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-faPvpB+4Vv3n7jEO4++tiNLLNle3Z0toI/d8R69W0FC3R20+IRGI+jzuAh79ufscVYgr9rMxQGWrhzEtBXTZqA==",
+      "integrity": "sha512-o8/Jm2eb0tbbjQ5GsPDziP/ZlS16v8RTG1/iJtMICAAnGQWIEuB+fduXAyMQT9MNbv15ZZcd0K2V4G8hOVoAbA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-linux-x64-musl",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1553,13 +1761,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-Xdur5WpNWCjVI4S2euHLbvVSOPtHk0sZ3ubZ8Zlolf0MUCtSfxy2PDsicsxjc4CYAHLWHj1lI2JKkfnkCgXp0A==",
+      "integrity": "sha512-EBM20brV5TYP+VrnNpD9oYExnIlWECiiIa/pArvxecN1KDYJnzhXT0MDWswhOLWW0uVDvrPesP4n4QaF3rPpgg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-openharmony-arm64",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1567,13 +1776,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-dr3nwWEc/o3TstMD2alL2x7uB6N6O0G0QC0jHQdtZGl5uJZuwbg82pknODdUi7ofCdJiEaSrzf5D2p5T20CV1Q==",
+      "integrity": "sha512-0AZbh43xKI1dcfcH68QQMe+8yJ55D5Jo9vg/XpTs/3wbU3QIGoR8TMidxvf6hFjM7T5KIV6Nfky1jPwMfugFpg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-win32-arm64-msvc",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1581,13 +1791,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-oBXszqxltt5PGb0DJVfOEfA+f2f7+0Vur4NRy4QWywyLRz/B6vUAx/kQr51GcjbIVS8pk+E9SqUMj44LJvz4Lw==",
+      "integrity": "sha512-DrHJ4it3omonGKX1+g9D7wEivQ205I0bQeTzhNW1a2ncWs2djmKRKgqgpU6EoMfu+AQyfinCFIQyBrpfFO930A==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-win32-ia32-msvc",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1595,13 +1806,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-uSAHZTXDi9/PWAdXmzcChAb+3LzJmj3PVAH5BS5atfAbPl5aElUHPoSUVppNi43uhDZnfDuM4klF0aZ2RBX65A==",
+      "integrity": "sha512-6nTDCf5stVCWVWv0C3FoNLB5av3IR8gZWDSvojDX/xnidCkUr1ePGpmyepGBLgQLRBYhYMfTmDI4rx2jUbizQw==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@oxlint/binding-win32-x64-msvc",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1609,13 +1821,14 @@
         "type": "git",
         "directory": "npm/oxlint"
       },
-      "integrity": "sha512-zLJxu29XS+qosbfcKiwCap8tuHmSpGAWY3HYKSg60rd4xaEOucVqqlJaU6Ee60zPivahQGOHrfKxro5n5p59ww==",
+      "integrity": "sha512-kWNPpX2Nw06c4QrxmGVW6tv2a0oIw0DcoBjLXF6JFTDMdPjAuCCDgMUSzOGnXVJ5GviZvONUe+5igZDnIIZqkg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-android-arm-eabi",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1623,13 +1836,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==",
+      "integrity": "sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-android-arm64",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1637,13 +1851,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-5lifIO+b/prcM9sx/bkPN4w6UEToEfQ3gjhx0+0neuL+dkYskI792CfAq03T51jc8JFcaYXs2hi3l8RjiH/VWQ==",
+      "integrity": "sha512-ZGDeOW5VTJjqNGBccaRLQ2xCU8FmeZ/7uKLGt8ud2CrhCtOf77ejZvVqifZPfKDtVd3DLC+zRYuRj3VDpFcGbw==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-darwin-arm64",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1651,13 +1866,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-RCgxTI4AJQxhVF//BI3ImQOsXTHrF4Eg+f99jBy8WoETA2kSEGFxpnrVmW0leQq/2aBR4R5AC6csmy3rc66e3Q==",
+      "integrity": "sha512-rLXMSLD/YiQp+rvjB8lQZXILCLvt1fXTUkHF72tkCo0YaKA4zHD/L3KltDIWybiiFCixlfFeZxcC/wNnTNRzuA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-darwin-x64",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1665,13 +1881,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-zNPJVVPUaDEj+L0lImoK3rFv2b+Z5gNijI6DWu/fcD3/1TfmRXKb9ZyxbSN+2AhlctqjbNzUvCsMa+EBhnEM4Q==",
+      "integrity": "sha512-0jj1HVC0M+ofl/6/URm/LtD3YvOhyUsVjBtVvJyaNE4OAY8xLTz7M0+25YxHTPV/ryiAyEvGOSv1HTnUNd2DXQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-freebsd-x64",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1679,13 +1896,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-upP6g7ZIRy5by1RDQ/EphHIdJ5xK0eUD7sUgfZFWJ49s4XdbYsIvIlAPtrFpayR70Hhf9J22lb4Pm8/9FhrZmg==",
+      "integrity": "sha512-pkyga8EVQe6g6JlPm8Qsx1UQSPKKV56b3FsZi7Gwm6ojrZYgsuxiqLsFlFmTT3yy3IqIJKgG+NHfUwocCtODxg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-linux-arm-gnueabihf",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1693,13 +1911,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-SAX5C5+poMLCxu8dkPF6h5yst40rkzs+9Y3cbPn2OFSydmHjAEprrGi64zGgnYyPIVZfdGUFqJ2fJbfbnHI+mA==",
+      "integrity": "sha512-rZmS50ekyXBRBIiVCIV1PJT/JBnaON/5wTHJprgz1vXGo8c+MsFviaR0BV9oveelE+uc1pg3cW/nPBrTAk7lgQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-linux-arm64-gnu",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1707,13 +1926,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-nwHqdlRZS6GWBef3dG5/pMY6RNTBBUjj7s0Da+m6xsFpe7jx6IC46SLZcCu8f46JOfCovZmwnrz51EzGE+7Fyw==",
+      "integrity": "sha512-vvm+sVfYdnlvOS4dnwQcbb073UofKXT/zKkexXfOpo1JvYfLjQZypfQoKNLCmuft1+T4uvcNvmJKVAPox2gXbQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-linux-arm64-musl",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1721,13 +1941,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-Gr78X2ur/AgLCkmZgHffk/FerIX8S5zb/eII4bCcvJo0ANzeXhTShahdNbpnY6bpiszIAgIfiuKS9ziziWsamw==",
+      "integrity": "sha512-JSgb8j4QgWrgy7jAahyXi9rzDO7NBWVcUsuQXm+D7EDMii26mmUzPgHdEHkHuSioRPMr294zYw6lE7biBM70wQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-linux-ppc64-gnu",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1735,13 +1956,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-o9Wcn8nWrsQasaBRYM4d//FwhlBsTJYWkPVlhlt6FwzpwEoovY4IopRZjk5Fq3+ntRuSDORJjF/nA8sFeF2q6w==",
+      "integrity": "sha512-czYIoOm19bvWk25s7SANOyC7qVQsOXY53jB9qS2T78cR01JtuK4L0XITSatoc+/35HnigrKFIA/aIhzhm/TvTA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-linux-s390x-gnu",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1749,13 +1971,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-UDWu4jkVcx2kiBKm3Ec//4lVCbeTWj8gmJ9SyLWCdLWtTlyq7fQVeVV/14nXvRtSLErvJ2+yA/Ux5taS31Y17Q==",
+      "integrity": "sha512-RIlcvgIY44YYm+BpfnMjA8q99+5mXB+ZCmD51hQgva4Hvly1sGxsMEvfYdW+dVlxlvw2xkW7u2LrxSK1MP/ofA==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-linux-x64-musl",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1763,13 +1986,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-8B+ofyQZ7/aCmkqnyMonPr5zKLqMVNczhRGFNtdIuItiwNn8iQWJawMq2E58r7bxD1XEbtRRsULY/eCWwZQ01Q==",
+      "integrity": "sha512-kdjVQjMca17YQINBABfgA8VTjD+T99DEtIqvRfb7RSOuzNu1L0X7SqPJ05uAVkMX9U3TddfWB4dGiBhNwZo1jg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-openharmony-arm64",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1777,13 +2001,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-TlD0FSZaC7o2B4NCe9V5N11ugTnhzTM9ksj4sgRLvrKosDzjEkvlsTX3ehkw4ZlPv8AADimZZTvJGEa16pfXug==",
+      "integrity": "sha512-MuRe65OibGqW1SaXKIZHnnVqMYlbXeSWZyHs5eKjCDVtY/iQGNsK8Tuz2DphcZI9XXBKccpEPQXw2tFwoPmgHQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-win32-arm64-msvc",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1791,13 +2016,14 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-8adGMrNtrdzi2WD1ozhYapER59gD8Q/DV6SCKJlyG2HqULPdeQUBvMa33lTsiEYwIqTZUaIU2MmvPp5f1wbtXA==",
+      "integrity": "sha512-69FF2FOqQQRH/HOyqBmhYrjc9bm4nJC78xT4dd+CBtulJR7Srzo1wDAzonfR3aPR9F1BMINQPI4ktAZ9genu7A==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@rolldown/binding-win32-x64-msvc",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -1805,9 +2031,10 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-rIMjtESdXJCIoOiUTroQ1Y1rjVDZkuUVRUxs3APX2vNv175D7TDWvzdELiIhzGq9cUNUFat+co+PTmPHPqSREg==",
+      "integrity": "sha512-I2xXFSIQL7tWyHfSSlDvzPH/wi9dF4vUNtMjKwQHQxCenDcRKeOjPNquunqPk6hbHDMkMp5nsz3laQ6WXU0Kig==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "@typescript/typescript-aix-ppc64",
@@ -2142,18 +2369,21 @@
     },
     {
       "name": "brace-expansion",
-      "version": "5.1.4",
+      "version": "5.1.5",
       "scope": "development",
       "license": "MIT",
       "source": {
         "type": "git",
         "url": "git+https://github.com/juliangruber/brace-expansion.git"
       },
-      "integrity": "sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==",
+      "integrity": "sha512-+yXzsV+RwvCAGqV8W0WILg2cuoFtwpbbgup8JMlffopXf4sr/IJIewUK3tzaoO7oapMGKT4OEBFOh6bvxIy3rA==",
       "lifecycleScripts": {
         "prepare": "tshy"
       },
-      "maintenance": "Reviewed 2026-12-07 against exact registry metadata, locked integrity, dependency edges and installation hooks. Installation hooks remain disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "balanced-match": "^4.0.2"
+      }
     },
     {
       "name": "chalk",
@@ -2284,13 +2514,18 @@
     },
     {
       "name": "electron",
-      "version": "45.5.0",
+      "version": "45.8.0",
       "scope": "development",
       "license": "MIT",
       "source": "https://github.com/electron/electron",
-      "integrity": "sha512-rBQ0Czu1Qrtrs6Fygq7Qtfcgkhpt79SylMkaFb1AhtXItdxh0Wq3ERQoPfBYECYf+FxptAiXKCZ7p+H/39CWIA==",
+      "integrity": "sha512-gbNQuhxd9nqOG43MJyKs2AXjFuPlDcD3mVQAz/k6/fKuwV0xvKl8J4bikC/+b483WCcH/uy+RXtgw6BJ0k/mTQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed exact registry metadata and integrity on 2026-11-25. Installation hooks disabled."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@electron-internal/extract-zip": "^1.0.1",
+        "@electron/get": "^5.0.0",
+        "@types/node": "^24.9.0"
+      }
     },
     {
       "name": "environment",
@@ -2317,16 +2552,16 @@
     },
     {
       "name": "es-toolkit",
-      "version": "1.53.2",
+      "version": "1.54.0",
       "scope": "development",
       "license": "MIT",
       "source": {
         "type": "git",
         "url": "https://github.com/toss/es-toolkit.git"
       },
-      "integrity": "sha512-iUqZ+NlwH4jUgRmXZUxFBsV/9762TQEa1O4IXLFBmDEjVHScBytKuseX23I0+v9ShZ5MYxEx6WKNzm6IPnex8g==",
+      "integrity": "sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-17: exact registry integrity, installed source/license, dependency edges, Node 24 compatibility and installation hooks inspected. Lifecycle scripts remain disabled. Compatible transitive refresh; no new direct dependency. Development tooling only; native platform acceptance remains separate."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "escape-string-regexp",
@@ -2731,18 +2966,18 @@
     },
     {
       "name": "lru-cache",
-      "version": "11.5.4",
+      "version": "11.6.0",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "git+ssh://git@github.com/isaacs/node-lru-cache.git"
       },
-      "integrity": "sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw==",
+      "integrity": "sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ==",
       "lifecycleScripts": {
         "prepare": "tshy && bash scripts/build.sh"
       },
-      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "mimic-fn",
@@ -2864,33 +3099,19 @@
     },
     {
       "name": "undici",
-      "version": "6.29.1",
+      "version": "7.30.5",
       "scope": "development",
       "license": "MIT",
       "source": {
         "type": "git",
         "url": "git+https://github.com/nodejs/undici.git"
       },
-      "integrity": "sha512-EvRlUt/QqAEvXdQeRMYUfwOQsfzpDztykrG2owGEE/rBOBoYv9uF39ZzsNDh4lTFHhTr2XOZjKkYgueD12ZmGA==",
+      "integrity": "sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==",
       "lifecycleScripts": {
         "prepare": "husky && node ./scripts/platform-shell.js"
       },
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
-    },
-    {
-      "name": "undici",
-      "version": "7.30.2",
-      "scope": "development",
-      "license": "MIT",
-      "source": {
-        "type": "git",
-        "url": "git+https://github.com/nodejs/undici.git"
-      },
-      "integrity": "sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==",
-      "lifecycleScripts": {
-        "prepare": "husky && node ./scripts/platform-shell.js"
-      },
-      "maintenance": "Reviewed 2026-11-17: exact registry integrity, installed source/license, dependency edges, Node 24 compatibility and installation hooks inspected. Lifecycle scripts remain disabled. Compatible transitive refresh; no new direct dependency. Development tooling only; native platform acceptance remains separate."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "optional": true
     },
     {
       "name": "nopt",
@@ -3386,16 +3607,16 @@
     },
     {
       "name": "ws",
-      "version": "8.23.1",
+      "version": "8.23.3",
       "scope": "development",
       "license": "MIT",
       "source": {
         "type": "git",
         "url": "git+https://github.com/websockets/ws.git"
       },
-      "integrity": "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==",
+      "integrity": "sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "xmlbuilder",
@@ -3412,18 +3633,18 @@
     },
     {
       "name": "yargs-parser",
-      "version": "22.0.0",
+      "version": "22.0.1",
       "scope": "development",
       "license": "ISC",
       "source": {
         "type": "git",
         "url": "https://github.com/yargs/yargs-parser.git"
       },
-      "integrity": "sha512-rwu/ClNdSMpkSrUb+d6BRsSkLUq1fmfsY6TOpYzTwvwkg1/NRG85KBy3kq++A8LKQwX6lsu+aWad+2khvuXrqw==",
+      "integrity": "sha512-gkUDz4TQOR0uDZku22nSnyeaCEpfoKlTKLGH1T5dpNU25rDX185GjC0y2xupfLAX0V+cxwjAoqREmh9XWqv5vQ==",
       "lifecycleScripts": {
         "prepare": "npm run compile"
       },
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     },
     {
       "name": "yoga-layout",
@@ -3440,7 +3661,7 @@
     },
     {
       "name": "@rolldown/binding-wasm32-wasi",
-      "version": "1.3.4",
+      "version": "1.5.1",
       "scope": "development",
       "license": "MIT",
       "source": {
@@ -3448,9 +3669,13 @@
         "type": "git",
         "directory": "packages/rolldown"
       },
-      "integrity": "sha512-jwO8P3o53ygo7b5061B7BeaJ1BGv3BKZ6jroFdw/01qWry7Z+qNBlDvulzbTle5s/A0Fc1FRgsTxrke9DvsSbA==",
+      "integrity": "sha512-Uo9BtMJVVStHrMSkvo2Q2vzPt5lfpUyQe1QYP9qBQhJP2uYmJNrCY+uZjoc79qSJS3b7zDZKgXAWjS0nbqrQqg==",
       "lifecycleScripts": {},
-      "maintenance": "Reviewed 2026-11-26 against the exact registry manifest, source, license, dependency edges, install hooks and integrity. The Linux x64 build uses the corresponding native Rolldown binding."
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled.",
+      "dependencies": {
+        "@oxc-project/types": "0.163.0"
+      },
+      "optional": true
     },
     {
       "name": "napi-windows-process-start-time",
@@ -3464,6 +3689,21 @@
       "lifecycleScripts": {},
       "scope": "development native artifact",
       "maintenance": "Reviewed 2026-11-26. Vite's optional Windows x64 and ARM64 process creation time helper, shipped as a prebuilt N-API addon with no install hooks."
+    },
+    {
+      "name": "undici",
+      "version": "6.29.2",
+      "scope": "development",
+      "license": "MIT",
+      "source": {
+        "type": "git",
+        "url": "git+https://github.com/nodejs/undici.git"
+      },
+      "integrity": "sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==",
+      "lifecycleScripts": {
+        "prepare": "husky && node ./scripts/platform-shell.js"
+      },
+      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-16. Install scripts disabled."
     }
   ],
   "productionTree": [
@@ -3669,7 +3909,7 @@
     },
     {
       "name": "@noble/hashes",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "dependencies": {},
       "optionalDependencies": {},
       "optional": false,
@@ -3963,5 +4203,20 @@
       "verifiedAttestations": 62
     },
     "previousChecksFailure": "npm returned a malformed attestation response for the former Linux oxlint binding on both hosted attempts. Local signature verification passed with the updated binding."
+  },
+  "dependencyRefresh20261216": {
+    "date": "2026-12-16",
+    "node": "v24.22.3",
+    "scope": "Updated the pinned browser hashing library and compatible web, desktop and validation tooling. Compared the exact locked artifacts with npm registry manifests, sources, licenses, dependency edges and install hooks. The frozen install kept dependency lifecycle scripts disabled. Linux x64 uses the native Rolldown binding. Optional artifacts for other platforms are recorded from their registry metadata.",
+    "advisoryAudit": {
+      "command": "npm run audit:dependencies",
+      "vulnerabilities": 0
+    },
+    "signatureAudit": {
+      "command": "npm run audit:signatures",
+      "platform": "Linux x64",
+      "verifiedRegistrySignatures": 176,
+      "verifiedAttestations": 64
+    }
   }
 }

@@ -383,6 +383,15 @@ test("reconciliation and bank imports retain account context across links and de
       { page: "reconcile", account: "business-4.bank" },
       { page: "reconcile", account: "business-4.bank", through: "2026-09-30" },
       { page: "imports", view: "bank", account: "business-4.bank" },
+      {
+        page: "imports",
+        view: "bank",
+        book: "business-4",
+        account: "business-4.bank",
+        from: "2026-09-01",
+        through: "2026-09-30",
+        record: "saved-statement",
+      },
     ] satisfies Route[]) {
       const url = new URL(routeHref(route, base), base);
       assert.deepEqual(readRoute(url), route);
@@ -399,6 +408,14 @@ test("reconciliation and bank imports retain account context across links and de
   ]) {
     assert.equal(readRoute(new URL(`https://example.test/?${query}`)).account, undefined);
   }
+  assert.deepEqual(
+    readRoute(
+      new URL(
+        "https://example.test/?page=imports&view=export&book=household&from=2026-09-01&through=2026-09-30",
+      ),
+    ),
+    { page: "imports", view: "export" },
+  );
   assert.deepEqual(
     readRoute(
       new URL("https://example.test/?page=reconcile&account=business-4.bank&through=2026-02-30"),

@@ -102,10 +102,15 @@ Run `npm test -- import-settings imports` for focused synthetic regressions and
 rule management, mapping fingerprints/reuse, manual edits, exact reviewed posting,
 reload and 1280/320px checks in Chromium/Firefox service and browser-only modes.
 
+When Monthly review opens Imports, rows are filtered to the selected book and
+month. The full source and review exports remain available. **Clear review
+filters** returns to the account's full statement history.
+
+**Next unresolved row** opens its editor. **Add and review next** stages that
+decision and opens the next row without posting either one. Save the reviewed
+rows when ready.
+
 Row review shows persisted resolved/total progress; linked, posted and skipped
-rows count as resolved. Staged decisions remain unsaved and do not increase that
-count. **Next unresolved row** changes the table page and focuses the row’s real
-**Review row** button, skipping staged decisions. It neither opens a posting nor
-saves a decision. After a file is fully resolved, a link offers another pending
-saved file within the current account filter (or any account with All accounts),
-retaining that file’s own account and batch identity.
+rows count as resolved. The next-row controls skip staged decisions. Once the
+shown rows are resolved, a link offers another file needing review within the
+current filters and retains that file's account and identity.

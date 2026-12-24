@@ -1,4 +1,10 @@
-import type { Entry, FinancialCommand, State } from "./domain.js";
+import {
+  inRange,
+  type DateRange,
+  type Entry,
+  type FinancialCommand,
+  type State,
+} from "./domain.js";
 import { paymentAccount, paymentMovement } from "./accounts.js";
 import { canonical, check, id, integer, object, text, timestamp } from "./validation.js";
 import { normalizeCsv, validateMapping, type CsvMapping, type CsvRow } from "./csv.js";
@@ -68,7 +74,7 @@ export function importDecisions(state: State): DecisionMap {
   return result;
 }
 /** Counts need only saved outcomes; duplicate/conflict classification remains unresolved. */
-export function unresolvedImportCounts(state: State): Map<string, number> {
+export function unresolvedImportCounts(state: State, range: DateRange = {}): Map<string, number> {
   const decisions = importDecisions(state);
   const canceled = new Set(state.voids.map((v) => v.targetId));
   const activeEntries = new Set(
@@ -78,6 +84,7 @@ export function unresolvedImportCounts(state: State): Map<string, number> {
     state.imports.map((batch) => [
       batch.id,
       batch.rows.filter((row) => {
+        if (!importRowInRange(batch, row, range)) return false;
         const own = decisions.get(rowKey(batch, row));
         return !(
           own?.action === "skip" ||
@@ -88,6 +95,9 @@ export function unresolvedImportCounts(state: State): Map<string, number> {
       }).length,
     ]),
   );
+}
+export function importRowInRange(batch: ImportBatch, row: CsvRow, range: DateRange) {
+  return inRange(row.date || batch.recordedAt.slice(0, 10), range);
 }
 export function queuedMatchDecisions(
   state: State,

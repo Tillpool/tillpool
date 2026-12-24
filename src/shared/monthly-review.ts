@@ -1,6 +1,6 @@
 import { accountBalance, type State } from "./domain.js";
 import { openingFor, paymentAccounts } from "./accounts.js";
-import { importDecisions, rowStatus } from "./imports.js";
+import { unresolvedImportCounts } from "./imports.js";
 import { monthEnd } from "./period-close.js";
 import { activeReconciliations, statementEntries } from "./reconciliation.js";
 import {
@@ -21,19 +21,13 @@ export function monthlyReviewSummary(state: State, book: string, month: string) 
       through,
       activity: "all",
     }),
-    decisions = importDecisions(state),
+    counts = unresolvedImportCounts(state, { from, through }),
     pendingByAccount = new Map<string, number>();
   for (const batch of state.imports) {
-    if (state.accounts.find((a) => a.id === batch.accountId)?.bookId !== book) continue;
-    for (const row of batch.rows) {
-      const date = row.date || batch.recordedAt.slice(0, 10);
-      if (
-        date >= from &&
-        date <= through &&
-        !["linked", "posted", "skipped"].includes(rowStatus(state, batch, row, decisions).kind)
-      )
-        pendingByAccount.set(batch.accountId, (pendingByAccount.get(batch.accountId) ?? 0) + 1);
-    }
+    pendingByAccount.set(
+      batch.accountId,
+      (pendingByAccount.get(batch.accountId) ?? 0) + (counts.get(batch.id) ?? 0),
+    );
   }
   const active = activeReconciliations(state),
     inbox = workspaceData(state).inbox.filter((i) => i.status === "new");

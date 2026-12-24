@@ -234,7 +234,7 @@ function Review({
               Review this book's inbox ({summary.inboxCount})
             </RouteLink>
             <RouteLink
-              route={{ page: "imports", view: "bank", account: importAccount }}
+              route={{ page: "imports", view: "bank", account: importAccount, book, from, through }}
               navigate={navigate}
             >
               Unresolved import rows ({summary.pendingImports})
@@ -324,7 +324,14 @@ function Review({
                         )}
                         {a.pendingImports > 0 && (
                           <RouteLink
-                            route={{ page: "imports", view: "bank", account: a.account.id }}
+                            route={{
+                              page: "imports",
+                              view: "bank",
+                              account: a.account.id,
+                              book,
+                              from,
+                              through,
+                            }}
                             navigate={navigate}
                           >
                             Review {a.pendingImports} import rows
@@ -381,6 +388,12 @@ function Review({
             <Field label="Review notes">
               <textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
             </Field>
+            {!closed && summary.pendingImports > 0 && (
+              <p className="quiet">
+                If you close with unresolved import rows, reopen this month before posting those
+                rows into it.
+              </p>
+            )}
             <div className="form-footer">
               <button type="button" className="secondary" onClick={() => void save()}>
                 Save checklist

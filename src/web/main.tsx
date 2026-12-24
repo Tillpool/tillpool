@@ -889,9 +889,10 @@ function App({
                 view={route.view ?? "start"}
                 accountId={route.account}
                 batchId={route.record}
+                importScope={{ book: route.book, from: route.from, through: route.through }}
                 onAccountChange={(account) =>
                   changeRoute(
-                    { page: "imports", view: "bank", account: account || undefined },
+                    { ...route, account: account || undefined, record: undefined },
                     { update: true },
                   )
                 }
@@ -1029,7 +1030,6 @@ function App({
                 state={workspace.state}
                 busy={busy}
                 submit={execute}
-                openImports={(account) => changeRoute({ page: "imports", view: "bank", account })}
               />
             ) : (
               <BackupPage

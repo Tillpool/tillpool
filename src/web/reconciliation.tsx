@@ -1,4 +1,4 @@
-import { rowStatus, importDecisions } from "../shared/imports.js";
+import { unresolvedImportCounts } from "../shared/imports.js";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   accountBalance,
@@ -20,7 +20,6 @@ import type { Route } from "./routes.js";
 import { RouteLink } from "./route-link.js";
 
 export function ReconciliationPage({
-  openImports,
   initial,
   state,
   busy,
@@ -28,7 +27,6 @@ export function ReconciliationPage({
   route,
   navigate,
 }: {
-  openImports: (accountId: string) => void;
   initial?: { endingBalance: string; entryIds: string[] };
   state: State;
   busy: boolean;
@@ -66,21 +64,10 @@ export function ReconciliationPage({
   }, [state, validAccount, accountId, through]);
   const pendingImports = useMemo(() => {
     if (!validAccount) return 0;
-    const importReviews = importDecisions(state);
+    const counts = unresolvedImportCounts(state, { through });
     return state.imports
       .filter((b) => b.accountId === accountId)
-      .reduce(
-        (count, b) =>
-          count +
-          b.rows.filter(
-            (r) =>
-              (!r.date || r.date <= through) &&
-              ["pending", "rejected", "conflict", "duplicate"].includes(
-                rowStatus(state, b, r, importReviews).kind,
-              ),
-          ).length,
-        0,
-      );
+      .reduce((count, batch) => count + (counts.get(batch.id) ?? 0), 0);
   }, [state, validAccount, accountId, through]);
   const active = useMemo(
     () => (validAccount ? activeReconciliations(state, accountId) : []),
@@ -169,9 +156,13 @@ export function ReconciliationPage({
       {pendingImports > 0 && (
         <p className="alert">
           {pendingImports} imported rows for this account still need review.
-          <button type="button" disabled={busy} onClick={() => openImports(accountId)}>
+          <RouteLink
+            route={{ page: "imports", view: "bank", account: accountId, through }}
+            navigate={navigate}
+            disabled={busy}
+          >
             Open Imports
-          </button>
+          </RouteLink>
         </p>
       )}
       <form onSubmit={(e) => void post(e)}>

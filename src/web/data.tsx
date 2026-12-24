@@ -18,6 +18,7 @@ export function DataPage({
   onView,
   accountId,
   batchId,
+  importScope,
   onAccountChange,
   browse,
 }: {
@@ -31,6 +32,7 @@ export function DataPage({
   onView: (view: "start" | NonNullable<Route["view"]>) => void;
   accountId?: string;
   batchId?: string;
+  importScope?: Pick<Route, "book" | "from" | "through">;
   onAccountChange: (accountId: string) => void;
   browse: (route: Route) => void;
 }) {
@@ -122,13 +124,14 @@ export function DataPage({
           </div>
           <ImportsPage
             workspaceKey={workspaceKey}
-            key={`${accountId ?? "all"}:${batchId ?? "default"}`}
+            key={`${accountId ?? "all"}:${batchId ?? "default"}:${importScope?.book ?? ""}:${importScope?.from ?? ""}:${importScope?.through ?? ""}`}
             state={state}
             busy={busy}
             submit={submit}
             run={run}
             accountId={accountId}
             batchId={batchId}
+            scope={importScope}
             onAccountChange={onAccountChange}
             browse={browse}
           />

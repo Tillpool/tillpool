@@ -32,7 +32,9 @@ selected month-end date, or imports for that exact account.
 Unresolved imports follow their current row status, including duplicates,
 conflicts, invalid rows and links to subsequently voided transactions. Undated
 rows use their file's intake date. The overall import action opens an account
-that actually has unresolved rows; each account also has its own action. Inbox
+that actually has unresolved rows; each account also has its own action. Import
+handoffs keep the selected book, account and month. The import page carries the
+month end into reconciliation and links back to the same monthly review. Inbox
 links show the selected book's current backlog across all dates. Unassigned
 items are counted separately with a link to the full inbox.
 

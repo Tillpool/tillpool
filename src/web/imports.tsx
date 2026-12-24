@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { money, type State, type Command } from "../shared/domain.js";
+import { money, type State, type Command, type DateRange } from "../shared/domain.js";
 import { checksum } from "../shared/backup.js";
 import {
   parseCsv,
@@ -11,6 +11,7 @@ import {
 } from "../shared/csv.js";
 import {
   importDecisions,
+  importRowInRange,
   unresolvedImportCounts,
   rowStatus,
   sameImport,
@@ -38,6 +39,7 @@ export function ImportsPage({
   run,
   accountId = "",
   batchId,
+  scope = {},
   onAccountChange,
   browse,
 }: {
@@ -48,15 +50,26 @@ export function ImportsPage({
   run: Run;
   accountId?: string;
   batchId?: string;
+  scope?: Pick<Route, "book" | "from" | "through">;
   onAccountChange: (accountId: string) => void;
   browse: (route: Route) => void;
 }) {
-  const accounts = paymentAccounts(state);
+  const { book, from, through } = scope;
+  const range = useMemo(() => ({ from, through }), [from, through]);
+  const hasDates = !!(from || through);
+  const bookName = state.books.find((candidate) => candidate.id === book)?.name;
+  const accounts = paymentAccounts(state, book);
   const unavailable = !!accountId && !accounts.some((account) => account.id === accountId);
-  const files = state.imports.filter((file) => !accountId || file.accountId === accountId);
-  const counts = useMemo(() => unresolvedImportCounts(state), [state]);
+  const accountIds = new Set(accounts.map((a) => a.id));
+  const accountFiles = state.imports.filter((file) =>
+    accountId ? file.accountId === accountId && !unavailable : accountIds.has(file.accountId),
+  );
+  const files = hasDates
+    ? accountFiles.filter((file) => file.rows.some((row) => importRowInRange(file, row, range)))
+    : accountFiles;
+  const counts = useMemo(() => unresolvedImportCounts(state, range), [state, range]);
   const needsReview = (file: ImportBatch) => (counts.get(file.id) ?? 0) > 0;
-  const [upload, setUpload] = useState(!batchId && files.length === 0),
+  const [upload, setUpload] = useState(!batchId && accountFiles.length === 0),
     [selected, setSelected] = useState<{
       id: string;
       accountId: string;
@@ -69,7 +82,7 @@ export function ImportsPage({
       ? (state.imports.find((b) => b.id === selected.id) ?? sameImport(state, selected))
       : undefined;
   const batch =
-    chosen && (!accountId || chosen.accountId === accountId)
+    chosen && accountIds.has(chosen.accountId) && (!accountId || chosen.accountId === accountId)
       ? chosen
       : batchId
         ? undefined
@@ -79,7 +92,11 @@ export function ImportsPage({
     <>
       <div className="page-heading heading-row">
         <h2>Bank statement import</h2>
-        <button className="secondary" disabled={busy} onClick={() => setUpload(!upload)}>
+        <button
+          className="secondary"
+          disabled={busy || !accounts.length}
+          onClick={() => setUpload(!upload)}
+        >
           {upload ? "Close file preview" : "Import CSV / TSV"}
         </button>
       </div>
@@ -90,7 +107,7 @@ export function ImportsPage({
             disabled={busy}
             onChange={(e) => onAccountChange(e.target.value)}
           >
-            <option value="">All accounts</option>
+            <option value="">{bookName ? `All accounts in ${bookName}` : "All accounts"}</option>
             {unavailable && <option value={accountId}>Unavailable account</option>}
             {accounts.map((account) => (
               <option key={account.id} value={account.id}>
@@ -100,18 +117,53 @@ export function ImportsPage({
           </select>
         </Field>
         {accountId && !unavailable && (
-          <RouteLink route={{ page: "reconcile", account: accountId }} navigate={browse}>
+          <RouteLink
+            route={{ page: "reconcile", account: accountId, through: through || undefined }}
+            navigate={browse}
+          >
             Reconcile this account
           </RouteLink>
         )}
       </div>
-      {unavailable && (
-        <p role="alert">
-          This account is unavailable. Choose another account to import a statement.
-        </p>
+      {(book || hasDates) && (
+        <div className="reconcile-actions">
+          {hasDates && (
+            <span>
+              Statement rows {from && `from ${from}`}
+              {from && through && " "}
+              {through && `through ${through}`}
+            </span>
+          )}
+          {book && from && through && (
+            <RouteLink route={{ page: "monthly-review", book, from }} navigate={browse}>
+              Back to monthly review
+            </RouteLink>
+          )}
+          <RouteLink
+            route={{
+              page: "imports",
+              view: "bank",
+              account: accountId || undefined,
+              record: batchId,
+            }}
+            navigate={browse}
+          >
+            Clear review filters
+          </RouteLink>
+        </div>
       )}
-      {upload && !unavailable && (
+      {book && !bookName ? (
+        <p role="alert">This book is unavailable. Clear the review filters to continue.</p>
+      ) : (
+        unavailable && (
+          <p role="alert">
+            This account is unavailable. Choose another account to import a statement.
+          </p>
+        )
+      )}
+      {upload && !unavailable && accounts.length > 0 && (
         <ImportUpload
+          accounts={accounts}
           initialAccountId={accountId}
           state={state}
           busy={busy}
@@ -122,6 +174,7 @@ export function ImportsPage({
             browse({
               page: "imports",
               view: "bank",
+              ...scope,
               account: actual?.accountId ?? value.accountId,
               record: actual?.id ?? value.id,
             });
@@ -138,6 +191,7 @@ export function ImportsPage({
             key={batch.id}
             state={state}
             batch={batch}
+            range={range}
             busy={busy}
             submit={submit}
           />
@@ -148,6 +202,7 @@ export function ImportsPage({
               route={{
                 page: "imports",
                 view: "bank",
+                ...scope,
                 account: nextFile.accountId,
                 record: nextFile.id,
               }}
@@ -169,7 +224,11 @@ export function ImportsPage({
             continue.
           </p>
         ) : (
-          <p>No statement files saved{accountId ? " for this account" : ""} yet.</p>
+          <p>
+            {hasDates
+              ? "No saved statement rows in this date range."
+              : `No statement files saved${accountId ? " for this account" : ""} yet.`}
+          </p>
         ))}
       {!!files.length && (
         <section className="ledger-section">
@@ -184,7 +243,7 @@ export function ImportsPage({
               <thead>
                 <tr>
                   <th>File / account</th>
-                  <th>Rows</th>
+                  <th>{hasDates ? "Rows in range" : "Rows"}</th>
                   <th>Needs review</th>
                   <th>Recorded</th>
                   <th />
@@ -197,7 +256,11 @@ export function ImportsPage({
                       {b.fileName}
                       <small>{accountLabel(state, b.accountId)}</small>
                     </th>
-                    <td>{b.rows.length}</td>
+                    <td>
+                      {hasDates
+                        ? b.rows.filter((row) => importRowInRange(b, row, range)).length
+                        : b.rows.length}
+                    </td>
                     <td>{counts.get(b.id) ?? 0}</td>
                     <td className="date-cell">{b.recordedAt.slice(0, 10)}</td>
                     <td>
@@ -208,6 +271,7 @@ export function ImportsPage({
                           browse({
                             page: "imports",
                             view: "bank",
+                            ...scope,
                             account: b.accountId,
                             record: b.id,
                           });
@@ -234,6 +298,7 @@ export function ImportsPage({
   );
 }
 function ImportUpload({
+  accounts,
   state,
   busy,
   submit,
@@ -241,6 +306,7 @@ function ImportUpload({
   saved,
   initialAccountId,
 }: {
+  accounts: ReturnType<typeof paymentAccounts>;
   state: State;
   busy: boolean;
   submit: (c: Submission) => Promise<boolean>;
@@ -248,7 +314,7 @@ function ImportUpload({
   saved: (value: { id: string; accountId: string; sha256: string; mapping: CsvMapping }) => void;
   initialAccountId: string;
 }) {
-  const [accountId, setAccountId] = useState(initialAccountId || "household.bank"),
+  const [accountId, setAccountId] = useState(initialAccountId || accounts[0]!.id),
     [source, setSource] = useState(""),
     [name, setName] = useState("bank.csv"),
     [delimiter, setDelimiter] = useState<CsvMapping["delimiter"]>(","),
@@ -342,7 +408,7 @@ function ImportUpload({
               if (source) initialize(source, name, e.target.value);
             }}
           >
-            {paymentAccounts(state).map((a) => (
+            {accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {accountLabel(state, a.id)}
               </option>
@@ -606,12 +672,14 @@ function ImportReview({
   workspaceKey,
   state,
   batch,
+  range,
   busy,
   submit,
 }: {
   workspaceKey?: string;
   state: State;
   batch: ImportBatch;
+  range: DateRange;
   busy: boolean;
   submit: (c: Submission) => Promise<boolean>;
 }) {
@@ -619,27 +687,21 @@ function ImportReview({
     [editor, setEditor] = useState<number | null>(null),
     [reopen, setReopen] = useState<number | null>(null),
     [reason, setReason] = useState("");
-  const memory = useInboxListState(workspaceKey, `import:${batch.id}`);
+  const listKey =
+    range.from || range.through
+      ? `import:${batch.id}:${range.from ?? ""}:${range.through ?? ""}`
+      : `import:${batch.id}`;
+  const memory = useInboxListState(workspaceKey, listKey);
   const filter = memory.search === "pending" ? "pending" : "all";
   const page = Math.max(0, Math.floor(memory.count / 25) - 1);
   const setPage = (value: number) => memory.setCount((Math.max(0, value) + 1) * 25);
-  useReviewPosition(workspaceKey, `import:${batch.id}:${filter}:${page}`);
+  useReviewPosition(workspaceKey, `${listKey}:${filter}:${page}`);
   const commitPending = useRef<Extract<Command, { type: "import-review" }> | null>(null);
   const reopenPending = useRef<Extract<Command, { type: "import-review" }> | null>(null);
   const returnRowIndex = useRef<number | null>(null);
   const reopenPanel = useRef<HTMLFormElement>(null);
   const rowControls = useRef(new Map<number, HTMLButtonElement>());
-  const [focusRow, setFocusRow] = useState<{ index: number } | null>(null);
   const [lastRow, setLastRow] = useState<number | null>(null);
-  useEffect(() => {
-    if (focusRow === null) return;
-    const frame = requestAnimationFrame(() => {
-      const control = rowControls.current.get(focusRow.index);
-      control?.scrollIntoView({ block: "center" });
-      control?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [focusRow]);
   useEffect(() => {
     if (reopen === null) return;
     reopenPanel.current?.scrollIntoView({ block: "start" });
@@ -653,11 +715,13 @@ function ImportReview({
   const decisions = useMemo(() => importDecisions(state), [state]);
   const statuses = useMemo(
     () =>
-      batch.rows.map((r) => ({
-        row: r,
-        status: rowStatus(state, batch, r, decisions),
-      })),
-    [state, batch, decisions],
+      batch.rows
+        .filter((r) => importRowInRange(batch, r, range))
+        .map((r) => ({
+          row: r,
+          status: rowStatus(state, batch, r, decisions),
+        })),
+    [state, batch, decisions, range],
   );
   const statusByIndex = useMemo(
     () => new Map(statuses.map(({ row: r, status }) => [r.index, status])),
@@ -671,13 +735,17 @@ function ImportReview({
     current = Math.min(page, pages - 1),
     draftCount = Object.keys(drafts).length;
   const resolved = statuses.filter(({ status }) => importRowResolved(status.kind)).length;
-  const nextRow = nextUnresolvedRow(statuses, Object.keys(drafts).map(Number), lastRow);
-  function focusNextRow() {
-    if (nextRow === undefined) return;
-    const index = visible.findIndex(({ row }) => row.index === nextRow);
-    setPage(Math.floor(index / 25));
-    setLastRow(nextRow);
-    setFocusRow({ index: nextRow });
+  const staged = Object.keys(drafts).map(Number);
+  const nextRow = nextUnresolvedRow(
+    statuses,
+    editor === null ? staged : [...staged, editor],
+    lastRow,
+  );
+  function openRow(rowIndex: number) {
+    setPage(Math.floor(visible.findIndex(({ row }) => row.index === rowIndex) / 25));
+    returnRowIndex.current = rowIndex;
+    setLastRow(rowIndex);
+    setEditor(rowIndex);
   }
   const row = batch.rows.find((r) => r.index === editor);
   return (
@@ -693,21 +761,26 @@ function ImportReview({
       <div className="review-loop-progress">
         <p role="status">
           <strong>
-            {resolved} of {batch.rows.length} rows resolved
+            {resolved} of {statuses.length} rows resolved
           </strong>
-          {draftCount > 0 && ` · ${draftCount} decisions not saved`}
-          {resolved === batch.rows.length && " · File review complete"}
+          {draftCount > 0 &&
+            ` · ${draftCount} ${draftCount === 1 ? "decision" : "decisions"} not saved`}
+          {statuses.length > 0 &&
+            resolved === statuses.length &&
+            (range.from || range.through ? " · Date range reviewed" : " · File review complete")}
         </p>
         <button
           className="secondary small"
           disabled={
             busy || editor !== null || reopen !== null || draftCount >= 50 || nextRow === undefined
           }
-          onClick={focusNextRow}
+          onClick={() => {
+            if (nextRow !== undefined) openRow(nextRow);
+          }}
         >
           Next unresolved row{nextRow === undefined ? "" : `: ${nextRow + 1}`}
         </button>
-        {nextRow === undefined && draftCount > 0 && (
+        {editor === null && draftCount > 0 && (nextRow === undefined || draftCount >= 50) && (
           <small>Save or discard staged decisions to continue.</small>
         )}
       </div>
@@ -806,11 +879,7 @@ function ImportReview({
                       }}
                       className="secondary small"
                       disabled={busy || draftCount >= 50 || editor !== null || reopen !== null}
-                      onClick={() => {
-                        returnRowIndex.current = r.index;
-                        setLastRow(r.index);
-                        setEditor(r.index);
-                      }}
+                      onClick={() => openRow(r.index)}
                     >
                       Review row
                     </button>
@@ -865,16 +934,20 @@ function ImportReview({
           row={row}
           queued={Object.values(drafts)}
           busy={busy}
+          canReviewNext={nextRow !== undefined && draftCount < 49}
           cancel={() => {
             setEditor(null);
             returnToRow();
           }}
           conflict={["conflict", "duplicate"].includes(statusByIndex.get(row.index)?.kind ?? "")}
-          prepared={(a) => {
+          prepared={(a, reviewNext) => {
             commitPending.current = null;
             setDrafts({ ...drafts, [a.rowIndex]: a });
-            setEditor(null);
-            returnToRow();
+            if (reviewNext && nextRow !== undefined) openRow(nextRow);
+            else {
+              setEditor(null);
+              returnToRow();
+            }
           }}
         />
       )}
@@ -941,7 +1014,9 @@ function ImportReview({
       )}
       {!!draftCount && (
         <div className="import-commit panel">
-          <strong>{draftCount} reviewed rows</strong>
+          <strong>
+            {draftCount} reviewed {draftCount === 1 ? "row" : "rows"}
+          </strong>
           <p>
             Save these decisions together. Linked and skipped rows add no financial posting; newly
             classified rows create records.

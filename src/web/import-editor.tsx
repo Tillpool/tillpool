@@ -28,6 +28,7 @@ export function ImportEditor({
   batch,
   row,
   busy,
+  canReviewNext,
   prepared,
   conflict,
   queued,
@@ -37,9 +38,10 @@ export function ImportEditor({
   batch: ImportBatch;
   row: CsvRow;
   busy: boolean;
+  canReviewNext: boolean;
   conflict: boolean;
   queued: readonly ImportReviewAction[];
-  prepared: (a: ImportReviewAction) => void;
+  prepared: (a: ImportReviewAction, reviewNext: boolean) => void;
   cancel: () => void;
 }) {
   const panel = useRef<HTMLFormElement>(null);
@@ -310,7 +312,7 @@ export function ImportEditor({
           const a = action();
           if (a.action === "post" && a.posting.type === "income")
             a.posting.payload.gross = decimal((n < 0n ? -n : n) + parseMoney(fees));
-          prepared(a);
+          prepared(a, (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "next");
         } catch (err) {
           setError(err instanceof Error ? err.message : "Check the review.");
         }
@@ -664,6 +666,11 @@ export function ImportEditor({
           <button className="primary" disabled={futureMatch}>
             Add to review
           </button>
+          {canReviewNext && (
+            <button className="secondary" value="next" disabled={futureMatch}>
+              Add and review next
+            </button>
+          )}
         </div>
       </fieldset>
     </form>

@@ -84,6 +84,7 @@ const csv = [
   "2026-10-15,Stationery,-30,N1",
   "2026-10-15,Separate supplies,-30,N2",
   "2026-10-20,Card payment,-50,T1",
+  "2026-11-01,Synthetic following month,-20,NOV",
 ].join("\n");
 const secret = "synthetic-recovery-passphrase";
 const original = Buffer.from("Synthetic October supporting statement. Never household data.\n");
@@ -164,8 +165,18 @@ async function monthlyFlow(page, context, mode, engine) {
   const prefix = mode === "browser" ? "/local/" : "/";
   const go = (query) => page.goto(`${base}${prefix}?${query}`);
   const snapshot = () => (mode === "service" ? store.load() : page.evaluate(localWorkspace));
-  await go("page=imports&view=bank&account=business-a.bank");
+  await go("page=monthly-review&book=business-a&from=2026-10-01");
+  await page.getByRole("link", { name: "Unresolved import rows (0)", exact: true }).click();
   await upload(page, "business-a.bank", "october-bank.csv", csv);
+  const importUrl = new URL(page.url());
+  assert.equal(importUrl.searchParams.get("from"), "2026-10-01");
+  assert.equal(importUrl.searchParams.get("through"), "2026-10-31");
+  assert.equal(importUrl.searchParams.get("book"), "business-a");
+  await page.getByText("0 of 5 rows resolved", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("rowheader", { name: /Synthetic following month/ }).count(), 0);
+  await page.getByRole("link", { name: "Back to monthly review", exact: true }).click();
+  await page.getByRole("link", { name: "Unresolved import rows (5)", exact: true }).click();
+  await page.getByRole("heading", { name: "october-bank.csv", exact: true }).waitFor();
   assert.equal((await snapshot()).state.purchases.length, 1);
   await review(page, "Synthetic client", "match");
   await review(page, "Synthetic tools", "match");
@@ -216,6 +227,15 @@ async function monthlyFlow(page, context, mode, engine) {
   assert.equal(current.state.incomes.length, 1);
   assert.equal(current.state.transfers.length, 1);
   assert.equal(accountBalance(current.state, "business-a.bank"), 179000n);
+  await page.getByRole("link", { name: "Reconcile this account", exact: true }).click();
+  assert.equal(
+    await page.getByLabel("Statement ending date", { exact: true }).inputValue(),
+    "2026-10-31",
+  );
+  await page.goBack();
+  await page.getByText("5 of 5 rows resolved", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "Clear review filters", exact: true }).click();
+  await page.getByRole("rowheader", { name: /Synthetic following month/ }).waitFor();
   const revision = current.state.revision;
   await upload(page, "business-a.bank", "october-bank.csv", csv);
   current = await snapshot();

@@ -246,6 +246,7 @@ Rerun the relevant browser checks after changes to these workflows.
 | Monthly case | Chromium service | Chromium browser-only | Firefox service | Firefox browser-only |
 | --- | --- | --- | --- | --- |
 | File preview creates no financial postings; identical file reimport adds nothing | Pass | Pass | Pass | Pass |
+| Monthly import links preserve book and dates, exclude the following month's row, and carry the month end into reconciliation | Pass | Pass | Pass | Pass |
 | Equal-date/equal-value distinct purchases; explicit duplicate/conflict/non-USD review | Pass | Pass | Pass | Pass |
 | Existing income/expense matches; bank and card link one payment | Pass | Pass | Pass | Pass |
 | Bank/card residuals block completion; corrected exact balances reconcile | Pass | Pass | Pass | Pass |

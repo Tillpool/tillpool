@@ -304,6 +304,8 @@ export function readRoute(url: URL, supportsSecretary = true): Route {
       ? new URLSearchParams(url.hash.slice(2))
       : url.searchParams;
   const page = PAGES.find((value) => value.id === params.get("page"))?.id ?? "overview";
+  const view = page === "imports" ? params.get("view") : undefined;
+  const bankImport = view === "bank";
   const year =
     ["taxes", "employment"].includes(page) &&
     /^\d{4}$/.test(params.get("year") ?? "") &&
@@ -317,41 +319,45 @@ export function readRoute(url: URL, supportsSecretary = true): Route {
           (v) => v === params.get("taxSection"),
         )
       : undefined;
-  const book = [
-    "attention",
-    "overview",
-    "transactions",
-    "income",
-    "expense",
-    "transfer",
-    "inbox",
-    "recurring",
-    "receivables",
-    "monthly-review",
-    "budgets",
-    "recurring-tracking",
-    "year-end",
-    "business-reports",
-  ].includes(page)
-    ? identifier(params.get("book"))
-    : undefined;
-  let from = [
-    "attention",
-    "overview",
-    "transactions",
-    "monthly-review",
-    "budgets",
-    "recurring-tracking",
-    "business-reports",
-    "year-end",
-  ].includes(page)
-    ? date(params.get("from"))
-    : undefined;
-  let through = ["overview", "transactions", "business-reports", "wealth", "reconcile"].includes(
-    page,
-  )
-    ? date(params.get("through"))
-    : undefined;
+  const book =
+    bankImport ||
+    [
+      "attention",
+      "overview",
+      "transactions",
+      "income",
+      "expense",
+      "transfer",
+      "inbox",
+      "recurring",
+      "receivables",
+      "monthly-review",
+      "budgets",
+      "recurring-tracking",
+      "year-end",
+      "business-reports",
+    ].includes(page)
+      ? identifier(params.get("book"))
+      : undefined;
+  let from =
+    bankImport ||
+    [
+      "attention",
+      "overview",
+      "transactions",
+      "monthly-review",
+      "budgets",
+      "recurring-tracking",
+      "business-reports",
+      "year-end",
+    ].includes(page)
+      ? date(params.get("from"))
+      : undefined;
+  let through =
+    bankImport ||
+    ["overview", "transactions", "business-reports", "wealth", "reconcile"].includes(page)
+      ? date(params.get("through"))
+      : undefined;
   if (["budgets", "recurring-tracking"].includes(page) && (!from || from < "1900-01-01"))
     from = undefined;
   if (from && through && from > through) {
@@ -361,7 +367,6 @@ export function readRoute(url: URL, supportsSecretary = true): Route {
   const item = page === "inbox" || page === "taxes" ? identifier(params.get("item")) : undefined;
   const status =
     page === "inbox" ? INBOX_VIEWS.find((v) => v.id === params.get("status"))?.id : undefined;
-  const view = page === "imports" ? params.get("view") : undefined;
   const account =
     page === "transactions" ||
     page === "reconcile" ||

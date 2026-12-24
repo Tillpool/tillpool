@@ -42,7 +42,6 @@ export function SecretaryBookkeepingForm({
         }}
         initial={{ endingBalance: prepared.payload.amount, entryIds: prepared.payload.entryIds }}
         navigate={navigate}
-        openImports={(account) => navigate({ page: "imports", view: "bank", account })}
       />
     );
   async function save() {

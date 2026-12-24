@@ -601,13 +601,13 @@ try {
           await page.getByRole("button", { name: "Show rows needing review", exact: true }).click();
           await page.getByRole("button", { name: "Next unresolved row:", exact: false }).click();
           await page.waitForFunction(() =>
-            document.activeElement?.textContent.includes("Review row"),
+            document.activeElement?.classList.contains("import-editor"),
           );
-          const firstRow = page.locator(".import-rows tbody tr").first();
-          await firstRow.getByRole("button", { name: "Review row", exact: true }).click();
           await page.getByLabel("Row action", { exact: true }).selectOption("skip");
           await page.getByLabel("Skip reason", { exact: true }).fill("Synthetic review only");
-          await page.getByRole("button", { name: "Add to review", exact: true }).click();
+          await page.getByRole("button", { name: "Add and review next", exact: true }).click();
+          await page.getByRole("form", { name: "Review row 3", exact: true }).waitFor();
+          await page.getByRole("button", { name: "Cancel row review", exact: true }).click();
           await page.getByRole("button", { name: "Save reviewed rows", exact: true }).click();
           await page.getByText("1 of 2 rows resolved", { exact: true }).waitFor();
           await go("page=overview");
@@ -619,10 +619,20 @@ try {
           await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
           await page.getByRole("button", { name: "Previous rows", exact: true }).click();
           await page.getByRole("button", { name: "Next unresolved row:", exact: false }).click();
+          await page
+            .getByRole("form", { name: /Review row / })
+            .filter({ hasText: "Synthetic long 1" })
+            .waitFor();
+          await page.getByRole("button", { name: "Cancel row review", exact: true }).click();
           await page.waitForFunction(() =>
             document.activeElement?.closest("tr")?.textContent.includes("Synthetic long 1"),
           );
           await page.getByRole("button", { name: "Next unresolved row:", exact: false }).click();
+          await page
+            .getByRole("form", { name: /Review row / })
+            .filter({ hasText: "Synthetic long 26" })
+            .waitFor();
+          await page.getByRole("button", { name: "Cancel row review", exact: true }).click();
           await page.waitForFunction(() => {
             const row = document.activeElement?.closest("tr");
             if (!row?.textContent.includes("Synthetic long 26")) return false;

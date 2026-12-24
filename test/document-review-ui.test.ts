@@ -834,7 +834,6 @@ test("a reconciliation can clear its stale selection after the last movement is 
     route: { page: "reconcile", account: "household.bank", through: "2026-10-19" },
     busy: false,
     navigate() {},
-    openImports() {},
     submit() {
       throw Error("Selection controls must not post a financial command");
     },

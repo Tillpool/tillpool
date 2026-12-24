@@ -235,6 +235,38 @@ test("document HTTP endpoints authenticate raw uploads, reject cross-origin chun
     command.payload.value.documents = [{ ...doc, sha256: "0".repeat(64) }];
     assert.equal((await post("command", { slotId: created.slotId, command })).status, 400);
     assert.equal((await store.load())!.state.revision, 2);
+
+    // Malformed intake payload and non-numeric chunk offsets return HTTP 400 (not 500).
+    assert.equal(
+      (
+        await post("command", {
+          slotId: created.slotId,
+          command: {
+            id: "malformed-intake",
+            expectedRevision: 2,
+            type: "workspace-change",
+            payload: { kind: "intake", value: { documents: [null] } },
+          },
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/api/documents/${doc.id}/chunk?offset=`, {
+          method: "POST",
+          headers: { ...auth, "Content-Type": "application/octet-stream" },
+          body: new Uint8Array(1),
+        })
+      ).status,
+      400,
+    );
+
+    // Purged document tombstones cannot be re-uploaded, downloaded, or cancelled.
+    await documents.purge(doc, async (remove) => remove());
+    await assert.rejects(documents.start(doc), /deleted/);
+    await assert.rejects(documents.cancel(doc.id), /deleted/);
+    await assert.rejects(documents.download(doc.id), /deleted/);
   } finally {
     server.close();
     await once(server, "close");

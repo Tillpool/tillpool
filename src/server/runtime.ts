@@ -46,10 +46,10 @@ export async function startService(options: {
   let closing: Promise<void> | undefined;
   const close = () =>
     (closing ??= (async () => {
-      media?.close();
+      media?.stopAccepting();
       const recoveryStopped = recovery?.close();
-      secretary?.close();
-      analysis?.close();
+      secretary?.stopAccepting();
+      analysis?.stopAccepting();
       if (server?.listening) {
         const stopped = once(server, "close");
         server.close();
@@ -62,7 +62,12 @@ export async function startService(options: {
           clearTimeout(deadline);
         }
       }
-      await recoveryStopped;
+      await Promise.allSettled([
+        media?.close(),
+        secretary?.close(),
+        analysis?.close(),
+        recoveryStopped,
+      ]);
       store.close();
     })());
   try {

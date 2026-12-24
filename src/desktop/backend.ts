@@ -16,7 +16,12 @@ export async function startDesktopBackend(root: string, directory: string, crash
   service.stdout?.resume();
   service.stderr?.resume();
   const send = (value: unknown) => {
-    if (!exited) service.postMessage(value);
+    if (exited) return;
+    try {
+      service.postMessage(value);
+    } catch {
+      /* Service exited before postMessage completed. */
+    }
   };
   service.on("message", (message) => {
     if (message?.type === "job-start" && !stopping) {
@@ -40,9 +45,13 @@ export async function startDesktopBackend(root: string, directory: string, crash
         );
         let cancelled = false;
         let deadline: ReturnType<typeof setTimeout> | undefined;
+        let hardKill: ReturnType<typeof setTimeout> | undefined;
+        let settleDone!: () => void;
         const done = new Promise<void>((resolve) => {
+          settleDone = resolve;
           child.once("exit", () => {
             clearTimeout(deadline);
+            clearTimeout(hardKill);
             resolve();
           });
         });
@@ -57,7 +66,19 @@ export async function startDesktopBackend(root: string, directory: string, crash
             } catch {
               /* An exit notification may already be queued. */
             }
-            deadline = setTimeout(() => child.kill(), 2000);
+            deadline = setTimeout(() => {
+              child.kill();
+              hardKill = setTimeout(() => {
+                if (child.pid) {
+                  try {
+                    process.kill(child.pid, "SIGKILL");
+                  } catch {
+                    /* Already exited. */
+                  }
+                }
+                settleDone();
+              }, 1500);
+            }, 2000);
           },
         });
         child.on("error", () => {});
@@ -86,33 +107,41 @@ export async function startDesktopBackend(root: string, directory: string, crash
     if (started && !stopping) crashed();
   });
   const ready = await new Promise<{ origin: string; token: string }>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      service.removeListener("exit", exit);
+      service.removeListener("message", onStartupMessage);
+    };
     const timeout = setTimeout(() => {
+      cleanup();
       stopping = true;
       service.kill();
       reject(new Error("Local storage did not start within 30 seconds."));
     }, 30000);
     const exit = () => {
-      clearTimeout(timeout);
+      cleanup();
       reject(new Error("Local storage stopped during startup."));
     };
-    service.once("exit", exit);
-    service.on("message", (message) => {
+    const onStartupMessage = (message: { type?: string; port?: unknown; token?: unknown }) => {
       if (
         message?.type === "ready" &&
+        typeof message.port === "number" &&
         Number.isInteger(message.port) &&
         message.port > 0 &&
         message.port <= 65535 &&
+        typeof message.token === "string" &&
         /^[a-f0-9]{64}$/.test(message.token)
       ) {
-        clearTimeout(timeout);
-        service.removeListener("exit", exit);
+        cleanup();
         resolve({ origin: `http://127.0.0.1:${message.port}`, token: message.token });
       } else if (message?.type === "startup-error") {
         stopping = true;
         service.kill();
         exit();
       }
-    });
+    };
+    service.once("exit", exit);
+    service.on("message", onStartupMessage);
     send({ type: "start", directory, webRoot: join(root, "dist/desktop") });
   });
   started = true;
@@ -124,12 +153,24 @@ export async function startDesktopBackend(root: string, directory: string, crash
         stopping = true;
         if (!exited)
           await new Promise<void>((resolve) => {
+            let hardStop: ReturnType<typeof setTimeout> | undefined;
             const timeout = setTimeout(() => {
               service.kill();
               for (const job of jobs.values()) job.cancel();
+              hardStop = setTimeout(() => {
+                if (service.pid) {
+                  try {
+                    process.kill(service.pid, "SIGKILL");
+                  } catch {
+                    /* Already exited. */
+                  }
+                }
+                resolve();
+              }, 1500);
             }, 6000);
             service.once("exit", () => {
               clearTimeout(timeout);
+              clearTimeout(hardStop);
               resolve();
             });
             send({ type: "stop" });

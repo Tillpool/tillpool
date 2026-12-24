@@ -2,12 +2,31 @@ import { randomUUID } from "node:crypto";
 import { lstat, open, rename, rm, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
+const WINDOWS_RESERVED = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+
+function sanitizeExportBase(raw: string) {
+  const leaf = basename(raw.replaceAll("\\", "/"))
+    // Control characters and platform filename metacharacters cannot enter a save suggestion.
+    // oxlint-disable-next-line eslint/no-control-regex
+    .replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, "_")
+    .replace(/[. ]+$/g, "")
+    .trim();
+  if (!leaf || leaf === "." || leaf === ".." || WINDOWS_RESERVED.test(leaf)) return null;
+  return leaf;
+}
+
 export function exportName(value: unknown) {
   if (typeof value !== "string" || value.length > 240 || !value.trim())
     throw new Error("Invalid export filename.");
-  // Control characters and platform filename metacharacters cannot enter a save suggestion.
-  // oxlint-disable-next-line eslint/no-control-regex
-  return basename(value.replaceAll("\\", "/")).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
+  const sanitized = sanitizeExportBase(value);
+  if (!sanitized) throw new Error("Invalid export filename.");
+  return sanitized;
+}
+
+export function safeDownloadName(value: unknown) {
+  if (typeof value !== "string") return "tillpool-download";
+  const trimmed = value.trim().slice(0, 240);
+  return sanitizeExportBase(trimmed) ?? "tillpool-download";
 }
 async function identity(path: string) {
   try {

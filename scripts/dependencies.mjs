@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile, realpath, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 const lock = JSON.parse(await readFile("package-lock.json", "utf8"));
@@ -14,6 +14,17 @@ for (const { path, name, version, files, links } of review.localPackages ?? []) 
   if (!info?.dev || info.name !== name || info.version !== version) {
     throw new Error(`Local build dependency ${path} does not match the reviewed lock entry.`);
   }
+  const actualFiles = [];
+  for (const entry of await readdir(path, { recursive: true, withFileTypes: true })) {
+    const rel = relative(path, join(entry.parentPath, entry.name)).replaceAll("\\", "/");
+    if (!entry.isFile() && !entry.isDirectory())
+      throw new Error(`Unexpected entry in local dependency ${path}/${rel}.`);
+    if (entry.isFile()) actualFiles.push(rel);
+  }
+  const reviewedFiles = Object.keys(files).sort();
+  actualFiles.sort();
+  if (!isDeepStrictEqual(actualFiles, reviewedFiles))
+    throw new Error(`Local dependency file inventory changed under ${path}.`);
   for (const [file, expected] of Object.entries(files)) {
     const actual = createHash("sha256")
       .update(await readFile(join(path, file)))
@@ -35,6 +46,7 @@ for (const { path, name, version, files, links } of review.localPackages ?? []) 
   }
 }
 const packages = [];
+const matched = new Set();
 const productionTree = [];
 const installHooks = [
   "preinstall",
@@ -49,7 +61,8 @@ const installHooks = [
 for (const [path, info] of Object.entries(lock.packages)) {
   if (!path || localPaths.has(path)) continue;
   const name = info.name ?? path.split("node_modules/").at(-1);
-  const previous = reviewed.get(key({ name, ...info }));
+  const entryKey = key({ name, ...info });
+  const previous = reviewed.get(entryKey);
   let manifest;
   try {
     manifest = JSON.parse(await readFile(`${path}/package.json`, "utf8"));
@@ -70,6 +83,7 @@ for (const [path, info] of Object.entries(lock.packages)) {
     );
   }
   if (previous) {
+    matched.add(entryKey);
     const entry = { ...previous.entry };
     if (manifest) {
       entry.license = manifest.license;
@@ -98,7 +112,7 @@ for (const [path, info] of Object.entries(lock.packages)) {
   }
 }
 
-if (packages.length !== review.packages.length) {
+if (packages.length !== review.packages.length || matched.size !== review.packages.length) {
   throw new Error("The dependency review contains artifacts absent from package-lock.json.");
 }
 if (!isDeepStrictEqual(productionTree, review.productionTree)) {

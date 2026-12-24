@@ -16,8 +16,11 @@ const signing = !signed
         osxSign: {
           identity: required("MAC_SIGN_IDENTITY"),
           keychain: required("MAC_SIGN_KEYCHAIN"),
-          hardenedRuntime: true,
-          optionsForFile: () => ({ entitlements: resolve("resources/desktop/entitlements.plist") }),
+          continueOnError: false,
+          optionsForFile: () => ({
+            hardenedRuntime: true,
+            entitlements: resolve("resources/desktop/entitlements.plist"),
+          }),
         },
         osxNotarize: {
           appleApiKey: required("MAC_NOTARY_KEY_PATH"),
@@ -55,7 +58,7 @@ export default {
     // Explicit allowlist: household data, local operator notes and source never enter a package.
     ignore: (path) =>
       path !== "" &&
-      !/^\/(?:package\.json$|node_modules(?:\/|$)|build(?:$|\/src(?:\/|$))|dist(?:$|\/desktop(?:\/|$)))/.test(
+      !/^\/(?:package\.json$|node_modules(?:\/|$)|build(?:$|\/src(?:$|\/(?:desktop|server|shared)(?:\/|$)))|dist(?:$|\/desktop(?:\/|$)))/.test(
         path.replaceAll("\\", "/"),
       ),
     ...signing,

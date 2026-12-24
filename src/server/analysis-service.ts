@@ -11,7 +11,6 @@ import { DatabaseSync } from "node:sqlite";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm, writeFile, rename } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { launchJob } from "./job-process.js";
@@ -126,21 +125,27 @@ export class AnalysisService {
   private jobs = new Map<string, StoredJob>();
   private active?: AbortController;
   private instructionActive?: AbortController;
+  private probeController?: AbortController;
+  private activePump?: Promise<void>;
+  private activeInstruction?: Promise<unknown>;
   private pumping = false;
   private closed = false;
+  private dbClosed = false;
   private probe?: { version?: string; error?: string };
   private probing = false;
   private modelRequests = new Map<
     string,
-    { controller: AbortController; result: Promise<AgentModelCatalog> }
+    { controller: AbortController; result: Promise<AgentModelCatalog>; waiters: number }
   >();
   private modelCache = new Map<string, { until: number; catalog: AgentModelCatalog }>();
   private configPath: string;
+  private dataDirectory: string;
   constructor(
     private store: Storage,
     private documents: DocumentStore,
     data: string,
   ) {
+    this.dataDirectory = data;
     mkdirSync(data, { recursive: true, mode: 0o700 });
     this.configPath = join(data, "analysis-settings.json");
     try {
@@ -167,14 +172,15 @@ export class AnalysisService {
     );
     for (const row of this.db.prepare("SELECT payload FROM jobs").all() as { payload: string }[]) {
       const stored = JSON.parse(row.payload) as StoredJob;
-      if (unfinished(stored.job)) {
+      const interrupted = unfinished(stored.job);
+      if (interrupted) {
         stored.job.status = "interrupted";
         stored.job.error = "Service restarted before this job finished. Start a new job to retry.";
         stored.job.stage = "Interrupted";
         stored.job.finishedAt = new Date().toISOString();
       }
       this.jobs.set(stored.job.id, stored);
-      this.persist(stored);
+      if (interrupted) this.persist(stored);
     }
     this.prune();
   }
@@ -216,16 +222,23 @@ export class AnalysisService {
     if (this.closed) throw new DomainError("The service is stopping.");
     if (this.probing) throw new DomainError("A runner check is already in progress.");
     this.probing = true;
+    const controller = new AbortController();
+    this.probeController = controller;
     try {
-      this.probe = { version: await probeRunner(this.config) };
+      this.probe = { version: await probeRunner(this.config, controller.signal) };
     } catch (error) {
       this.probe = { error: (error as Error).message };
     } finally {
+      if (this.probeController === controller) this.probeController = undefined;
       this.probing = false;
     }
     return this.status();
   }
-  async models(value: unknown, config = this.config): Promise<AgentModelCatalog> {
+  async models(
+    value: unknown,
+    config = this.config,
+    options?: { signal?: AbortSignal; internal?: boolean },
+  ): Promise<AgentModelCatalog> {
     let settings;
     try {
       settings = validateAgentSettings(value);
@@ -236,24 +249,58 @@ export class AnalysisService {
     const { runner, profile } = settings;
     if (runner === "disabled") return { runner, profile, models: [] };
     if (this.closed) throw new DomainError("The service is stopping. Try again after it restarts.");
+    options?.signal?.throwIfAborted();
     const key = this.catalogKey({ ...config, settings });
-    const active = this.modelRequests.get(key);
-    if (active) return active.result;
-    if (this.modelRequests.size >= 2)
-      throw new DomainError("Model lists are already loading. Wait a moment, then refresh.");
-    const controller = new AbortController();
-    const result = listRunnerModels({ ...config, settings }, controller.signal)
-      .then((catalog) => {
-        if (!this.closed) {
-          if (this.modelCache.size >= 16) this.modelCache.clear();
-          this.modelCache.set(key, { until: Date.now() + 5 * 60000, catalog });
-        }
-        return catalog;
-      })
-      .catch((error: Error) => ({ runner, profile, models: [], error: error.message }))
-      .finally(() => this.modelRequests.delete(key));
-    this.modelRequests.set(key, { controller, result });
-    return result;
+    let entry = this.modelRequests.get(key);
+    if (!entry) {
+      if (!options?.internal && this.modelRequests.size >= 2)
+        throw new DomainError("Model lists are already loading. Wait a moment, then refresh.");
+      const controller = new AbortController();
+      const result = listRunnerModels({ ...config, settings }, controller.signal)
+        .then((catalog) => {
+          if (!this.closed) {
+            if (this.modelCache.size >= 16) this.modelCache.clear();
+            this.modelCache.set(key, { until: Date.now() + 5 * 60000, catalog });
+          }
+          return catalog;
+        })
+        .catch((error: Error) => ({ runner, profile, models: [], error: error.message }))
+        .finally(() => this.modelRequests.delete(key));
+      entry = { controller, result, waiters: 0 };
+      this.modelRequests.set(key, entry);
+    }
+    const current = entry;
+    current.waiters++;
+    if (!options?.signal) {
+      return current.result.finally(() => {
+        current.waiters = Math.max(0, current.waiters - 1);
+      });
+    }
+    const signal = options.signal;
+    return new Promise<AgentModelCatalog>((resolve, reject) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return false;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        current.waiters = Math.max(0, current.waiters - 1);
+        return true;
+      };
+      const onAbort = () => {
+        if (!done()) return;
+        if (current.waiters === 0) current.controller.abort();
+        reject(signal.reason instanceof Error ? signal.reason : new Error("Cancelled."));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      void current.result.then(
+        (catalog) => {
+          if (done()) resolve(catalog);
+        },
+        (error) => {
+          if (done()) reject(error);
+        },
+      );
+    });
   }
   private catalogKey(config: RunnerConfig) {
     return JSON.stringify([
@@ -263,17 +310,24 @@ export class AnalysisService {
     ]);
   }
   private persist(stored: StoredJob) {
-    if (!this.closed)
+    if (!this.dbClosed)
       this.db
         .prepare("INSERT OR REPLACE INTO jobs VALUES (?, ?)")
         .run(stored.job.id, JSON.stringify(stored));
   }
   private prune() {
+    if (this.closed || this.dbClosed) return;
+    const referenced = new Set<string>();
+    for (const stored of this.jobs.values())
+      if (unfinished(stored.job) && stored.extractionId) referenced.add(stored.extractionId);
     const terminal = [...this.jobs.values()]
       .filter((s) => !unfinished(s.job))
       .sort((a, b) => b.job.createdAt.localeCompare(a.job.createdAt));
     for (const [index, stored] of terminal.entries())
-      if (index >= 30 || Date.parse(stored.job.createdAt) < Date.now() - 7 * 86400000) {
+      if (
+        !referenced.has(stored.job.id) &&
+        (index >= 30 || Date.parse(stored.job.createdAt) < Date.now() - 7 * 86400000)
+      ) {
         this.jobs.delete(stored.job.id);
         this.db.prepare("DELETE FROM jobs WHERE id=?").run(stored.job.id);
       }
@@ -379,93 +433,105 @@ export class AnalysisService {
           "The instruction task reached its deadline or the service is stopping. Review completed actions before trying again.",
         );
     };
-    try {
-      if (config.settings.runner === "disabled")
-        throw new DomainError("Enable a host agent in Settings first.");
-      const run = async (useCase: AgentUseCase, prompt: string, schema: object) => {
-        checkActive();
-        const policy = modelPolicy(config.settings, useCase);
-        let catalog: AgentModelCatalog | undefined;
-        if (
-          policy.mode === "economy" ||
-          policy.mode === "recommended" ||
-          (!policy.reasoning && (policy.mode !== "default" || !config.settings.reasoning))
-        ) {
-          const cached = this.modelCache.get(this.catalogKey(config));
-          catalog =
-            cached && cached.until > Date.now()
-              ? cached.catalog
-              : await this.models(config.settings, config);
-        }
-        checkActive();
-        const modelSelection = selectAgentModel(config.settings, useCase, prompt.length, catalog);
-        const { model, reasoning } = modelSelection;
-        const result = await runAgentJson(
-          { ...config, settings: { ...config.settings, model, reasoning } },
-          prompt,
-          schema,
-          controller.signal,
-        );
-        checkActive();
-        return {
-          result,
-          modelSelection,
-          runner: `${config.settings.runner} / ${model || "host default model"}${reasoning ? ` / ${reasoning}` : ""}`,
-        };
-      };
-      const session: InstructionSession = {
-        approveInbox: async (input) => {
-          const prompt = buildInboxApprovalPrompt(input);
-          if (prompt.length > 200000)
-            throw new DomainError(
-              "Inbox approval context is too large. Split this item into smaller purchase groups.",
-            );
-          const { result, ...metadata } = await run("approval", prompt, INBOX_APPROVAL_SCHEMA);
-          return { ...metadata, decision: validateInboxApproval(result, input) };
-        },
-        checkActive,
-        processInstruction: async (request, originalContext) => {
-          const context = originalContext.taxReview
-            ? await this.taxReadingContext(originalContext)
-            : originalContext;
-          const { result, ...metadata } = await run(
-            "secretary",
-            buildSecretaryTaskPrompt(request, context),
-            secretaryTaskSchema(context),
+    const workPromise = (async () => {
+      try {
+        if (config.settings.runner === "disabled")
+          throw new DomainError("Enable a host agent in Settings first.");
+        const run = async (useCase: AgentUseCase, prompt: string, schema: object) => {
+          checkActive();
+          const policy = modelPolicy(config.settings, useCase);
+          let catalog: AgentModelCatalog | undefined;
+          if (
+            policy.mode === "economy" ||
+            policy.mode === "recommended" ||
+            (!policy.reasoning && (policy.mode !== "default" || !config.settings.reasoning))
+          ) {
+            const cached = this.modelCache.get(this.catalogKey(config));
+            catalog =
+              cached && cached.until > Date.now()
+                ? cached.catalog
+                : await this.models(config.settings, config, {
+                    signal: controller.signal,
+                    internal: true,
+                  });
+          }
+          checkActive();
+          const modelSelection = selectAgentModel(config.settings, useCase, prompt.length, catalog);
+          const { model, reasoning } = modelSelection;
+          const result = await runAgentJson(
+            { ...config, settings: { ...config.settings, model, reasoning } },
+            prompt,
+            schema,
+            controller.signal,
           );
+          checkActive();
           return {
-            ...metadata,
-            decision: validateSecretaryTaskDecision(result, context),
-            ...(context.taxReview
-              ? { readingCount: context.readings?.reduce((n, r) => n + r.documents.length, 0) ?? 0 }
-              : {}),
+            result,
+            modelSelection,
+            runner: `${config.settings.runner} / ${model || "host default model"}${reasoning ? ` / ${reasoning}` : ""}`,
           };
-        },
-        generatePermissions: async (request) => {
-          const { result, ...metadata } = await run(
-            "permission-generation",
-            buildPermissionGenerationPrompt(request),
-            PERMISSION_GENERATION_SCHEMA,
-          );
-          return { ...metadata, decision: validatePermissionGeneration(result) };
-        },
-        approvePermissions: async (input) => {
-          const { result, ...metadata } = await run(
-            "approval",
-            buildPermissionApprovalPrompt(input),
-            PERMISSION_APPROVAL_SCHEMA,
-          );
-          return { ...metadata, decision: validatePermissionApproval(result, input) };
-        },
-      };
-      const result = await work(session);
-      checkActive();
-      return result;
-    } finally {
-      clearTimeout(deadline);
-      this.instructionActive = undefined;
-      if (!this.closed) void this.pump();
-    }
+        };
+        const session: InstructionSession = {
+          approveInbox: async (input) => {
+            const prompt = buildInboxApprovalPrompt(input);
+            if (prompt.length > 200000)
+              throw new DomainError(
+                "Inbox approval context is too large. Split this item into smaller purchase groups.",
+              );
+            const { result, ...metadata } = await run("approval", prompt, INBOX_APPROVAL_SCHEMA);
+            return { ...metadata, decision: validateInboxApproval(result, input) };
+          },
+          checkActive,
+          processInstruction: async (request, originalContext) => {
+            const context = originalContext.taxReview
+              ? await this.taxReadingContext(originalContext)
+              : originalContext;
+            const { result, ...metadata } = await run(
+              "secretary",
+              buildSecretaryTaskPrompt(request, context),
+              secretaryTaskSchema(context),
+            );
+            return {
+              ...metadata,
+              decision: validateSecretaryTaskDecision(result, context),
+              ...(context.taxReview
+                ? {
+                    readingCount:
+                      context.readings?.reduce((n, r) => n + r.documents.length, 0) ?? 0,
+                  }
+                : {}),
+            };
+          },
+          generatePermissions: async (request) => {
+            const { result, ...metadata } = await run(
+              "permission-generation",
+              buildPermissionGenerationPrompt(request),
+              PERMISSION_GENERATION_SCHEMA,
+            );
+            return { ...metadata, decision: validatePermissionGeneration(result) };
+          },
+          approvePermissions: async (input) => {
+            const { result, ...metadata } = await run(
+              "approval",
+              buildPermissionApprovalPrompt(input),
+              PERMISSION_APPROVAL_SCHEMA,
+            );
+            return { ...metadata, decision: validatePermissionApproval(result, input) };
+          },
+        };
+        const result = await work(session);
+        checkActive();
+        return result;
+      } finally {
+        clearTimeout(deadline);
+        this.instructionActive = undefined;
+        if (!this.closed) void this.pump();
+      }
+    })();
+    this.activeInstruction = workPromise;
+    return workPromise.finally(() => {
+      if (this.activeInstruction === workPromise) this.activeInstruction = undefined;
+    });
   }
   private async taxReadingContext(context: SecretaryTaskContext): Promise<SecretaryTaskContext> {
     this.prune();
@@ -578,7 +644,9 @@ export class AnalysisService {
     };
     this.jobs.set(job.id, stored);
     this.persist(stored);
-    void this.pump();
+    this.activePump ??= this.pump().finally(() => {
+      this.activePump = undefined;
+    });
     return job;
   }
   async cancel(id: string) {
@@ -631,7 +699,7 @@ export class AnalysisService {
         "This original was deliberately deleted; review retained text in Storage & media.",
       );
     }
-    const directory = await mkdtemp(join(tmpdir(), "tillpool-reading-"));
+    const directory = await mkdtemp(join(this.dataDirectory, "reading-work-"));
     try {
       signal.throwIfAborted();
       await this.documents.verify(ref);
@@ -700,184 +768,219 @@ export class AnalysisService {
       await rm(directory, { recursive: true, force: true });
     }
   }
-  private async pump() {
-    if (this.pumping || this.instructionActive || this.closed) return;
+  private pump() {
+    if (this.pumping || this.instructionActive || this.closed) return Promise.resolve();
     this.pumping = true;
-    try {
-      for (const stored of this.jobs.values()) {
-        const job = stored.job;
-        if (job.status !== "queued" || this.closed) continue;
-        const controller = new AbortController();
-        this.active = controller;
-        job.status = "running";
-        job.stage = job.mode === "agent" ? "Asking host agent" : "Checking originals";
-        this.persist(stored);
-        const deadline = setTimeout(() => controller.abort(), 5 * 60000);
-        try {
-          const { item, workspace } = await this.authorize(stored);
-          let documents: ExtractedDocument[] = [];
-          if (job.mode === "extract") {
-            let bytes = 0,
-              text = inboxTextLength(item);
-            for (const ref of item.documents) {
-              controller.signal.throwIfAborted();
-              const media = mediaRecord(workspace.state, ref.id);
-              const reviewedText = !!(media.reviewedAt && media.ocr && media.correctedText);
-              const effective = media.deletedAt && media.replacement ? media.replacement : ref;
-              const inputBytes = reviewedText ? 0 : effective.size;
-              if (
-                inputBytes > MAX_ANALYSIS_BYTES ||
-                bytes + inputBytes > 100 * 1024 * 1024 ||
-                text >= MAX_ANALYSIS_TEXT ||
-                (!reviewedText && documentFormat(effective) === "unsupported")
-              ) {
-                documents.push({
-                  sourceId: ref.id,
-                  sourceName: ref.name,
-                  text: "",
-                  method: "unavailable",
-                  warnings: [
-                    !reviewedText && documentFormat(effective) === "unsupported"
-                      ? "Automatic reading supports text, PDF, PNG and JPEG. Open this original or paste its text into notes."
-                      : "Reading limit reached: 50 MB per file, 100 MB per job and 50,000 text characters. The complete original remains stored.",
-                  ],
-                });
-                continue;
-              }
-              bytes += inputBytes;
-              let lastUpdate = 0;
-              job.page = undefined;
-              job.pages = undefined;
-              job.progress = undefined;
-              job.stage = `Reading ${ref.name}`;
-              this.persist(stored);
-              let source: ExtractedDocument;
-              try {
-                source = await this.read(ref, controller.signal, (p) => {
-                  if (job.status !== "running") return;
-                  job.stage = `${ref.name}: ${p.stage}`;
-                  job.page = p.page;
-                  job.pages = p.pages;
-                  job.progress = p.progress;
-                  if (Date.now() - lastUpdate > 500 || p.progress === 1) {
-                    this.persist(stored);
-                    lastUpdate = Date.now();
-                  }
-                });
-              } catch {
-                controller.signal.throwIfAborted();
-                source = {
-                  sourceId: ref.id,
-                  sourceName: ref.name,
-                  text: "",
-                  method: "unavailable",
-                  warnings: [
-                    "Could not read or verify this document. Check its stored original or a backup and review it manually.",
-                  ],
-                };
-              }
-              const remaining = Math.max(0, MAX_ANALYSIS_TEXT - text);
-              if (source.text.length > remaining)
-                source.warnings.push("Combined text limit reached. Some text was omitted.");
-              documents.push({ ...source, text: source.text.slice(0, remaining) });
-              text += source.text.length;
-            }
-            job.result = { documents };
-          } else {
-            if (item.documents.length)
-              documents = this.jobs.get(stored.extractionId!)!.job.result!.documents;
-            const sources = reviewDocuments(item, documents).sources;
-            if (!sources.some((s) => s.text.trim()))
-              throw new Error(
-                "There is no readable source text. Add notes or read the documents first.",
-              );
-            const config = stored.runnerConfig;
-            if (!config) throw new Error("Agent job is missing its admitted settings snapshot.");
-            const sourceCharacters = sources.reduce((n, s) => n + s.text.length, 0);
-            const useCase = modelUseCase(!!stored.secretary, sourceCharacters);
-            const policy = modelPolicy(config.settings, useCase);
-            let catalog: AgentModelCatalog | undefined;
-            if (
-              policy.mode === "economy" ||
-              policy.mode === "recommended" ||
-              (!policy.reasoning && (policy.mode !== "default" || !config.settings.reasoning))
-            ) {
-              job.stage = "Choosing model settings";
-              this.persist(stored);
-              const cached = this.modelCache.get(this.catalogKey(config));
-              catalog =
-                cached && cached.until > Date.now()
-                  ? cached.catalog
-                  : await this.models(config.settings, config);
-              controller.signal.throwIfAborted();
-            }
-            try {
-              job.modelSelection = selectAgentModel(
-                config.settings,
-                useCase,
-                sourceCharacters,
-                catalog,
-              );
-            } catch (error) {
-              job.runner = `${config.settings.runner} / model not selected`;
-              job.modelSelection = {
-                useCase,
-                mode: modelPolicy(config.settings, useCase).mode,
-                model: "",
-                reasoning: "",
-                sourceCharacters,
-                explanation: "Model selection unavailable; no provider call was made.",
-              };
-              throw error;
-            }
-            const { model, reasoning } = job.modelSelection;
-            const selected = { ...config, settings: { ...config.settings, model, reasoning } };
-            job.runner = `${config.settings.runner} / ${model || "host default model"}${reasoning ? ` / ${reasoning}` : ""}`;
-            job.stage = "Asking host agent";
-            this.persist(stored);
-            const agent = await runAgent(
-              selected,
-              sources,
-              item.title,
-              job.id,
-              controller.signal,
-              stored.secretary,
-            );
-            job.result = { documents, agent };
-          }
-          controller.signal.throwIfAborted();
-          await this.authorize(stored);
-          job.status = "completed";
-          job.stage = "Ready to review";
-        } catch (error) {
-          job.result = undefined;
-          if ((job as AnalysisJob).status !== "cancelled") {
-            job.status = "failed";
-            job.stage = "Needs attention";
-            job.error = controller.signal.aborted
-              ? "Analysis reached its deadline or the service is stopping. Start a new job to retry."
-              : error instanceof Error
-                ? error.message
-                : "Analysis failed. Retry or review manually.";
-          }
-        } finally {
-          clearTimeout(deadline);
-          job.finishedAt = new Date().toISOString();
+    const run = (async () => {
+      try {
+        for (const stored of this.jobs.values()) {
+          const job = stored.job;
+          if (job.status !== "queued" || this.closed) continue;
+          const controller = new AbortController();
+          this.active = controller;
+          job.status = "running";
+          job.stage = job.mode === "agent" ? "Asking host agent" : "Checking originals";
           this.persist(stored);
-          this.active = undefined;
+          const deadline = setTimeout(() => controller.abort(), 5 * 60000);
+          try {
+            const { item, workspace } = await this.authorize(stored);
+            let documents: ExtractedDocument[] = [];
+            if (job.mode === "extract") {
+              let bytes = 0,
+                text = inboxTextLength(item);
+              for (const ref of item.documents) {
+                controller.signal.throwIfAborted();
+                const media = mediaRecord(workspace.state, ref.id);
+                const reviewedText = !!(media.reviewedAt && media.ocr && media.correctedText);
+                const effective = media.deletedAt && media.replacement ? media.replacement : ref;
+                const inputBytes = reviewedText ? 0 : effective.size;
+                if (
+                  inputBytes > MAX_ANALYSIS_BYTES ||
+                  bytes + inputBytes > 100 * 1024 * 1024 ||
+                  text >= MAX_ANALYSIS_TEXT ||
+                  (!reviewedText && documentFormat(effective) === "unsupported")
+                ) {
+                  documents.push({
+                    sourceId: ref.id,
+                    sourceName: ref.name,
+                    text: "",
+                    method: "unavailable",
+                    warnings: [
+                      !reviewedText && documentFormat(effective) === "unsupported"
+                        ? "Automatic reading supports text, PDF, PNG and JPEG. Open this original or paste its text into notes."
+                        : "Reading limit reached: 50 MB per file, 100 MB per job and 50,000 text characters. The complete original remains stored.",
+                    ],
+                  });
+                  continue;
+                }
+                bytes += inputBytes;
+                let lastUpdate = 0;
+                job.page = undefined;
+                job.pages = undefined;
+                job.progress = undefined;
+                job.stage = `Reading ${ref.name}`;
+                this.persist(stored);
+                let source: ExtractedDocument;
+                try {
+                  source = await this.read(ref, controller.signal, (p) => {
+                    if (job.status !== "running") return;
+                    job.stage = `${ref.name}: ${p.stage}`;
+                    job.page = p.page;
+                    job.pages = p.pages;
+                    job.progress = p.progress;
+                    if (Date.now() - lastUpdate > 500 || p.progress === 1) {
+                      this.persist(stored);
+                      lastUpdate = Date.now();
+                    }
+                  });
+                } catch {
+                  controller.signal.throwIfAborted();
+                  source = {
+                    sourceId: ref.id,
+                    sourceName: ref.name,
+                    text: "",
+                    method: "unavailable",
+                    warnings: [
+                      "Could not read or verify this document. Check its stored original or a backup and review it manually.",
+                    ],
+                  };
+                }
+                const remaining = Math.max(0, MAX_ANALYSIS_TEXT - text);
+                if (source.text.length > remaining)
+                  source.warnings.push("Combined text limit reached. Some text was omitted.");
+                documents.push({ ...source, text: source.text.slice(0, remaining) });
+                text += source.text.length;
+              }
+              job.result = { documents };
+            } else {
+              if (item.documents.length) {
+                const extraction = stored.extractionId
+                  ? this.jobs.get(stored.extractionId)
+                  : undefined;
+                if (!extraction?.job.result?.documents)
+                  throw new DomainError(
+                    "The extracted document text is no longer available. Read the documents again.",
+                  );
+                documents = extraction.job.result.documents;
+              }
+              const sources = reviewDocuments(item, documents).sources;
+              if (!sources.some((s) => s.text.trim()))
+                throw new Error(
+                  "There is no readable source text. Add notes or read the documents first.",
+                );
+              const config = stored.runnerConfig;
+              if (!config) throw new Error("Agent job is missing its admitted settings snapshot.");
+              const sourceCharacters = sources.reduce((n, s) => n + s.text.length, 0);
+              const useCase = modelUseCase(!!stored.secretary, sourceCharacters);
+              const policy = modelPolicy(config.settings, useCase);
+              let catalog: AgentModelCatalog | undefined;
+              if (
+                policy.mode === "economy" ||
+                policy.mode === "recommended" ||
+                (!policy.reasoning && (policy.mode !== "default" || !config.settings.reasoning))
+              ) {
+                job.stage = "Choosing model settings";
+                this.persist(stored);
+                const cached = this.modelCache.get(this.catalogKey(config));
+                catalog =
+                  cached && cached.until > Date.now()
+                    ? cached.catalog
+                    : await this.models(config.settings, config, {
+                        signal: controller.signal,
+                        internal: true,
+                      });
+                controller.signal.throwIfAborted();
+              }
+              try {
+                job.modelSelection = selectAgentModel(
+                  config.settings,
+                  useCase,
+                  sourceCharacters,
+                  catalog,
+                );
+              } catch (error) {
+                job.runner = `${config.settings.runner} / model not selected`;
+                job.modelSelection = {
+                  useCase,
+                  mode: modelPolicy(config.settings, useCase).mode,
+                  model: "",
+                  reasoning: "",
+                  sourceCharacters,
+                  explanation: "Model selection unavailable; no provider call was made.",
+                };
+                throw error;
+              }
+              const { model, reasoning } = job.modelSelection;
+              const selected = { ...config, settings: { ...config.settings, model, reasoning } };
+              job.runner = `${config.settings.runner} / ${model || "host default model"}${reasoning ? ` / ${reasoning}` : ""}`;
+              job.stage = "Asking host agent";
+              this.persist(stored);
+              const agent = await runAgent(
+                selected,
+                sources,
+                item.title,
+                job.id,
+                controller.signal,
+                stored.secretary,
+              );
+              job.result = { documents, agent };
+            }
+            controller.signal.throwIfAborted();
+            await this.authorize(stored);
+            job.status = "completed";
+            job.stage = "Ready to review";
+          } catch (error) {
+            job.result = undefined;
+            if ((job as AnalysisJob).status !== "cancelled") {
+              job.status = "failed";
+              job.stage = "Needs attention";
+              job.error = controller.signal.aborted
+                ? "Analysis reached its deadline or the service is stopping. Start a new job to retry."
+                : error instanceof Error
+                  ? error.message
+                  : "Analysis failed. Retry or review manually.";
+            }
+          } finally {
+            clearTimeout(deadline);
+            job.finishedAt = new Date().toISOString();
+            this.persist(stored);
+            this.active = undefined;
+          }
         }
+      } finally {
+        this.pumping = false;
+        if (!this.closed) this.prune();
       }
-    } finally {
-      this.pumping = false;
-      if (!this.closed) this.prune();
-    }
+    })();
+    this.activePump = run;
+    return run.finally(() => {
+      if (this.activePump === run) this.activePump = undefined;
+    });
   }
-  close() {
+  stopAccepting() {
     if (this.closed) return;
     this.closed = true;
     this.active?.abort();
     this.instructionActive?.abort();
+    this.probeController?.abort();
     for (const request of this.modelRequests.values()) request.controller.abort();
+  }
+  private closeDb() {
+    if (this.dbClosed) return;
+    this.dbClosed = true;
     this.db.close();
+  }
+  close() {
+    this.stopAccepting();
+    if (!this.pumping && !this.instructionActive) {
+      this.closeDb();
+      return Promise.resolve();
+    }
+    return Promise.allSettled([
+      this.activePump ?? Promise.resolve(),
+      this.activeInstruction ?? Promise.resolve(),
+    ]).then(() => {
+      this.closeDb();
+    });
   }
 }

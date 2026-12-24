@@ -17,6 +17,7 @@ for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
         process.env.npm_execpath,
         "audit",
         "signatures",
+        "--registry=https://registry.npmjs.org/",
         ...(cache ? ["--cache", cache, "--maxsockets=4"] : []),
       ],
       { encoding: "utf8" },
@@ -40,6 +41,6 @@ for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
     console.error("Retrying the registry attestation download with a fresh npm cache.");
     await setTimeout(retryDelays[attempt]);
   } finally {
-    if (cache) rmSync(cache, { recursive: true, force: true });
+    if (cache) rmSync(cache, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }

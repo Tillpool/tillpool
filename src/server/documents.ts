@@ -1,6 +1,6 @@
 import { checkPrivateDirectory } from "./private-directory.js";
 import { createHash } from "node:crypto";
-import { constants, createReadStream, unlinkSync } from "node:fs";
+import { constants, createReadStream, unlinkSync, writeFileSync } from "node:fs";
 import {
   mkdir,
   readFile,
@@ -94,7 +94,7 @@ export class DocumentStore {
       await mkdir(next, { recursive: true, mode: 0o700 });
       check((await readdir(next)).length === 0, "Choose an empty document directory.");
       const files = (await readdir(this.root)).filter((name) =>
-        /^[a-zA-Z0-9-]+\.(blob|json|part)$/.test(name),
+        /^[a-zA-Z0-9-]+\.(blob|json|part|deleted)$/.test(name),
       );
       // Copy and verify before changing the durable pointer. Keep the previous directory intact.
       for (const name of files) {
@@ -133,16 +133,39 @@ export class DocumentStore {
       : validated;
     return join(this.root, `${filename}.${suffix}`);
   }
+  private async readMetadata(key: string): Promise<DocumentRef | null> {
+    try {
+      return validateDocument(JSON.parse(await readFile(this.file(key, "json"), "utf8")));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  }
   private async metadata(key: string): Promise<DocumentRef> {
-    return validateDocument(JSON.parse(await readFile(this.file(key, "json"), "utf8")));
+    const doc = await this.readMetadata(key);
+    check(doc, "Document is unavailable.");
+    return doc;
+  }
+  private async deleted(key: string) {
+    try {
+      await stat(this.file(key, "deleted"));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return false;
+    }
   }
   async start(value: unknown) {
     return this.exclusive(async () => {
       const doc = validateDocument(value);
       this.key(doc.id);
       check(doc.location === "server", "Choose server document storage.");
-      try {
-        const previous = await this.metadata(doc.id);
+      check(
+        !(await this.deleted(doc.id)),
+        "This document was permanently deleted; choose a new document ID.",
+      );
+      const previous = await this.readMetadata(doc.id);
+      if (previous) {
         check(
           canonical(previous) === canonical(doc),
           "Document ID already belongs to another file.",
@@ -157,8 +180,6 @@ export class DocumentStore {
           offset: complete ? doc.size : (await stat(this.file(doc.id, "part"))).size,
           complete,
         };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       await writeFile(this.file(doc.id, "json"), JSON.stringify(doc), { flag: "wx", mode: 0o600 });
       await writeFile(this.file(doc.id, "part"), new Uint8Array(), { flag: "wx", mode: 0o600 });
@@ -181,6 +202,10 @@ export class DocumentStore {
         bytes.length > 0 && bytes.length <= DOCUMENT_CHUNK_BYTES,
         "Upload a chunk of at most 4 MB.",
       );
+      check(
+        !(await this.deleted(key)),
+        "This document was permanently deleted; choose a new document ID.",
+      );
       const doc = await this.metadata(key);
       check(offset + bytes.length <= doc.size, "Chunk exceeds the declared document size.");
       const complete = await this.complete(key),
@@ -192,9 +217,19 @@ export class DocumentStore {
         const file = await open(path, "r");
         try {
           const existing = Buffer.alloc(bytes.length);
-          const read = await file.read(existing, 0, bytes.length, offset);
+          let totalRead = 0;
+          while (totalRead < bytes.length) {
+            const read = await file.read(
+              existing,
+              totalRead,
+              bytes.length - totalRead,
+              offset + totalRead,
+            );
+            if (read.bytesRead === 0) break;
+            totalRead += read.bytesRead;
+          }
           check(
-            read.bytesRead === bytes.length && existing.equals(bytes),
+            totalRead === bytes.length && existing.equals(bytes),
             "Retried chunk differs from the original bytes.",
           );
         } finally {
@@ -218,6 +253,10 @@ export class DocumentStore {
   }
   async finish(key: string) {
     return this.exclusive(async () => {
+      check(
+        !(await this.deleted(key)),
+        "This document was permanently deleted; choose a new document ID.",
+      );
       const doc = await this.metadata(key);
       if (await this.complete(key)) return doc;
       check((await stat(this.file(key, "part"))).size === doc.size, "Upload is incomplete.");
@@ -266,12 +305,21 @@ export class DocumentStore {
   }
   async download(key: string) {
     return this.exclusive(async () => {
-      const doc = await this.metadata(this.key(key));
-      check(await this.complete(key), "Document upload is incomplete.");
-      const path = this.file(key, "blob");
-      check((await stat(path)).size === doc.size, "Document size changed on disk.");
-      // Open under the same lock so a subsequent configuration change cannot redirect this download.
-      return { doc, stream: createReadStream(path) };
+      const normalized = this.key(key);
+      check(!(await this.deleted(normalized)), "This document was permanently deleted.");
+      const doc = await this.metadata(normalized);
+      check(await this.complete(normalized), "Document upload is incomplete.");
+      const path = this.file(normalized, "blob");
+      const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        const info = await handle.stat();
+        check(info.isFile() && info.size === doc.size, "Document size changed on disk.");
+        // Open under the same lock so a subsequent purge or move cannot redirect this download.
+        return { doc, stream: handle.createReadStream() };
+      } catch (error) {
+        await handle.close().catch(() => {});
+        throw error;
+      }
     });
   }
   async inventory() {
@@ -279,7 +327,7 @@ export class DocumentStore {
       const files: { id: string; bytes: number }[] = [];
       let otherBytes = 0;
       for (const name of await readdir(this.root)) {
-        if (!/^[a-zA-Z0-9-]+\.(blob|json|part)$/.test(name)) continue;
+        if (!/^[a-zA-Z0-9-]+\.(blob|json|part|deleted)$/.test(name)) continue;
         const info = await lstat(join(this.root, name));
         if (!info.isFile()) continue;
         if (name.endsWith(".blob")) {
@@ -315,18 +363,20 @@ export class DocumentStore {
       }
       return authorize(() => {
         // The caller must hold its workspace transaction through this synchronous removal.
+        // Record a durable deletion marker alongside metadata so cancel()/start() cannot erase or reuse this ID.
+        writeFileSync(this.file(doc.id, "deleted"), "", { flag: "w", mode: 0o600 });
         unlinkSync(path);
-        // Retain immutable metadata to reject ID reuse and explain deliberate deletion.
         return doc.size;
       });
     });
   }
   async cancel(key: string) {
     return this.exclusive(async () => {
-      this.key(key);
-      check(!(await this.complete(key)), "Completed documents are retained as evidence.");
-      await rm(this.file(key, "part"), { force: true });
-      await rm(this.file(key, "json"), { force: true });
+      const normalized = this.key(key);
+      check(!(await this.deleted(normalized)), "This document was permanently deleted.");
+      check(!(await this.complete(normalized)), "Completed documents are retained as evidence.");
+      await rm(this.file(normalized, "part"), { force: true });
+      await rm(this.file(normalized, "json"), { force: true });
     });
   }
 }

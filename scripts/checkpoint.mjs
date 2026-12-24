@@ -1,8 +1,8 @@
 import { DatabaseSync, backup } from "node:sqlite";
-import { mkdirSync, chmodSync, writeFileSync } from "node:fs";
+import { mkdirSync, chmodSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { validateState } from "../build/src/shared/domain.js";
 import { verifyReceipts } from "../build/src/shared/backup.js";
 
@@ -10,12 +10,14 @@ const directory = resolve(process.argv[2] ?? join(homedir(), ".local/share/tillp
 const folder = join(directory, "checkpoints");
 mkdirSync(folder, { recursive: true, mode: 0o700 });
 chmodSync(folder, 0o700);
-const path = join(folder, `ledger-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`);
+const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(4).toString("hex")}`;
+const staging = join(folder, `.ledger-${stamp}.tmp`);
+const path = join(folder, `ledger-${stamp}.sqlite`);
 const source = new DatabaseSync(join(directory, "ledger.sqlite"), { readOnly: true });
 try {
-  await backup(source, path);
-  chmodSync(path, 0o600);
-  const snapshot = new DatabaseSync(path, { readOnly: true });
+  await backup(source, staging);
+  chmodSync(staging, 0o600);
+  const snapshot = new DatabaseSync(staging, { readOnly: true });
   let active;
   try {
     active = snapshot
@@ -27,6 +29,7 @@ try {
     snapshot.close();
   }
   if (active) await verifyReceipts(validateState(JSON.parse(active.state)));
+  renameSync(staging, path);
   const result = {
     checkpoint: path,
     validated: true,
@@ -38,5 +41,6 @@ try {
   });
   console.log(JSON.stringify(result));
 } finally {
+  rmSync(staging, { force: true });
   source.close();
 }

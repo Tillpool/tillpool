@@ -40,12 +40,45 @@ export class SQLiteStore implements Storage {
     return row ? { slotId: row.slot, state: validateState(JSON.parse(row.state)) } : null;
   }
   private documentReferences(slotId: string, documentId: string) {
-    const rows = this.db.prepare("SELECT state FROM datasets WHERE slot != ?").all(slotId) as {
-      state: string;
-    }[];
-    return rows.some((row) =>
-      retainedMediaDocuments(validateState(JSON.parse(row.state))).some((d) => d.id === documentId),
-    );
+    const rows = this.db.prepare("SELECT state FROM datasets WHERE slot != ?").iterate(slotId);
+    for (const row of rows) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(row.state as string);
+      } catch {
+        // Fail closed on unreadable retained copies so no needed original bytes are deleted.
+        return true;
+      }
+      try {
+        if (retainedMediaDocuments(validateState(parsed)).some((d) => d.id === documentId))
+          return true;
+      } catch {
+        // Retained copies from older schema versions may not pass current validateState;
+        // inspect their workspaceChanges directly so legacy copies neither block unrelated deletions nor lose needed files.
+        const changes =
+          parsed && typeof parsed === "object"
+            ? (parsed as { workspaceChanges?: unknown }).workspaceChanges
+            : undefined;
+        if (!Array.isArray(changes)) return true;
+        for (const change of changes) {
+          if (!change || typeof change !== "object") continue;
+          const entry = change as { type?: unknown; value?: Record<string, unknown> };
+          if (entry.type === "intake" && Array.isArray(entry.value?.documents)) {
+            if (
+              entry.value.documents.some(
+                (doc) =>
+                  doc && typeof doc === "object" && (doc as { id?: unknown }).id === documentId,
+              )
+            )
+              return true;
+          } else if (entry.type === "media" && entry.value) {
+            const replacement = entry.value.replacement as { id?: unknown } | undefined;
+            if (entry.value.id === documentId || replacement?.id === documentId) return true;
+          }
+        }
+      }
+    }
+    return false;
   }
   async otherDocumentReferences(slotId: string, documentId: string) {
     return this.documentReferences(slotId, documentId);
@@ -103,7 +136,11 @@ export class SQLiteStore implements Storage {
       this.db.exec("COMMIT");
       return result;
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      try {
+        if (this.db.isTransaction) this.db.exec("ROLLBACK");
+      } catch {
+        /* Preserve the root transaction error if SQLite already rolled back. */
+      }
       throw error;
     }
   }

@@ -1,4 +1,4 @@
-import { mkdir, cp, writeFile, readFile } from "node:fs/promises";
+import { mkdir, cp, rm, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 const root = process.argv[2];
 const versions = Object.fromEntries(
@@ -12,6 +12,7 @@ const versions = Object.fromEntries(
   ),
 );
 const destination = join(root, "ocr");
+await rm(destination, { recursive: true, force: true });
 await mkdir(destination, { recursive: true });
 for (const [source, name] of [
   ["tesseract.js/dist/worker.min.js", "worker.min.js"],

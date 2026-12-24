@@ -63,7 +63,19 @@ export async function analyzeDocument(
     render: async (page, scale) => {
       const { createCanvas } = await import("@napi-rs/canvas");
       const viewport = page.getViewport({ scale });
-      const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+      const width = Math.ceil(viewport.width),
+        height = Math.ceil(viewport.height);
+      if (
+        !Number.isFinite(width) ||
+        !Number.isFinite(height) ||
+        width < 1 ||
+        height < 1 ||
+        width > 16384 ||
+        height > 16384 ||
+        width * height > MAX_IMAGE_PIXELS
+      )
+        throw new Error("PDF page dimensions exceed the reading limit.");
+      const canvas = createCanvas(width, height);
       await page.render({ canvas: canvas as unknown as HTMLCanvasElement, viewport }).promise;
       return new Uint8Array(canvas.toBuffer("image/png"));
     },

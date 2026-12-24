@@ -390,3 +390,49 @@ test("session replacement and sign-out revoke writes that are still uploading", 
     await rm(web, { recursive: true, force: true });
   }
 });
+
+test("HTTP server handles multi-hop X-Forwarded-Proto and scopes immutable caching to webRoot", async () => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-http-assets-"));
+  const web = join(root, "assets", "web");
+  await mkdir(join(web, "assets"), { recursive: true });
+  await writeFile(join(web, "index.html"), "<html></html>");
+  await writeFile(join(web, "assets", "app.js"), "console.log(1);");
+  const store = new SQLiteStore(":memory:"),
+    key = "a".repeat(32);
+  const server = appServer(store, key, web);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
+  try {
+    const html = await fetch(`${base}/`);
+    assert.equal(html.status, 200);
+    assert.equal(html.headers.get("cache-control"), "no-cache");
+    await html.arrayBuffer();
+
+    const asset = await fetch(`${base}/assets/app.js`);
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get("cache-control") ?? "", /immutable/);
+    await asset.arrayBuffer();
+
+    const login = await fetch(`${base}/api/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Tillpool-Request": "1",
+        "X-Forwarded-Proto": "HTTPS, http",
+      },
+      body: JSON.stringify({ key }),
+    });
+    assert.equal(login.status, 200);
+    assert.match(login.headers.get("set-cookie") ?? "", /;\s*Secure\b/);
+    await login.arrayBuffer();
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    await once(server, "close");
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

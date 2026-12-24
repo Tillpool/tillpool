@@ -22,30 +22,50 @@ async function previousCaches() {
 async function install() {
   const previous = await previousCaches();
   const cache = await caches.open(cacheName);
-  const results = await Promise.allSettled(
-    Array.from(manifest, async ([url, { key, integrity }]) => {
-      for (const previousName of previous) {
-        const saved = await caches.match(key, { cacheName: previousName });
-        if (saved) {
-          await cache.put(key, saved);
+  const entries = Array.from(manifest.entries());
+  const concurrency = Math.min(8, Math.max(1, entries.length));
+  let next = 0;
+  let failure;
+  let failed = false;
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (!failed) {
+        const index = next++;
+        if (index >= entries.length) return;
+        const [url, { key, integrity }] = entries[index];
+        try {
+          let cached = false;
+          for (const previousName of previous) {
+            const saved = await caches.match(key, { cacheName: previousName });
+            if (saved) {
+              await cache.put(key, saved);
+              cached = true;
+              break;
+            }
+          }
+          if (cached) continue;
+          const response = await fetch(url, {
+            cache: "reload",
+            referrerPolicy: "no-referrer",
+            redirect: "error",
+            credentials,
+            integrity,
+          });
+          if (!response.ok) throw new Error(`Could not cache ${url}`);
+          await cache.put(key, response);
+        } catch (error) {
+          if (!failed) {
+            failed = true;
+            failure = error;
+          }
           return;
         }
       }
-      const response = await fetch(url, {
-        cache: "reload",
-        referrerPolicy: "no-referrer",
-        redirect: "error",
-        credentials,
-        integrity,
-      });
-      if (!response.ok) throw new Error(`Could not cache ${url}`);
-      await cache.put(key, response);
     }),
   );
-  const failed = results.find((result) => result.status === "rejected");
   if (failed) {
     await caches.delete(cacheName);
-    throw failed.reason;
+    throw failure;
   }
 }
 

@@ -47,6 +47,7 @@ export function appServer(
   const sessionCookie = new RegExp(`(?:^|;\\s*)${cookieName}=([a-f0-9]{64})(?:;|$)`);
   const accessKeyHash = hash(accessKey);
   let analysisRunning = false;
+  let resolvedWebRoot: Promise<string> | undefined;
   const attempts = new Map<string, { count: number; start: number }>();
   return createServer((req, res) => {
     void handle(req, res).catch((error) => {
@@ -74,14 +75,25 @@ export function appServer(
       "Content-Security-Policy",
       "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
     );
-    const url = new URL(req.url ?? "/", "http://localhost");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://localhost");
+    } catch {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
     if (url.pathname === "/health") {
       json(res, 200, { ok: true, schemaVersion: SCHEMA_VERSION });
       return;
     }
     if (url.pathname.startsWith("/api/")) {
       res.setHeader("Cache-Control", "no-store");
-      const secure = req.headers["x-forwarded-proto"] === "https";
+      const forwardedProto = String(req.headers["x-forwarded-proto"] ?? "")
+        .split(",")[0]!
+        .trim()
+        .toLowerCase();
+      const secure = forwardedProto === "https";
       const post = req.method === "POST";
       if (
         post &&
@@ -111,6 +123,10 @@ export function appServer(
           // A proxy shares one socket address across clients. Failed attempts
           // must not prevent a household with the correct key from unlocking.
           const address = req.socket.remoteAddress ?? "local";
+          if (attempts.size > 64) {
+            for (const [key, value] of attempts)
+              if (now - value.start > 60000) attempts.delete(key);
+          }
           const attempt = attempts.get(address) ?? { count: 0, start: now };
           if (now - attempt.start > 60000) {
             attempt.count = 0;
@@ -221,7 +237,9 @@ export function appServer(
           "Upload chunks must be at most 4 MB.",
         );
         if (!unlocked(res, token)) return;
-        const offset = Number(url.searchParams.get("offset") ?? "invalid");
+        const rawOffset = url.searchParams.get("offset") ?? "";
+        if (!/^(?:0|[1-9][0-9]*)$/.test(rawOffset)) throw new DomainError("Invalid upload offset.");
+        const offset = Number(rawOffset);
         json(res, 200, await documents.append(documentRoute[1]!, offset, bytes));
         return;
       }
@@ -408,12 +426,25 @@ export function appServer(
         return;
       }
       if (documents && url.pathname === "/api/command") {
-        const command = b.command as Command;
-        if (command?.type === "workspace-change" && command.payload.kind === "intake") {
-          for (const doc of command.payload.value.documents) {
-            const current = await store.load();
-            if (!current || !mediaRecord(current.state, doc.id).deletedAt)
-              await documents.verify(validateDocument(doc));
+        const command = b.command as Command | undefined;
+        if (
+          command &&
+          typeof command === "object" &&
+          command.type === "workspace-change" &&
+          command.payload &&
+          typeof command.payload === "object" &&
+          command.payload.kind === "intake"
+        ) {
+          const intake = command.payload.value as { documents?: unknown } | null | undefined;
+          if (!intake || typeof intake !== "object" || !Array.isArray(intake.documents))
+            throw new DomainError("Invalid intake documents.");
+          if (intake.documents.length > 100)
+            throw new DomainError("Attach at most 100 documents to one inbox item.");
+          const current = intake.documents.length ? await store.load() : null;
+          for (const rawDoc of intake.documents) {
+            const validated = validateDocument(rawDoc);
+            if (!current || !mediaRecord(current.state, validated.id).deletedAt)
+              await documents.verify(validated);
           }
         }
       }
@@ -462,7 +493,7 @@ export function appServer(
       res.end();
       return;
     }
-    const root = await realpath(resolve(webRoot));
+    const root = await (resolvedWebRoot ??= realpath(resolve(webRoot)));
     let file = resolve(root, `.${path.endsWith("/") ? `${path}index.html` : path}`);
     if (!file.startsWith(`${root}${sep}`)) {
       res.writeHead(403);
@@ -472,18 +503,19 @@ export function appServer(
     let asset: FileHandle;
     try {
       file = await realpath(file);
+      const rel = file.slice(root.length + 1);
       if (
         !file.startsWith(`${root}${sep}`) ||
-        file
-          .slice(root.length + 1)
-          .split(sep)
-          .some((part) => part.startsWith("."))
+        rel.split(sep).some((part) => part.startsWith("."))
       ) {
         res.writeHead(403);
         res.end();
         return;
       }
-      asset = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+      asset = await open(
+        file,
+        constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0),
+      );
     } catch {
       res.writeHead(404);
       res.end("Not found");
@@ -506,10 +538,13 @@ export function appServer(
         ".svg": "image/svg+xml",
         ".webmanifest": "application/manifest+json",
       };
+      const rel = file.slice(root.length + 1);
       res.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream");
       res.setHeader(
         "Cache-Control",
-        file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
+        rel.startsWith(`assets${sep}`) || rel.startsWith(`local${sep}assets${sep}`)
+          ? "public, max-age=31536000, immutable"
+          : "no-cache",
       );
       res.setHeader("Content-Length", entry.size);
       res.writeHead(200);

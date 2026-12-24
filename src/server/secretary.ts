@@ -120,7 +120,9 @@ export class SecretaryService {
   private phase = "";
   private phaseWorkspace = "";
   private closed = false;
+  private dbClosed = false;
   private ticking = false;
+  private activeWork?: Promise<unknown>;
   private timer?: ReturnType<typeof setInterval>;
   constructor(
     private store: Storage,
@@ -176,19 +178,16 @@ export class SecretaryService {
         .prepare("UPDATE instruction_reports SET payload=? WHERE id=?")
         .run(JSON.stringify(report), row.id);
     }
-    for (const row of this.db.prepare("SELECT id,payload FROM reports").all() as {
-      id: string;
-      payload: string;
-    }[]) {
+    for (const row of this.db
+      .prepare("SELECT id,payload FROM reports WHERE json_extract(payload,'$.outcome')='running'")
+      .all() as { id: string; payload: string }[]) {
       const report = JSON.parse(row.payload) as SecretaryReport;
-      if (report.outcome === "running") {
-        report.outcome = "interrupted";
-        report.finishedAt = this.clock().toISOString();
-        report.summary = "Service restarted during processing. Review the item or request a retry.";
-        this.db
-          .prepare("UPDATE reports SET payload=? WHERE id=?")
-          .run(JSON.stringify(report), row.id);
-      }
+      report.outcome = "interrupted";
+      report.finishedAt = this.clock().toISOString();
+      report.summary = "Service restarted during processing. Review the item or request a retry.";
+      this.db
+        .prepare("UPDATE reports SET payload=? WHERE id=?")
+        .run(JSON.stringify(report), row.id);
     }
     if (autostart) {
       this.timer = setInterval(() => void this.tick(), 5000);
@@ -229,7 +228,7 @@ export class SecretaryService {
     );
   }
   private saveConfig(workspace: string, config: Config) {
-    if (!this.closed)
+    if (!this.closed && !this.dbClosed)
       this.db
         .prepare("INSERT OR REPLACE INTO config VALUES (?,?)")
         .run(workspace, JSON.stringify(config));
@@ -251,7 +250,7 @@ export class SecretaryService {
     ).map((r) => JSON.parse(r.payload));
   }
   private report(workspace: string, report: SecretaryReport) {
-    if (!this.closed)
+    if (!this.closed && !this.dbClosed)
       this.db
         .prepare(
           "INSERT INTO reports VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
@@ -287,7 +286,9 @@ export class SecretaryService {
     );
   }
   private async workspace() {
+    check(!this.closed && !this.dbClosed, "The service is stopping.");
     const w = await this.store.load();
+    check(!this.closed && !this.dbClosed, "The service is stopping.");
     check(w, "Create or open a household first.");
     return w;
   }
@@ -345,7 +346,7 @@ export class SecretaryService {
     ).map((r) => JSON.parse(r.payload));
   }
   private saveInstructionReport(workspace: string, report: SecretaryTaskReport) {
-    if (this.closed) return;
+    if (this.closed || this.dbClosed) return;
     this.db
       .prepare(
         "INSERT INTO instruction_reports VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
@@ -353,6 +354,7 @@ export class SecretaryService {
       .run(report.id, workspace, JSON.stringify(report));
   }
   private saveQueuedTask(workspace: string, task: SecretaryQueuedTask) {
+    if (this.closed || this.dbClosed) return;
     this.db
       .prepare(
         "INSERT INTO queued_tasks VALUES (?,?,?) ON CONFLICT(workspace,id) DO UPDATE SET payload=excluded.payload",
@@ -418,7 +420,11 @@ export class SecretaryService {
         .run(w.slotId, submission.id, canonical(submission));
       this.db.exec("COMMIT");
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      try {
+        if (this.db.isTransaction) this.db.exec("ROLLBACK");
+      } catch {
+        /* Preserve the root error if SQLite already rolled back. */
+      }
       throw error;
     }
     return this.status();
@@ -544,35 +550,39 @@ export class SecretaryService {
     }
   }
   async suggestPermissions(value: unknown) {
+    check(!this.closed, "The service is stopping.");
     check(
       !this.ticking && !this.active && !this.activeTask && !this.analysis.isBusy(),
       "Wait for the current Secretary or analysis job to finish.",
     );
-    check(
-      this.analysis.generatePermissions,
-      "Permission suggestions are unavailable on this host.",
-    );
+    const generatePermissions = this.analysis.generatePermissions;
+    check(generatePermissions, "Permission suggestions are unavailable on this host.");
     const request = validateSecretaryTaskRequest(value);
     check(!request.taxReview, "Tax reviews are read-only.");
     this.ticking = true;
-    try {
-      const w = await this.workspace();
-      check(
-        !this.closed && this.config(w.slotId).settings.enabled,
-        "Enable AI Secretary in Settings first.",
-      );
-      secretaryTaskContext(w.state, request);
-      const generated = await this.analysis.generatePermissions(request);
-      const current = await this.workspace();
-      check(
-        !this.closed && current.slotId === w.slotId,
-        "The workspace changed while suggesting permissions.",
-      );
-      return { ...generated, decision: validatePermissionGeneration(generated.decision) };
-    } finally {
-      this.ticking = false;
-      if (this.closed) this.db.close();
-    }
+    const work = (async () => {
+      try {
+        const w = await this.workspace();
+        check(
+          !this.closed && this.config(w.slotId).settings.enabled,
+          "Enable AI Secretary in Settings first.",
+        );
+        secretaryTaskContext(w.state, request);
+        const generated = await generatePermissions(request);
+        const current = await this.workspace();
+        check(
+          !this.closed && current.slotId === w.slotId,
+          "The workspace changed while suggesting permissions.",
+        );
+        return { ...generated, decision: validatePermissionGeneration(generated.decision) };
+      } finally {
+        this.ticking = false;
+      }
+    })();
+    this.activeWork = work;
+    return work.finally(() => {
+      if (this.activeWork === work) this.activeWork = undefined;
+    });
   }
   async instruct(value: unknown) {
     const request = validateSecretaryTaskRequest(value);
@@ -672,11 +682,12 @@ export class SecretaryService {
       const report = this.beginInstruction(w, request, context, previousActions);
       this.activeTask = { workspace: w.slotId, id: report.id };
       launched = true;
-      void this.processInstruction(w, context, report).finally(() => {
+      const work = this.processInstruction(w, context, report).finally(() => {
         this.ticking = false;
         this.activeTask = undefined;
-        if (this.closed) this.db.close();
+        if (this.activeWork === work) this.activeWork = undefined;
       });
+      this.activeWork = work;
       return this.status();
     } finally {
       if (!launched) this.ticking = false;
@@ -733,6 +744,7 @@ export class SecretaryService {
       title: request.instructions
         .split("\n")
         .find((line) => line.trim())!
+        .trim()
         .slice(0, 140),
       text: request.instructions,
       kind: "other",
@@ -781,13 +793,18 @@ export class SecretaryService {
     check(captured, "Could not save the transaction list.");
     report.entryItemId = item.id;
     this.saveInstructionReport(w.slotId, report);
-    await this.process(
-      captured,
-      item,
-      { ...this.config(w.slotId).settings, useAgent: true },
-      { key: "instruction-entry", estimatedMs: 0, sampleCount: 0 },
-      false,
-    );
+    this.active = { workspace: w.slotId, itemId: item.id };
+    try {
+      await this.process(
+        captured,
+        item,
+        { ...this.config(w.slotId).settings, useAgent: true },
+        { key: "instruction-entry", estimatedMs: 0, sampleCount: 0 },
+        false,
+      );
+    } finally {
+      if (this.active?.itemId === item.id) this.active = undefined;
+    }
     const result = this.reports(w.slotId).find((r) => r.itemId === item.id);
     check(result, "The inbox preparation report is unavailable. Open the saved list to review it.");
     report.feedbackWarning = result.feedbackWarning;
@@ -1516,114 +1533,128 @@ export class SecretaryService {
       }
       this.db.exec("COMMIT");
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      try {
+        if (this.db.isTransaction) this.db.exec("ROLLBACK");
+      } catch {
+        /* Preserve the root error if SQLite already rolled back. */
+      }
       throw error;
     }
     return this.status();
   }
   async tick() {
-    if (this.closed || this.ticking || this.active || this.activeTask) return;
+    if (this.closed || this.dbClosed || this.ticking || this.active || this.activeTask) return;
+    const anyEnabled = this.db
+      .prepare("SELECT 1 FROM config WHERE json_extract(payload,'$.settings.enabled')=1 LIMIT 1")
+      .get();
+    if (!anyEnabled) return;
     this.ticking = true;
-    try {
-      const w = await this.store.load();
-      if (!w || this.closed) return;
-      this.phaseWorkspace = w.slotId;
-      const config = this.config(w.slotId);
-      if (config.settings.enabled && !config.paused && !this.analysis.isBusy()) {
-        for (const job of this.queuedTasks(w.slotId).reverse()) {
-          const occurrence = secretaryQueueOccurrence(job, this.clock());
-          if (occurrence) {
-            await this.processQueuedTask(w, job, occurrence);
-            return;
+    const work = (async () => {
+      try {
+        const w = await this.store.load();
+        if (!w || this.closed) return;
+        this.phaseWorkspace = w.slotId;
+        const config = this.config(w.slotId);
+        if (config.settings.enabled && !config.paused && !this.analysis.isBusy()) {
+          for (const job of this.queuedTasks(w.slotId).reverse()) {
+            const occurrence = secretaryQueueOccurrence(job, this.clock());
+            if (occurrence) {
+              await this.processQueuedTask(w, job, occurrence);
+              return;
+            }
           }
         }
-      }
-      if (config.session?.until && Date.parse(config.session.until) <= this.clock().getTime()) {
-        config.session = undefined;
-        this.saveConfig(w.slotId, config);
-        this.phase = "";
-      }
-      const window = this.runWindow(config),
-        draining = this.draining(config);
-      if (
-        (!window.allowed && !draining) ||
-        (!config.session &&
-          config.settings.mode === "daily" &&
-          !draining &&
-          config.completedDay === window.session)
-      )
-        return;
-      if (this.analysis.isBusy()) return;
-      const pending = this.pending(w);
-      if (!pending.length) {
-        if (config.session && !config.session.until) {
+        if (config.session?.until && Date.parse(config.session.until) <= this.clock().getTime()) {
           config.session = undefined;
           this.saveConfig(w.slotId, config);
-        } else if (!config.session && config.settings.mode === "daily") {
-          config.completedDay = config.drainingDay || window.session;
-          config.drainingDay = undefined;
+          this.phase = "";
+        }
+        const window = this.runWindow(config),
+          draining = this.draining(config);
+        if (
+          (!window.allowed && !draining) ||
+          (!config.session &&
+            config.settings.mode === "daily" &&
+            !draining &&
+            config.completedDay === window.session)
+        )
+          return;
+        if (this.analysis.isBusy()) return;
+        const pending = this.pending(w);
+        if (!pending.length) {
+          if (config.session && !config.session.until) {
+            config.session = undefined;
+            this.saveConfig(w.slotId, config);
+          } else if (!config.session && config.settings.mode === "daily") {
+            config.completedDay = config.drainingDay || window.session;
+            config.drainingDay = undefined;
+            this.saveConfig(w.slotId, config);
+          }
+          return;
+        }
+        const settings = config.settings;
+        // Forecast similar work with a safety margin, rather than reserving every hard timeout.
+        // A running item is never cancelled by a schedule.
+        const agentSettings = this.analysis.status().settings;
+        const useAgent = settings.useAgent && agentSettings.runner !== "disabled";
+        const templates = this.templates(w.slotId);
+        const reports = this.reports(w.slotId);
+        let item: IntakeItem | undefined;
+        let admission: SecretaryAdmission | undefined;
+        let shortest = Infinity;
+        for (const candidate of pending) {
+          const review = reviewDocuments(candidate, [], w.state);
+          const matches = templates
+            .map((t) => applySecretaryTemplateBatch(t, review.sources, candidate, w.state))
+            .filter((d) => d !== undefined);
+          const readyTemplate =
+            matches.length === 1 &&
+            !secretaryNotesNeedReview(candidate) &&
+            matches[0]!.every((d) => completeSecretaryDraft(w.state, d)) &&
+            !this.blocked(review, matches[0]!.length > 1);
+          const needsAgent =
+            useAgent &&
+            !secretaryNoteAction(candidate) &&
+            (!!candidate.documents.length || !readyTemplate);
+          const estimate = estimateSecretaryDuration(
+            candidate,
+            needsAgent,
+            agentSettings,
+            reports,
+            this.clock(),
+          );
+          shortest = Math.min(shortest, estimate.estimatedMs);
+          const currentWindow = this.runWindow(config);
+          if (!draining && !currentWindow.allowed) break;
+          if (draining || estimate.estimatedMs <= currentWindow.remainingMs) {
+            item = candidate;
+            admission = estimate;
+            break;
+          }
+        }
+        if (!item) {
+          const remaining = this.runWindow(config).remainingMs;
+          this.phase = `Waiting: not enough time remains (about ${Math.ceil(shortest / 1000)} seconds needed; ${Math.max(0, Math.floor(remaining / 1000))} seconds left)`;
+          return;
+        }
+        if (!config.session && settings.mode === "daily" && !draining) {
+          config.drainingDay = window.session;
           this.saveConfig(w.slotId, config);
         }
-        return;
+        this.active = { workspace: w.slotId, itemId: item.id };
+        await this.process(w, item, settings, admission!);
+      } catch (error) {
+        this.phase =
+          error instanceof Error ? error.message : "Secretary could not check the inbox.";
+      } finally {
+        this.ticking = false;
+        this.active = undefined;
       }
-      const settings = config.settings;
-      // Forecast similar work with a safety margin, rather than reserving every hard timeout.
-      // A running item is never cancelled by a schedule.
-      const agentSettings = this.analysis.status().settings;
-      const useAgent = settings.useAgent && agentSettings.runner !== "disabled";
-      const templates = this.templates(w.slotId);
-      const reports = this.reports(w.slotId);
-      let item: IntakeItem | undefined;
-      let admission: SecretaryAdmission | undefined;
-      let shortest = Infinity;
-      for (const candidate of pending) {
-        const review = reviewDocuments(candidate, [], w.state);
-        const matches = templates
-          .map((t) => applySecretaryTemplateBatch(t, review.sources, candidate, w.state))
-          .filter((d) => d !== undefined);
-        const readyTemplate =
-          matches.length === 1 &&
-          !secretaryNotesNeedReview(candidate) &&
-          matches[0]!.every((d) => completeSecretaryDraft(w.state, d)) &&
-          !this.blocked(review, matches[0]!.length > 1);
-        const needsAgent =
-          useAgent &&
-          !secretaryNoteAction(candidate) &&
-          (!!candidate.documents.length || !readyTemplate);
-        const estimate = estimateSecretaryDuration(
-          candidate,
-          needsAgent,
-          agentSettings,
-          reports,
-          this.clock(),
-        );
-        shortest = Math.min(shortest, estimate.estimatedMs);
-        const currentWindow = this.runWindow(config);
-        if (!draining && !currentWindow.allowed) break;
-        if (draining || estimate.estimatedMs <= currentWindow.remainingMs) {
-          item = candidate;
-          admission = estimate;
-          break;
-        }
-      }
-      if (!item) {
-        const remaining = this.runWindow(config).remainingMs;
-        this.phase = `Waiting: not enough time remains (about ${Math.ceil(shortest / 1000)} seconds needed; ${Math.max(0, Math.floor(remaining / 1000))} seconds left)`;
-        return;
-      }
-      if (!config.session && settings.mode === "daily" && !draining) {
-        config.drainingDay = window.session;
-        this.saveConfig(w.slotId, config);
-      }
-      this.active = { workspace: w.slotId, itemId: item.id };
-      await this.process(w, item, settings, admission!);
-    } catch (error) {
-      this.phase = error instanceof Error ? error.message : "Secretary could not check the inbox.";
-    } finally {
-      this.ticking = false;
-      this.active = undefined;
-      if (this.closed) this.db.close();
-    }
+    })();
+    this.activeWork = work;
+    return work.finally(() => {
+      if (this.activeWork === work) this.activeWork = undefined;
+    });
   }
   private async commit(
     workspace: string,
@@ -2189,25 +2220,39 @@ export class SecretaryService {
           )) {
             if (inboxNeedsApproval(item, draft.kind) && !approvals.has(draft.draftId!)) continue;
             try {
-              const latest = await this.workspace();
-              check(
-                !this.closed && latest.slotId === workspace.slotId,
-                "Workspace changed while filing transactions.",
-              );
-              const operationId = randomUUID();
-              await this.store.execute(workspace.slotId, {
-                id: operationId,
-                expectedRevision: latest.state.revision,
-                type: "document-entry",
-                payload: {
-                  itemId: item.id,
-                  source: intakeSource(item),
-                  draftId: draft.draftId!,
-                  recordedAt: this.clock().toISOString(),
-                  actor: "secretary",
-                  proposal: draft,
-                },
-              });
+              let operationId = "";
+              for (let attempt = 0; attempt < 3; attempt++) {
+                const latest = await this.workspace();
+                check(
+                  !this.closed && latest.slotId === workspace.slotId,
+                  "Workspace changed while filing transactions.",
+                );
+                const latestItem = workspaceData(latest.state).inbox.find((i) => i.id === item.id);
+                check(
+                  latestItem && intakeSource(latestItem) === intakeSource(item),
+                  "Inbox item changed while filing transactions.",
+                );
+                operationId = randomUUID();
+                try {
+                  await this.store.execute(workspace.slotId, {
+                    id: operationId,
+                    expectedRevision: latest.state.revision,
+                    type: "document-entry",
+                    payload: {
+                      itemId: item.id,
+                      source: intakeSource(item),
+                      draftId: draft.draftId!,
+                      recordedAt: this.clock().toISOString(),
+                      actor: "secretary",
+                      proposal: draft,
+                    },
+                  });
+                  break;
+                } catch (error) {
+                  if (!(error instanceof DomainError) || error.code !== "conflict" || attempt === 2)
+                    throw error;
+                }
+              }
               const entry = report.entries.find((e) => e.draftId === draft.draftId)!;
               entry.result = "filed";
               entry.reason = "Saved with its original source and audit history.";
@@ -2376,10 +2421,26 @@ export class SecretaryService {
       this.phase = "";
     }
   }
-  close() {
+  stopAccepting() {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.timer);
-    if (!this.ticking) this.db.close();
+  }
+  private closeDb() {
+    if (this.dbClosed) return;
+    this.dbClosed = true;
+    this.db.close();
+  }
+  close() {
+    this.stopAccepting();
+    if (!this.ticking && !this.active && !this.activeTask && !this.activeWork) {
+      this.closeDb();
+      return Promise.resolve();
+    }
+    return Promise.resolve(this.activeWork)
+      .catch(() => {})
+      .then(() => {
+        this.closeDb();
+      });
   }
 }

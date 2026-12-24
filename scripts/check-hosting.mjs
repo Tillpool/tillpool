@@ -70,7 +70,7 @@ async function request(origin, path, status = 200) {
     });
   });
   // Never print or buffer a workspace response, even if the access check fails.
-  if (path === "/api/state" || response.status !== status) await response.body?.cancel();
+  if (path === "/api/workspace" || response.status !== status) await response.body?.cancel();
   if (response.status !== status)
     throw new Error(`${origin}${path} expected HTTP ${status}, got ${response.status}.`);
   return response;
@@ -102,7 +102,7 @@ export async function checkHosting(inputs, dist = "dist") {
     const health = await (await request(origin, "/health")).json();
     if (health?.ok !== true || health.schemaVersion !== SCHEMA_VERSION)
       throw new Error(`Unexpected health or schema at ${origin}.`);
-    await request(origin, "/api/state", 401);
+    await request(origin, "/api/workspace", 401);
     await checkEdition(origin, "/", web);
     await checkEdition(origin, "/local/", browser);
     console.log(

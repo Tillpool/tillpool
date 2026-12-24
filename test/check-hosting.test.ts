@@ -56,7 +56,7 @@ test("release check verifies both editions and rejects stale assets, access, red
     const path = req.url!;
     requests.add(path);
     if (path === "/health") res.end(JSON.stringify({ ok: true, schemaVersion }));
-    else if (path === "/api/state") {
+    else if (path === "/api/workspace") {
       res.writeHead(status);
       res.end("private sentinel");
     } else if (files.has(path)) res.end(files.get(path));
@@ -71,7 +71,7 @@ test("release check verifies both editions and rejects stale assets, access, red
   assert(address && typeof address === "object");
   const check = () => checkHosting([`http://127.0.0.1:${address.port}`], dist);
   await check();
-  assert.deepEqual(requests, new Set(["/health", "/api/state", ...files.keys()]));
+  assert.deepEqual(requests, new Set(["/health", "/api/workspace", ...files.keys()]));
   status = 200;
   await assert.rejects(check(), /expected HTTP 401, got 200\.$/);
   status = 401;

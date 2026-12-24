@@ -155,7 +155,7 @@ Supply only origins, without paths, query strings or credentials. For a
 loopback-only installation, supply just its address. The command checks the
 local `dist/web/local/` copy against the entire `dist/static/` tree. At each
 origin it then checks the health response and schema, requires HTTP 401 from
-`/api/state` without a session, and compares the served bytes for both editions
+`/api/workspace` without a session, and compares the served bytes for both editions
 against their builds. This covers `/` and `/local/`, entry scripts, preloaded
 modules, stylesheets, build markers and offline workers. It does not fetch every
 deferred screen or OCR asset. Redirects, TLS trust failures, missing files and

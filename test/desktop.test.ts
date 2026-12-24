@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { FileExport, exportName } from "../src/desktop/file-export.js";
+import { FileExport, exportName, safeDownloadName } from "../src/desktop/file-export.js";
 import { desktopProxyTarget, externalUrl, isDesktopUrl } from "../src/desktop/security.js";
 import { startService } from "../src/server/runtime.js";
 import { MemorySessions } from "../src/server/sessions.js";
@@ -112,6 +112,12 @@ test("native exports publish complete files, reject stale targets and clean only
   assert.equal(exportName("C:\\private\\copy.tillrec"), "copy.tillrec");
   assert.equal(exportName("../../copy?.tar"), "copy_.tar");
   assert.throws(() => exportName({}), /filename/);
+  for (const invalid of ["..", ".", "dir/..", "CON", "NUL.txt", "lpt1.csv", "   ", "..."]) {
+    assert.throws(() => exportName(invalid), /filename/);
+    assert.equal(safeDownloadName(invalid), "tillpool-download");
+  }
+  assert.equal(safeDownloadName("a".repeat(300)), "a".repeat(240));
+  assert.equal(safeDownloadName("report\x7f.csv"), "report_.csv");
 });
 
 test("a failed native export flush preserves the destination, cleans staging and permits another save", async (t) => {

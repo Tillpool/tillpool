@@ -73,7 +73,7 @@ try {
   } else {
     if (ref.size > MAX_ANALYSIS_BYTES || (await stat(input)).size > MAX_ANALYSIS_BYTES)
       throw new Error("Image/OCR processing accepts up to 50 MB per original.");
-    const bytes = await readFile(input);
+    const bytes = await readFile(input, { signal });
     if (
       bytes.length !== ref.size ||
       createHash("sha256").update(bytes).digest("hex") !== ref.sha256
@@ -81,6 +81,7 @@ try {
       throw new Error("Original checksum failed.");
     if (operation === "ocr") {
       result = await analyzeDocument(ref, new Blob([bytes]), {
+        signal,
         progress: (p) => sendJobMessage({ progress: p.stage }),
       });
     } else {

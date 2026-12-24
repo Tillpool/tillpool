@@ -212,12 +212,17 @@ export class RecoveryService {
       passphrase,
       async (doc) => {
         const original = await this.documents.download(doc.id);
-        check(
-          canonical({ ...original.doc, location: "server" }) ===
-            canonical({ ...doc, location: "server" }),
-          `Original metadata mismatch: ${doc.name}`,
-        );
-        return original.stream;
+        try {
+          check(
+            canonical({ ...original.doc, location: "server" }) ===
+              canonical({ ...doc, location: "server" }),
+            `Original metadata mismatch: ${doc.name}`,
+          );
+          return original.stream;
+        } catch (error) {
+          original.stream.destroy();
+          throw error;
+        }
       },
       { hash: nativeRecoveryHash, progress },
     );

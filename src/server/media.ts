@@ -10,7 +10,6 @@ import {
 } from "node:fs";
 import { mkdtemp, rm, stat, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { launchJob } from "./job-process.js";
 import { pipeline } from "node:stream/promises";
@@ -41,6 +40,8 @@ export class MediaService {
     { request: MediaRequest; records: Map<string, string>; names: Map<string, string> }
   >();
   private active?: { id: string; controller: AbortController };
+  private activeRun?: Promise<void>;
+  private videoChild?: ReturnType<typeof spawn>;
   private timer?: ReturnType<typeof setInterval>;
   private closed = false;
   private video?: Promise<{ usable: boolean; message: string }>;
@@ -97,10 +98,19 @@ export class MediaService {
     writeFileSync(`${path}.tmp`, JSON.stringify(this.jobs), { mode: 0o600 });
     renameSync(`${path}.tmp`, path);
   }
-  close() {
+  stopAccepting() {
     this.closed = true;
     if (this.timer) clearInterval(this.timer);
     this.active?.controller.abort();
+    try {
+      this.videoChild?.kill("SIGKILL");
+    } catch {
+      /* exited */
+    }
+  }
+  async close() {
+    this.stopAccepting();
+    if (this.activeRun) await this.activeRun.catch(() => {});
   }
   private async workspace() {
     const w = await this.store.load();
@@ -109,17 +119,28 @@ export class MediaService {
   }
   private probeVideo() {
     return (this.video ??= new Promise((resolve) => {
+      if (this.closed) {
+        resolve({
+          usable: false,
+          message:
+            "Video optimization requires a usable host ffmpeg with libx264 and AAC encoders.",
+        });
+        return;
+      }
       const child = spawn("ffmpeg", ["-hide_banner", "-encoders"], {
         stdio: ["ignore", "pipe", "ignore"],
       });
+      this.videoChild = child;
       let output = "";
       const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+      timer.unref();
       child.stdout.on("data", (bytes) => {
         output += String(bytes);
         if (output.length > 200000) child.kill("SIGKILL");
       });
       child.on("error", () => {
         clearTimeout(timer);
+        if (this.videoChild === child) this.videoChild = undefined;
         resolve({
           usable: false,
           message:
@@ -128,6 +149,7 @@ export class MediaService {
       });
       child.on("close", (code) => {
         clearTimeout(timer);
+        if (this.videoChild === child) this.videoChild = undefined;
         const usable = code === 0 && /\blibx264\b/.test(output) && /\baac\b/.test(output);
         resolve({
           usable,
@@ -155,8 +177,13 @@ export class MediaService {
       .reduce((n, f) => n + f.bytes, 0);
     let databaseBytes = 0;
     for (const name of await readdir(this.data))
-      if (/\.sqlite(?:-wal|-shm)?$/.test(name))
-        databaseBytes += (await stat(join(this.data, name))).size;
+      if (/\.sqlite(?:-wal|-shm)?$/.test(name)) {
+        try {
+          databaseBytes += (await stat(join(this.data, name))).size;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+      }
     const jobs = this.jobs.filter((j) => j.slotId === w.slotId);
     const groups = new Map<string, { type: string; count: number; bytes: number }>();
     for (const e of entries) {
@@ -336,28 +363,33 @@ export class MediaService {
       this.requests.delete(job.id);
       throw error;
     }
-    void this.run(job).catch((error) => {
-      job.status = "interrupted";
-      job.finishedAt = new Date().toISOString();
-      job.results.push({
-        id: "job",
-        name: "Media job",
-        outcome: "failed",
-        detail: error instanceof Error ? error.message : "Media job interrupted.",
+    const running = this.run(job)
+      .catch((error) => {
+        job.status = "interrupted";
+        job.finishedAt = new Date().toISOString();
+        job.results.push({
+          id: "job",
+          name: "Media job",
+          outcome: "failed",
+          detail: error instanceof Error ? error.message : "Media job interrupted.",
+        });
+        this.reportUnprocessed(
+          job,
+          names,
+          "Completion was not confirmed because this job was interrupted. Check the document's current state before retrying.",
+        );
+        this.active = undefined;
+        this.requests.delete(job.id);
+        try {
+          this.persist();
+        } catch {
+          /* Storage unavailable; startup reports interruption. */
+        }
+      })
+      .finally(() => {
+        if (this.activeRun === running) this.activeRun = undefined;
       });
-      this.reportUnprocessed(
-        job,
-        names,
-        "Completion was not confirmed because this job was interrupted. Check the document's current state before retrying.",
-      );
-      this.active = undefined;
-      this.requests.delete(job.id);
-      try {
-        this.persist();
-      } catch {
-        /* Storage unavailable; startup reports interruption. */
-      }
-    });
+    this.activeRun = running;
     return job;
   }
   private reportUnprocessed(job: MediaJob, names: Map<string, string>, detail: string) {
@@ -640,7 +672,7 @@ export class MediaService {
       (request.operation === "optimize" && video) || ref.size <= MAX_ANALYSIS_BYTES,
       "Image/OCR processing accepts up to 50 MB per original.",
     );
-    const directory = await mkdtemp(join(tmpdir(), "tillpool-media-"));
+    const directory = await mkdtemp(join(this.data, "media-work-"));
     try {
       await this.documents.verify(ref);
       const { stream } = await this.documents.download(ref.id);
@@ -738,20 +770,27 @@ export class MediaService {
         location: "server",
       };
       await this.documents.start(replacement);
-      let offset = 0;
-      for await (const bytes of createReadStream(output, { highWaterMark: DOCUMENT_CHUNK_BYTES })) {
-        signal.throwIfAborted();
-        await this.documents.append(id, offset, bytes);
-        offset += bytes.length;
+      try {
+        let offset = 0;
+        for await (const bytes of createReadStream(output, {
+          highWaterMark: DOCUMENT_CHUNK_BYTES,
+        })) {
+          signal.throwIfAborted();
+          await this.documents.append(id, offset, bytes);
+          offset += bytes.length;
+        }
+        await this.documents.finish(id);
+      } catch (error) {
+        await this.documents.cancel(id).catch(() => {});
+        throw error;
       }
-      await this.documents.finish(id);
       return replacement;
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   }
   async autoDelete() {
-    if (this.closed || this.active || this.policyRunning) return;
+    if (this.closed || this.active || this.policyRunning || !this.policyActivation) return;
     this.policyRunning = true;
     try {
       const w = await this.store.load();

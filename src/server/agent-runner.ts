@@ -5,7 +5,7 @@ import {
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir, homedir } from "node:os";
 import { join, isAbsolute, delimiter } from "node:path";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import {
   AGENT_RESPONSE_SCHEMA,
   validateAgentFindings,
@@ -133,7 +133,7 @@ export function runnerExecutable(config: RunnerConfig): string {
     const path = join(directory, process.platform === "win32" ? `${name}.exe` : name);
     try {
       accessSync(path, constants.X_OK);
-      return path;
+      if (statSync(path).isFile()) return path;
     } catch {
       /* Try the next standard install directory. */
     }

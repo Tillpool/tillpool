@@ -162,7 +162,7 @@ export async function buildTaxHandoffPackage(state: State, yearId: string, creat
     },
   ];
   const projection = projectionReviews(captured).some((r) => r.yearId === yearId)
-    ? taxProjection(captured, yearId, createdAt)
+    ? taxProjection(captured, yearId, createdAt, snapshot)
     : null;
   if (projection)
     unresolved.push(
@@ -179,11 +179,11 @@ export async function buildTaxHandoffPackage(state: State, yearId: string, creat
       name: "README.txt",
       content: `Tillpool annual tax handoff · ${snapshot.year.year}\nWorkspace ${captured.id}; revision ${captured.revision}; created ${createdAt}.\n\nPreparation files use the selected annual profile. cash-ledger/ contains ALL household/business books for the calendar year, including members outside a separate-return profile. Linked tax payment sources can be in another year and remain in preparation.json. These are different views of the same activity; do not add their totals together.\n\nStart with preparation.txt and unresolved-items.json. When a projection review exists, projection.json contains its separate bounded annual planning checkpoint, including blocked cases; it is not a filing result. Workpapers/wages/payments CSVs retain excluded rows, drafts and changed sources. activity-category-totals.csv sums active lines only and exposes needs-review counts; these are entered amounts before tax limitations. payroll-evidence.json is corroboration, not W-2 taxable wages or separate tax withholding.\n\npreparation.json preserves current facts, relevant source records and audit/evidence history. evidence.json includes current and historical inbox metadata, receipt metadata, recorded document checksums and media/replacement/deletion facts. Document/receipt bytes and original bank CSV files are NOT included or verified by this export. Use a complete encrypted .tillrec bundle and original annual forms for those. cash-ledger/README.txt explains that calendar-year ledger package's scope and reconciliation limitations.\n\nThe archive is UNENCRYPTED private financial data. It has no credentials, vendor import file, filing confirmation or restorable workspace. Each manifest.json hashes its other members; checksums detect changes, not authenticity or tax completeness. Root manifest.json includes the nested manifest file and is intentionally not self-hashed.\n\nKeep this archive unchanged as a revision checkpoint. Later record edits require a new archive; downloaded bytes remain unchanged. No persistent filed-return/package registry is created. guides/ are manual entry aids with source-review dates; a signed-in target-year vendor interview is not claimed verified.\n`,
     },
-    { name: "preparation.txt", content: taxHandoffText(captured, yearId, createdAt) },
+    { name: "preparation.txt", content: taxHandoffText(captured, yearId, createdAt, snapshot) },
     { name: "preparation.json", content: json(snapshot) },
-    { name: "workpapers.csv", content: taxWorkpapersCsv(captured, yearId) },
-    { name: "annual-wages.csv", content: taxWagesCsv(captured, yearId) },
-    { name: "payments.csv", content: taxPaymentsCsv(captured, yearId) },
+    { name: "workpapers.csv", content: taxWorkpapersCsv(captured, yearId, snapshot) },
+    { name: "annual-wages.csv", content: taxWagesCsv(captured, yearId, snapshot) },
+    { name: "payments.csv", content: taxPaymentsCsv(captured, yearId, snapshot) },
     { name: "activity-category-totals.csv", content: categoryTotals(snapshot) },
     {
       name: "payroll-evidence.json",

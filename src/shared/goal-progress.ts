@@ -17,7 +17,7 @@ export function goalProgress(
       const target = parseMoney(goal.target),
         earmarked = parseMoney(goal.reserved);
       const remaining = target > earmarked ? target - earmarked : 0n;
-      const overdue = !!goal.dueDate && goal.dueDate < asOf && remaining > 0n;
+      const overdue = !goal.archived && !!goal.dueDate && goal.dueDate < asOf && remaining > 0n;
       // Include both calendar months, even when asOf is the last day of its month.
       const months =
         !goal.dueDate || goal.dueDate < asOf

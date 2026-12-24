@@ -241,18 +241,38 @@ export function workspaceData(state: Pick<State, "people" | "workspaceChanges">)
     recurring: [],
     inbox: [],
   };
+  const indices = new Map<string, Map<string, number>>();
+  for (const [k, rows] of [
+    ["categories", data.categories],
+    ["people", data.people],
+  ] as const) {
+    const map = new Map<string, number>();
+    rows.forEach((row, i) =>
+      map.set(
+        k === "categories"
+          ? `${(row as CategorySetting).scope}:${(row as CategorySetting).name}`
+          : (row as { id: string }).id,
+        i,
+      ),
+    );
+    indices.set(k, map);
+  }
   for (const change of state.workspaceChanges) {
     if (change.type === "book") continue;
-    const rows = data[collection[change.type]] as { id: string }[];
+    const target = collection[change.type];
+    const rows = data[target] as { id: string }[];
+    let map = indices.get(target);
+    if (!map) {
+      map = new Map<string, number>();
+      indices.set(target, map);
+    }
     const key =
       change.type === "category" ? `${change.value.scope}:${change.value.name}` : change.value.id;
-    const index = rows.findIndex((row) =>
-      change.type === "category"
-        ? `${(row as CategorySetting).scope}:${(row as CategorySetting).name}` === key
-        : row.id === key,
-    );
-    if (index < 0) rows.push(change.value);
-    else rows[index] = change.value;
+    const index = map.get(key);
+    if (index === undefined) {
+      map.set(key, rows.length);
+      rows.push(change.value);
+    } else rows[index] = change.value;
   }
   return data;
 }
@@ -812,21 +832,34 @@ export function validateWorkspace(state: State): void {
     Array.isArray(state.workspaceChanges) && state.workspaceChanges.length <= 100000,
     "Invalid workspace history.",
   );
-  const working = { ...state, workspaceChanges: [] } as State;
+  const working = {
+    ...state,
+    workspaceChanges: [],
+    voids: [],
+    portfolioEvents: [],
+  } as State;
+  const order = new Map(state.operations.map((o, i) => [o.id, i]));
+  const voidsByOp = new Map(state.voids.map((v) => [v.id, v]));
+  const portfolioByOp = new Map(state.portfolioEvents.map((e) => [e.id, e]));
+  const booksById = new Map(state.books.map((b) => [b.id, b]));
+  const inboxById = new Map<string, IntakeItem>();
+  let replayIndex = 0;
   let last = -1;
   for (const c of state.workspaceChanges) {
     object(c);
     id(c.id);
     enumValue(c.type, [...Object.keys(collection), "book"], "workspace change");
-    const index = state.operations.findIndex((o) => o.id === c.id);
-    check(index > last, "Invalid workspace change order.");
+    const index = order.get(c.id);
+    check(index !== undefined && index > last, "Invalid workspace change order.");
     last = index;
-    working.voids = state.voids.filter(
-      (v) => state.operations.findIndex((o) => o.id === v.id) < index,
-    );
-    working.portfolioEvents = state.portfolioEvents.filter(
-      (e) => state.operations.findIndex((o) => o.id === e.id) < index,
-    );
+    while (replayIndex < index) {
+      const opId = state.operations[replayIndex]!.id;
+      const v = voidsByOp.get(opId);
+      if (v) working.voids.push(v);
+      const pe = portfolioByOp.get(opId);
+      if (pe) working.portfolioEvents.push(pe);
+      replayIndex++;
+    }
     if (c.documentCommand !== undefined) {
       const command = object(c.documentCommand);
       check(
@@ -840,7 +873,7 @@ export function validateWorkspace(state: State): void {
       const revision = proposal.revision;
       if (revision !== undefined) {
         const selected = object(revision);
-        const reversal = state.voids.find((v) => v.id === `${c.id}.void`);
+        const reversal = voidsByOp.get(`${c.id}.void`);
         // Compound document commands are atomic: void, replacement, then parent.
         // An unrelated earlier child cannot establish ownership of this change.
         check(
@@ -855,7 +888,7 @@ export function validateWorkspace(state: State): void {
           "Document revision history does not match its original and reversal.",
         );
       }
-      const previous = workspaceData(working).inbox.find((i) => i.id === c.value.id);
+      const previous = inboxById.get(c.value.id);
       check(
         previous && intakeSource(previous) === command.source,
         "Document entry history does not match its source.",
@@ -882,13 +915,14 @@ export function validateWorkspace(state: State): void {
       "Workspace change does not match its history.",
     );
     if (c.type === "book") {
-      const b = state.books.find((b) => b.id === c.value.id);
+      const b = booksById.get(c.value.id);
       check(
         b && b.name === c.value.name && b.owner === c.value.owner && b.kind === "business",
         "Missing business book.",
       );
     } else validateWorkspaceValue(working, c.type, c.value);
     working.workspaceChanges.push(c);
+    if (c.type === "intake") inboxById.set(c.value.id, c.value);
   }
 }
 export function nextOccurrence(date: string, frequency: Frequency): string {

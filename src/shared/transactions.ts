@@ -53,7 +53,9 @@ export interface TransactionFilters {
 }
 /** One row per financial operation, even when it posts to several books/accounts. */
 export function transactionRecords(state: State): TransactionRecord[] {
-  const records: Omit<TransactionRecord, "bookIds" | "accountIds" | "voided" | "saved">[] = [];
+  const records: (Omit<TransactionRecord, "bookIds" | "accountIds" | "voided" | "saved"> & {
+    bookIds?: string[];
+  })[] = [];
   const owners = new Map(portfolioData(state).owners.map((o) => [o.id, o.name]));
   const purchases = new Map(state.purchases.map((p) => [p.id, p.payee]));
   const voided = new Set(state.voids.map((v) => v.targetId));
@@ -191,7 +193,9 @@ export function transactionRecords(state: State): TransactionRecord[] {
   const order = new Map(state.operations.map((o, i) => [o.id, i]));
   return records.map((r) => ({
     ...r,
-    bookIds: [...new Set(entries.get(r.id)?.map((e) => e.bookId))],
+    bookIds: [
+      ...new Set([...(r.bookIds ?? []), ...(entries.get(r.id)?.map((e) => e.bookId) ?? [])]),
+    ],
     accountIds: [...new Set(entries.get(r.id)?.flatMap((e) => e.postings.map((p) => p.accountId)))],
     voided: voided.has(r.id),
     saved: order.get(r.id) ?? 0,

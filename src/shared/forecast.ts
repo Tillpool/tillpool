@@ -1,10 +1,10 @@
-import { accountBalance, type State } from "./domain.js";
+import type { State } from "./domain.js";
 import { paymentAccounts } from "./accounts.js";
 import { parseMoney } from "./money.js";
 import { forecastHorizon, invoiceBalances, portfolioData } from "./portfolio.js";
 import { nextOccurrence, workspaceData } from "./workspace.js";
 import { validDate } from "./validation.js";
-import { recurringExpected, recurringMatches } from "./planning-finance.js";
+import { planningRows, recurringExpected, recurringMatches } from "./planning-finance.js";
 
 export type Scenario = "base" | "optimistic" | "conservative";
 export interface ForecastOptions {
@@ -86,16 +86,22 @@ export function forecast(state: State, options: ForecastOptions) {
       cents: parseMoney(event.amount) * (event.direction === "in" ? 1n : -1n),
     });
   }
+  const recurringMetadata = new Map(
+    planningRows(state, "recurring-metadata").map((m) => [m.id, m]),
+  );
   for (const template of workspaceData(state).recurring.filter((r) => r.status === "active")) {
     if (!banks.some((a) => a.id === template.accountId && a.bookId === template.bookId)) continue;
     let date = template.nextDate;
+    const expectedCents =
+      BigInt(recurringExpected(state, template, recurringMetadata)) *
+      (template.kind === "income" ? 1n : -1n);
     const item = (date: string): CashEvent => ({
       id: `recurring:${template.id}`,
       source: "recurring",
       bookId: template.bookId,
       name: template.name,
       date,
-      cents: BigInt(recurringExpected(state, template)) * (template.kind === "income" ? 1n : -1n),
+      cents: expectedCents,
     });
     // A stale next date needs an explicit user decision. Never silently catch up years of payments.
     if (date <= options.asOf) {
@@ -116,10 +122,11 @@ export function forecast(state: State, options: ForecastOptions) {
     dates.set(event.date, (dates.get(event.date) ?? 0n) + event.cents);
     daily.set(event.bookId, dates);
   }
+  const startingByBank = bankBalancesThrough(state, bankIds, options.asOf);
   const books = state.books.map((book) => {
     const starting = banks
       .filter((a) => a.bookId === book.id)
-      .reduce((n, a) => n + accountBalance(state, a.id, { through: options.asOf }), 0n);
+      .reduce((n, a) => n + (startingByBank.get(a.id) ?? 0n), 0n);
     const reserved = data.goals
       .filter((g) => g.bookId === book.id && !g.archived)
       .reduce((n, g) => n + parseMoney(g.reserved), 0n);
@@ -195,8 +202,25 @@ function cashProjection(starting: bigint, asOf: string, events: { date: string; 
   return { starting, end: balance, low, lowDate, points };
 }
 
-export function accountForecast(state: State, options: ForecastOptions) {
-  const base = forecast(state, options);
+function bankBalancesThrough(state: State, bankIds: Set<string>, through: string) {
+  const balances = new Map<string, bigint>();
+  for (const entry of state.entries) {
+    if (entry.date > through) continue;
+    for (const p of entry.postings) {
+      if (!bankIds.has(p.accountId)) continue;
+      const n = BigInt(p.cents);
+      balances.set(p.accountId, (balances.get(p.accountId) ?? 0n) + (p.side === "debit" ? n : -n));
+    }
+  }
+  return balances;
+}
+
+export function accountForecast(
+  state: State,
+  options: ForecastOptions,
+  precomputedBase?: ReturnType<typeof forecast>,
+) {
+  const base = precomputedBase ?? forecast(state, options);
   const banks = paymentAccounts(state, undefined, "bank");
   const bankIds = new Set(banks.map((a) => a.id));
   const recurring = new Map(
@@ -220,14 +244,22 @@ export function accountForecast(state: State, options: ForecastOptions) {
         cents: BigInt(posting.cents) * (posting.side === "debit" ? 1n : -1n),
       });
   events.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const startingByBank = bankBalancesThrough(state, bankIds, options.asOf);
+  const eventsByAccount = new Map<string, AccountCashEvent[]>();
+  for (const event of events) {
+    if (!event.accountId) continue;
+    const list = eventsByAccount.get(event.accountId) ?? [];
+    list.push(event);
+    eventsByAccount.set(event.accountId, list);
+  }
   const accounts = banks.map((a) => ({
     accountId: a.id,
     bookId: a.bookId,
     name: a.name,
     ...cashProjection(
-      accountBalance(state, a.id, { through: options.asOf }),
+      startingByBank.get(a.id) ?? 0n,
       options.asOf,
-      events.filter((e) => e.accountId === a.id),
+      eventsByAccount.get(a.id) ?? [],
     ),
   }));
   return {
@@ -251,7 +283,7 @@ export interface ProposedPurchase {
 /** Pure preview: never creates a posting, command, reserve or saved forecast event. */
 export function affordability(state: State, options: ForecastOptions, purchase: ProposedPurchase) {
   const base = forecast(state, options),
-    detailed = accountForecast(state, options);
+    detailed = accountForecast(state, options, base);
   const book = base.books.find((b) => b.bookId === purchase.bookId);
   if (!book) throw new Error("Choose a book.");
   validDate(purchase.date);

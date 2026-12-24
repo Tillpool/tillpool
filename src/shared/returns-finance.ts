@@ -418,9 +418,12 @@ export const module: FinanceModule = {
   },
   entries: refundEntries,
   accounts(state) {
+    const allRefunds = refunds(state);
+    if (!allRefunds.length) return [];
+    const sourcesById = new Map(returnSources(state).map((s) => [s.id, s]));
     const result = new Map<string, Account>();
-    for (const r of refunds(state)) {
-      const source = returnSources(state).find((s) => s.id === r.targetId);
+    for (const r of allRefunds) {
+      const source = sourcesById.get(r.targetId);
       if (!source) continue;
       for (const s of source.shares)
         if (s.dueAsset)
@@ -437,64 +440,80 @@ export const module: FinanceModule = {
     return [...result.values()];
   },
   records(state) {
-    return state.financeEvents
-      .filter((e) => ["refund", "refund-payment"].includes(e.type))
-      .map((e) => {
-        if (e.type === "refund-payment") {
-          const p = e.value as unknown as RefundPayment;
-          return {
-            id: e.id,
-            type: "repayment" as const,
-            label: "Returned share repayment",
-            date: p.date,
-            description: "Returned expense share",
-            category: "",
-            memo: p.memo,
-            reference: p.refundId,
-            cents: parseMoney(p.amount).toString(),
-          };
-        }
-        const r = e.value as unknown as Refund,
-          source = returnSources(state).find((s) => s.id === r.targetId)!;
+    const events = state.financeEvents.filter((e) => ["refund", "refund-payment"].includes(e.type));
+    if (!events.length) return [];
+    const sourcesById = events.some((e) => e.type === "refund")
+      ? new Map(returnSources(state).map((s) => [s.id, s]))
+      : new Map<string, ReturnSource>();
+    return events.map((e) => {
+      if (e.type === "refund-payment") {
+        const p = e.value as unknown as RefundPayment;
         return {
           id: e.id,
-          type: source.direction,
-          label: source.direction === "expense" ? "Expense refund" : "Income return / chargeback",
-          date: r.date,
-          description: source.label,
-          category: [...new Set(source.shares.map((s) => s.category))].join(" · "),
-          categoryAllocations: source.shares.map((s) => ({
-            bookId: s.personalMirror ? "household" : s.bookId,
-            category: s.category,
-          })),
-          memo: r.reason,
-          reference: source.id,
-          cents: (-parseMoney(r.amount)).toString(),
+          type: "repayment" as const,
+          label: "Returned share repayment",
+          date: p.date,
+          description: "Returned expense share",
+          category: "",
+          memo: p.memo,
+          reference: p.refundId,
+          cents: parseMoney(p.amount).toString(),
         };
-      });
+      }
+      const r = e.value as unknown as Refund,
+        source = sourcesById.get(r.targetId)!;
+      return {
+        id: e.id,
+        type: source.direction,
+        label: source.direction === "expense" ? "Expense refund" : "Income return / chargeback",
+        date: r.date,
+        description: source.label,
+        category: [...new Set(source.shares.map((s) => s.category))].join(" · "),
+        categoryAllocations: source.shares.map((s) => ({
+          bookId: s.personalMirror ? "household" : s.bookId,
+          category: s.category,
+        })),
+        memo: r.reason,
+        reference: source.id,
+        cents: (-parseMoney(r.amount)).toString(),
+      };
+    });
   },
   validateHistory(state) {
-    if (!refunds(state).length) return;
+    const allRefunds = refunds(state);
+    if (!allRefunds.length) return;
+    const allPayments = refundPayments(state);
+    const allSources = returnSources(state);
+    const sourcesById = new Map(allSources.map((s) => [s.id, s]));
     const order = new Map(state.operations.map((o, i) => [o.id, i]));
-    for (const r of refunds(state)) {
-      const sourceVoid = state.voids.find((v) => v.targetId === r.targetId),
-        ownVoid = state.voids.find((v) => v.targetId === r.id);
+    const voidsByTarget = new Map(state.voids.map((v) => [v.targetId, v]));
+    const paymentsByRefund = new Map<string, RefundPayment[]>();
+    for (const p of allPayments) {
+      const list = paymentsByRefund.get(p.refundId) ?? [];
+      list.push(p);
+      paymentsByRefund.set(p.refundId, list);
+    }
+    for (const r of allRefunds) {
+      const sourceVoid = voidsByTarget.get(r.targetId),
+        ownVoid = voidsByTarget.get(r.id);
       check(
         !sourceVoid || (ownVoid && order.get(ownVoid.id)! < order.get(sourceVoid.id)!),
         "Void linked returns before voiding the original transaction.",
       );
-      for (const p of refundPayments(state).filter((p) => p.refundId === r.id)) {
-        const pVoid = state.voids.find((v) => v.targetId === p.id);
+      for (const p of paymentsByRefund.get(r.id) ?? []) {
+        const pVoid = voidsByTarget.get(p.id);
         check(
           !ownVoid || (pVoid && order.get(pVoid.id)! < order.get(ownVoid.id)!),
           "Void returned-share payments before voiding their refund.",
         );
       }
     }
-    const targets = new Set(refunds(state).map((r) => r.targetId));
+    const targets = new Set(allRefunds.map((r) => r.targetId));
+    const moduleAccounts = module.accounts(state);
+    const refundAccountIds = new Set(moduleAccounts.map((a) => a.id));
     const accountIds = new Set([
-      ...module.accounts(state).map((a) => a.id),
-      ...returnSources(state)
+      ...refundAccountIds,
+      ...allSources
         .filter((s) => targets.has(s.id))
         .flatMap((s) =>
           s.shares.flatMap((a) =>
@@ -507,15 +526,14 @@ export const module: FinanceModule = {
     );
     // Shared ledger accounts must not let another source cover an overpayment.
     // Returned-share accounts likewise retain the individual refund obligation.
-    const sourceIds = new Map(returnSources(state).map((s) => [s.id, s.id])),
-      refundIds = new Map(refunds(state).map((r) => [r.id, r.id])),
-      refundAccountIds = new Set(module.accounts(state).map((a) => a.id)),
+    const sourceIds = new Map(allSources.map((s) => [s.id, s.id])),
+      refundIds = new Map(allRefunds.map((r) => [r.id, r.id])),
       reversalTargets = new Map(state.voids.map((v) => [v.id, v.targetId]));
     for (const r of state.repayments) sourceIds.set(r.id, r.purchaseId);
     for (const e of state.portfolioEvents)
       if (e.type === "interbook-payment") sourceIds.set(e.id, e.value.expenseId);
-    for (const r of refunds(state)) sourceIds.set(r.id, r.targetId);
-    for (const p of refundPayments(state)) refundIds.set(p.id, p.refundId);
+    for (const r of allRefunds) sourceIds.set(r.id, r.targetId);
+    for (const p of allPayments) refundIds.set(p.id, p.refundId);
     const histories = new Map<string, Map<string, bigint>>(),
       entries = new Map<string, Entry[]>();
     for (const e of state.entries) {
@@ -558,12 +576,17 @@ export const module: FinanceModule = {
       }
     }
 
-    for (const r of refunds(state).filter((r) => active(state, r.id))) {
-      const source = returnSources(state).find((s) => s.id === r.targetId)!;
-      check(
-        returnedAmount(state, source.id) <= source.total,
-        "Returned amount exceeds its original transaction.",
+    const returnedByTarget = new Map<string, bigint>();
+    for (const r of allRefunds) {
+      if (voidsByTarget.has(r.id)) continue;
+      returnedByTarget.set(
+        r.targetId,
+        (returnedByTarget.get(r.targetId) ?? 0n) + parseMoney(r.amount),
       );
+    }
+    for (const [targetId, totalReturned] of returnedByTarget) {
+      const source = sourcesById.get(targetId)!;
+      check(totalReturned <= source.total, "Returned amount exceeds its original transaction.");
     }
   },
 };

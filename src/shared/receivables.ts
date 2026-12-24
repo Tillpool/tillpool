@@ -102,9 +102,12 @@ export function invoiceReceipts(
       accountId: s.accountId,
       total: parseMoney(s.gross) - parseMoney(s.refunds),
     })),
-  ].map(({ total, ...receipt }) => ({
-    ...receipt,
-    active: !voided.has(receipt.id),
-    available: voided.has(receipt.id) ? 0n : total - balances.allocated(receipt.id),
-  }));
+  ].map(({ total, ...receipt }) => {
+    const remaining = total - balances.allocated(receipt.id);
+    return {
+      ...receipt,
+      active: !voided.has(receipt.id),
+      available: voided.has(receipt.id) || remaining < 0n ? 0n : remaining,
+    };
+  });
 }

@@ -106,9 +106,10 @@ export function applyReconciliationCommand(
       "Invalid cleared entry selection.",
     );
     const entries = statementEntries(state, a.id, through),
+      entriesById = new Map(entries.map((e) => [e.id, e])),
       selected = p.entryIds.map((value) => {
         id(value);
-        const e = entries.find((e) => e.id === value);
+        const e = entriesById.get(value);
         check(e, "A selected entry is missing, already cleared, voided, or outside the statement.");
         return e;
       });
@@ -148,6 +149,7 @@ export function applyReconciliationCommand(
 export function validateReconciliationHistory(state: State): void {
   const reconciliations = new Map(state.reconciliations.map((r) => [r.id, r]));
   const reopens = new Map(state.reconciliationReopens.map((r) => [r.id, r]));
+  const operationIds = new Set(state.operations.map((o) => o.id));
   check(
     new Set(state.reconciliationReopens.map((r) => r.reconciliationId)).size ===
       state.reconciliationReopens.length,
@@ -169,34 +171,36 @@ export function validateReconciliationHistory(state: State): void {
       "Invalid cleared entry selection.",
     );
     r.entryIds.forEach(id);
-    check(
-      state.operations.some((o) => o.id === r.id),
-      "Missing reconciliation operation.",
-    );
+    check(operationIds.has(r.id), "Missing reconciliation operation.");
   }
   for (const r of state.reconciliationReopens) {
     id(r.id);
     id(r.reconciliationId);
     text(r.reason, "Reopen reason", 500);
     timestamp(r.recordedAt);
-    check(
-      state.operations.some((o) => o.id === r.id),
-      "Missing reopen operation.",
-    );
+    check(operationIds.has(r.id), "Missing reopen operation.");
   }
   const active = new Map<string, Reconciliation[]>(),
+    clearedByAccount = new Map<string, Set<string>>(),
+    payments = paymentAccounts(state),
+    paymentAccountIds = new Set(payments.map((a) => a.id)),
     openings = new Map(
-      paymentAccounts(state).map((a) => [a.id, { date: a.openingDate!, cents: a.openingCents! }]),
+      payments.map((a) => [a.id, { date: a.openingDate!, cents: a.openingCents! }]),
     );
-  const initialIds = paymentAccounts(state)
-    .filter((a) => !a.id.includes(".account."))
-    .map((a) => a.id);
+  const initialIds = payments.filter((a) => !a.id.includes(".account.")).map((a) => a.id);
   const created = new Set(initialIds),
     seen = new Set<string>(),
     canceled = new Set<string>();
   const changes = new Map(state.accountChanges.map((c) => [c.id, c]));
   const voids = new Map(state.voids.map((v) => [v.id, v]));
   const entryMap = new Map(state.entries.map((e) => [e.id, e]));
+  const movementsByLink = new Map<string, Entry[]>();
+  for (const e of state.entries) {
+    if (!isMovement(e)) continue;
+    const list = movementsByLink.get(e.linkId) ?? [];
+    list.push(e);
+    movementsByLink.set(e.linkId, list);
+  }
   for (const o of state.operations) {
     const change = changes.get(o.id),
       reversal = voids.get(o.id),
@@ -210,25 +214,18 @@ export function validateReconciliationHistory(state: State): void {
       );
       openings.set(change.accountId, { date: change.date, cents: change.cents });
     }
-    for (const e of state.entries.filter((e) => e.linkId === o.id && isMovement(e)))
+    for (const e of movementsByLink.get(o.id) ?? [])
       for (const p of e.postings)
-        if (paymentAccounts(state).some((a) => a.id === p.accountId))
+        if (paymentAccountIds.has(p.accountId))
           check(created.has(p.accountId), "A transaction precedes its account creation.");
     if (reversal) {
-      const originals = state.entries.filter(
-        (e) => e.linkId === reversal.targetId && isMovement(e),
-      );
-      check(
-        ![...active.values()]
-          .flat()
-          .some((r) =>
-            originals.some(
-              (e) =>
-                r.entryIds.includes(e.id) && e.postings.some((p) => p.accountId === r.accountId),
-            ),
-          ),
-        "Reopen the reconciled statement before voiding this record.",
-      );
+      const originals = movementsByLink.get(reversal.targetId) ?? [];
+      for (const e of originals)
+        for (const p of e.postings)
+          check(
+            !clearedByAccount.get(p.accountId)?.has(e.id),
+            "Reopen the reconciled statement before voiding this record.",
+          );
       canceled.add(reversal.targetId);
     }
     if (reconciliation) {
@@ -243,7 +240,11 @@ export function validateReconciliationHistory(state: State): void {
         r.from === from && r.through >= from && r.startingCents === starting,
         "Statement dates or starting balance do not match reconciliation history.",
       );
-      const cleared = new Set((active.get(a.id) ?? []).flatMap((item) => item.entryIds));
+      let cleared = clearedByAccount.get(a.id);
+      if (!cleared) {
+        cleared = new Set<string>();
+        clearedByAccount.set(a.id, cleared);
+      }
       let calculated = BigInt(starting);
       for (const entryId of r.entryIds) {
         const e = entryMap.get(entryId);
@@ -263,7 +264,10 @@ export function validateReconciliationHistory(state: State): void {
         calculated.toString() === r.endingCents,
         "Reconciliation ending balance does not match cleared movements.",
       );
-      active.set(a.id, [...(active.get(a.id) ?? []), r]);
+      for (const entryId of r.entryIds) cleared.add(entryId);
+      const list = active.get(a.id) ?? [];
+      list.push(r);
+      active.set(a.id, list);
     }
     if (reopen) {
       const target = reconciliations.get(reopen.reconciliationId);
@@ -272,6 +276,8 @@ export function validateReconciliationHistory(state: State): void {
         "Reopen history must reverse the latest completed statement first.",
       );
       active.get(target.accountId)!.pop();
+      const cleared = clearedByAccount.get(target.accountId);
+      if (cleared) for (const entryId of target.entryIds) cleared.delete(entryId);
     }
     seen.add(o.id);
   }

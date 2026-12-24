@@ -1,4 +1,4 @@
-import { accountBalance, type Account, type Entry, type Posting, type State } from "./domain.js";
+import type { Account, Entry, Posting, State } from "./domain.js";
 import { openingFor, paymentAccount, paymentAccounts } from "./accounts.js";
 import type { FinanceEvent, FinanceModule } from "./finance-types.js";
 import { parseMoney } from "./money.js";
@@ -372,15 +372,21 @@ function checkDebtTimeline(rows: Movement[], debtId: string) {
 function validateHistory(state: State) {
   const byId = new Map(movements(state).map((e) => [e.id, e])),
     reversals = new Map(state.voids.map((v) => [v.id, v.targetId])),
-    visible = new Map<string, Movement>();
+    visibleByDebt = new Map<string, Map<string, Movement>>();
   // Replay reversals in operation order: a later reversal cannot excuse an invalid earlier one.
   for (const operation of state.operations) {
     const event = byId.get(operation.id),
       target = byId.get(reversals.get(operation.id) ?? "");
-    if (event) visible.set(event.id, event);
-    if (target) visible.delete(target.id);
     const debtId = event?.value.debtId ?? target?.value.debtId;
-    if (debtId) checkDebtTimeline([...visible.values()], debtId);
+    if (!debtId) continue;
+    let group = visibleByDebt.get(debtId);
+    if (!group) {
+      group = new Map<string, Movement>();
+      visibleByDebt.set(debtId, group);
+    }
+    if (event) group.set(event.id, event);
+    if (target) group.delete(target.id);
+    checkDebtTimeline([...group.values()], debtId);
   }
 }
 function accounts(state: State): Account[] {
@@ -468,26 +474,51 @@ export function contributionBalance(state: State, assetId: string, through: stri
 export function netWorth(state: State, through: string) {
   validDate(through);
   const data = wealthData(state),
-    cashAccounts = paymentAccounts(state, "household");
-  const bank = cashAccounts
-      .filter((a) => a.kind === "asset")
-      .reduce((n, a) => n + accountBalance(state, a.id, { through }), 0n),
-    cards = cashAccounts
-      .filter((a) => a.kind === "liability")
-      .reduce((n, a) => n + accountBalance(state, a.id, { through }), 0n);
+    cashAccounts = paymentAccounts(state, "household"),
+    cashById = new Map(cashAccounts.map((a) => [a.id, a]));
+  let bank = 0n,
+    cards = 0n;
+  for (const entry of state.entries) {
+    if (entry.date > through) continue;
+    for (const p of entry.postings) {
+      const a = cashById.get(p.accountId);
+      if (!a) continue;
+      const n = BigInt(p.cents);
+      if (a.kind === "asset") bank += p.side === "debit" ? n : -n;
+      else cards += p.side === "credit" ? n : -n;
+    }
+  }
+  const latestValuation = new Map<string, AssetValuation>();
+  for (const v of data.valuations) {
+    if (v.excluded || v.date > through) continue;
+    const prev = latestValuation.get(v.assetId);
+    if (!prev || v.date > prev.date) latestValuation.set(v.assetId, v);
+  }
+  const voided = new Set(state.voids.map((v) => v.targetId));
+  const debtBalances = new Map<string, bigint>();
+  const openedDebts = new Set<string>();
+  for (const e of movements(state)) {
+    if (e.value.date > through || voided.has(e.id)) continue;
+    if (e.type === "debt-opening") openedDebts.add(e.value.debtId);
+    const delta =
+      e.type === "debt-opening"
+        ? parseMoney(e.value.principal)
+        : e.type === "debt-draw"
+          ? parseMoney(e.value.amount)
+          : -parseMoney(e.value.principal);
+    debtBalances.set(e.value.debtId, (debtBalances.get(e.value.debtId) ?? 0n) + delta);
+  }
   const assets = data.assets
       .filter((a) => a.acquiredDate <= through)
-      .map((asset) => ({ asset, valuation: valuationAt(state, asset.id, through) })),
+      .map((asset) => ({ asset, valuation: latestValuation.get(asset.id) })),
     estimates = assets.filter((a) => a.asset.includeInNetWorth && a.valuation),
     assetTotal = estimates.reduce((n, a) => n + parseMoney(a.valuation!.amount), 0n),
     debts = data.debts
       .filter((d) => d.openingDate <= through)
       .map((debt) => ({
         debt,
-        balance: debtBalance(state, debt.id, through),
-        opened: data.openings.some(
-          (o) => o.debtId === debt.id && o.date <= through && active(state, o.id),
-        ),
+        balance: debtBalances.get(debt.id) ?? 0n,
+        opened: openedDebts.has(debt.id),
       })),
     debtTotal = debts.reduce((n, d) => n + d.balance, 0n);
   return {
@@ -502,7 +533,7 @@ export function netWorth(state: State, through: string) {
     omittedAssets: assets.filter((a) => !a.asset.includeInNetWorth || !a.valuation),
     pendingDebts: debts.filter((d) => !d.opened),
     excludedAccounts: state.accounts.filter(
-      (a) => !cashAccounts.some((c) => c.id === a.id) && !a.id.startsWith("household.debt."),
+      (a) => !cashById.has(a.id) && !a.id.startsWith("household.debt."),
     ),
   };
 }
@@ -517,6 +548,7 @@ export const module: FinanceModule = {
     const names = new Map(wealthData(state).debts.map((d) => [d.id, d.name]));
     return movements(state).map((e) => ({
       id: e.id,
+      bookIds: ["household"],
       type: e.type === "debt-payment" ? "repayment" : "transfer",
       label:
         e.type === "debt-opening"

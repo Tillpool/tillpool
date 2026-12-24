@@ -82,23 +82,30 @@ export function businessLoanAccounts(loan: BusinessLoan): [Account, Account] {
     },
   ];
 }
-export function advanceOutstanding(state: State, advanceId: string, through?: string): bigint {
-  const data = businessFinanceData(state),
-    advance = data.advances.find((a) => a.id === advanceId);
-  if (!advance || !active(state, advanceId) || (through && advance.date > through)) return 0n;
+export function advanceOutstanding(
+  state: State,
+  advanceId: string,
+  through?: string,
+  data = businessFinanceData(state),
+  voided = new Set(state.voids.map((v) => v.targetId)),
+): bigint {
+  const advance = data.advances.find((a) => a.id === advanceId);
+  if (!advance || voided.has(advanceId) || (through && advance.date > through)) return 0n;
   return (
     parseMoney(advance.principal) -
     data.repayments
       .filter(
-        (r) => r.advanceId === advanceId && active(state, r.id) && (!through || r.date <= through),
+        (r) => r.advanceId === advanceId && !voided.has(r.id) && (!through || r.date <= through),
       )
       .reduce((n, r) => n + parseMoney(r.principal), 0n)
   );
 }
 export function businessLoanOutstanding(state: State, loanId: string, through?: string): bigint {
-  return businessFinanceData(state)
-    .advances.filter((a) => a.loanId === loanId)
-    .reduce((n, a) => n + advanceOutstanding(state, a.id, through), 0n);
+  const data = businessFinanceData(state),
+    voided = new Set(state.voids.map((v) => v.targetId));
+  return data.advances
+    .filter((a) => a.loanId === loanId)
+    .reduce((n, a) => n + advanceOutstanding(state, a.id, through, data, voided), 0n);
 }
 function exactKeys(value: Record<string, unknown>, keys: string[]) {
   check(
@@ -299,28 +306,31 @@ export const module: FinanceModule = {
           accounts.set(account.id, account);
     return [...accounts.values()];
   },
-  records: (state) =>
-    state.financeEvents
-      .filter((e) => (financialKinds as readonly string[]).includes(e.type))
-      .map((e) => {
-        const m = e.value as unknown as BusinessLoanRepayment,
-          repayment = e.type === "business-loan-repayment";
-        return {
-          id: e.id,
-          type: repayment ? "repayment" : "transfer",
-          label: repayment ? "Business loan repayment" : "Business loan advance",
-          date: m.date,
-          description:
-            businessFinanceData(state).loans.find((l) => l.id === m.loanId)?.name ?? m.loanId,
-          category:
-            repayment && parseMoney(m.interest) > 0n
-              ? "Loan principal and interest"
-              : "Loan principal",
-          memo: m.memo,
-          reference: repayment ? m.advanceId : m.loanId,
-          cents: parseMoney(repayment ? m.total : m.principal).toString(),
-        };
-      }),
+  records(state) {
+    const events = state.financeEvents.filter((e) =>
+      (financialKinds as readonly string[]).includes(e.type),
+    );
+    if (!events.length) return [];
+    const loanNames = new Map(businessFinanceData(state).loans.map((l) => [l.id, l.name]));
+    return events.map((e) => {
+      const m = e.value as unknown as BusinessLoanRepayment,
+        repayment = e.type === "business-loan-repayment";
+      return {
+        id: e.id,
+        type: repayment ? "repayment" : "transfer",
+        label: repayment ? "Business loan repayment" : "Business loan advance",
+        date: m.date,
+        description: loanNames.get(m.loanId) ?? m.loanId,
+        category:
+          repayment && parseMoney(m.interest) > 0n
+            ? "Loan principal and interest"
+            : "Loan principal",
+        memo: m.memo,
+        reference: repayment ? m.advanceId : m.loanId,
+        cents: parseMoney(repayment ? m.total : m.principal).toString(),
+      };
+    });
+  },
 };
 
 export interface OwnershipAllocation {
@@ -365,8 +375,9 @@ function splitSigned(cents: bigint, weights: bigint[]): bigint[] {
 }
 export function businessReports(state: State, range: DateRange = {}): BusinessReport[] {
   validateRange(range);
-  const owners = portfolioData(state).owners,
-    people = workspaceData(state).people,
+  const pData = portfolioData(state),
+    ownersById = new Map(pData.owners.map((o) => [o.id, o])),
+    peopleIds = new Set(workspaceData(state).people.map((p) => p.id)),
     accounts = new Map(state.accounts.map((a) => [a.id, a]));
   return state.books
     .filter((b) => b.kind === "business")
@@ -379,7 +390,7 @@ export function businessReports(state: State, range: DateRange = {}): BusinessRe
         unallocatedExpense = 0n;
       const allocations: OwnershipAllocation[] = [],
         missingOwnership: BusinessReport["missingOwnership"] = [];
-      if (!ownershipAt(state, b.id, range.from || state.openingDate))
+      if (!ownershipAt(state, b.id, range.from || state.openingDate, pData))
         missingOwnership.push({ date: range.from || state.openingDate, recordId: "" });
       for (const entry of state.entries.filter(
         (e) => e.bookId === b.id && inRange(e.date, range),
@@ -395,7 +406,7 @@ export function businessReports(state: State, range: DateRange = {}): BusinessRe
         income += entryIncome;
         expense += entryExpense;
         if (entryIncome === 0n && entryExpense === 0n) continue;
-        const ownership = ownershipAt(state, b.id, entry.date);
+        const ownership = ownershipAt(state, b.id, entry.date, pData);
         if (!ownership) {
           unallocatedIncome += entryIncome;
           unallocatedExpense += entryExpense;
@@ -406,9 +417,8 @@ export function businessReports(state: State, range: DateRange = {}): BusinessRe
           incomes = splitSigned(entryIncome, weights),
           expenses = splitSigned(entryExpense, weights);
         ownership.shares.forEach((share, i) => {
-          const owner = owners.find((o) => o.id === share.ownerId),
-            personId =
-              owner?.personId && people.some((p) => p.id === owner.personId) ? owner.personId : "";
+          const owner = ownersById.get(share.ownerId),
+            personId = owner?.personId && peopleIds.has(owner.personId) ? owner.personId : "";
           if (personId) {
             householdIncome += incomes[i]!;
             householdExpense += expenses[i]!;
@@ -612,7 +622,12 @@ function evidenceManifest(
   book: string,
 ): EvidenceRow[] {
   const rows: EvidenceRow[] = [],
-    inbox = workspaceData(state).inbox;
+    inboxById = new Map(workspaceData(state).inbox.map((i) => [i.id, i])),
+    mediaByDocId = new Map<string, ReturnType<typeof mediaRecord>>(),
+    receiptsById = new Map(state.receipts.map((r) => [r.id, r])),
+    accountsById = new Map(state.accounts.map((a) => [a.id, a]));
+  for (const c of state.workspaceChanges)
+    if (c.type === "media") mediaByDocId.set(c.value.id, c.value);
   const blank = {
     recordId: "",
     sourceId: "",
@@ -636,7 +651,7 @@ function evidenceManifest(
   for (const change of state.workspaceChanges)
     if (change.type === "intake") {
       const source = change.value,
-        current = inbox.find((i) => i.id === source.id)!;
+        current = inboxById.get(source.id)!;
       const records = intakeTransactionIds(source).filter((id) => recordIds.has(id));
       if (
         !records.length &&
@@ -654,7 +669,9 @@ function evidenceManifest(
           const key = `${source.id}/${recordId}/${document?.id ?? ""}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          const media = document ? mediaRecord(state, document.id) : undefined,
+          const media = document
+              ? (mediaByDocId.get(document.id) ?? mediaRecord(state, document.id))
+              : undefined,
             effective = media?.replacement ?? document;
           const status = media?.deletedAt
             ? "original deleted"
@@ -691,7 +708,7 @@ function evidenceManifest(
   ]) {
     if (!recordIds.has(transaction.id)) continue;
     for (const receiptId of transaction.receiptIds) {
-      const receipt = state.receipts.find((r) => r.id === receiptId);
+      const receipt = receiptsById.get(receiptId);
       const receiptLink = routeLocation(
         `?page=transactions&record=${encodeURIComponent(transaction.id)}`,
       );
@@ -736,7 +753,7 @@ function evidenceManifest(
         records = new Set(historicalRecords.get(`${batch.id}:${row.index}`));
       if (recordIds.has(currentRecordId)) records.add(currentRecordId);
       if (
-        (book === "all" || state.accounts.find((a) => a.id === batch.accountId)?.bookId === book) &&
+        (book === "all" || accountsById.get(batch.accountId)?.bookId === book) &&
         inRange(row.date || batch.recordedAt.slice(0, 10), range) &&
         (currentRecordId || !records.size)
       )
@@ -752,8 +769,9 @@ function evidenceManifest(
           status: `${rowStatus(state, batch, row, decisions).kind}${recordId && recordId !== currentRecordId ? "; historical record link" : ""}`,
         });
     }
+  const coveredRecordIds = new Set(rows.map((r) => r.recordId));
   for (const recordId of recordIds)
-    if (!rows.some((r) => r.recordId === recordId))
+    if (!coveredRecordIds.has(recordId))
       rows.push({ ...blank, recordId, sourceType: "record", status: "no linked evidence" });
   return rows;
 }

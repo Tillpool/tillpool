@@ -36,8 +36,15 @@ export function financialTotals(state: State, range: DateRange, book: BookId | "
   }
   return { income, expense };
 }
-export function summaryCsv(state: State, range: DateRange, book: BookId | "all"): string {
+export function summaryCsv(
+  state: State,
+  range: DateRange,
+  book: BookId | "all",
+  asOf?: string,
+): string {
   validateRange(range);
+  if (asOf !== undefined) validateRange({ through: asOf });
+  const ownershipDate = range.through ?? asOf ?? new Date().toISOString().slice(0, 10);
   const rows = [
     [
       "Book",
@@ -57,7 +64,7 @@ export function summaryCsv(state: State, range: DateRange, book: BookId | "all")
     const end = { through: range.through };
     rows.push([
       b.name,
-      ownershipLabel(state, b.id, range.through ?? new Date().toISOString().slice(0, 10)),
+      ownershipLabel(state, b.id, ownershipDate),
       range.from || "All dates",
       range.through || "All dates",
       decimal(income),

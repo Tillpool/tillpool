@@ -307,15 +307,148 @@ export function taxEvidenceContext(state: State, kind: TaxKind, value: TaxValues
     }),
   };
 }
+export interface TaxLookupIndex {
+  order: Map<string, number>;
+  records: Map<string, ReturnType<typeof transactionRecords>[number]>;
+  entriesByLink: Map<string, State["entries"]>;
+  fingerprints: Map<string, string>;
+  intakeHistory: Map<string, { order: number; fingerprint: string }[]>;
+  taxEventHistory: Map<string, { order: number; event: FinanceEvent }[]>;
+  latestRows: Map<TaxKind, Map<string, TaxValues[TaxKind]>>;
+  latestVersions: Map<string, string>;
+}
+export function buildTaxIndex(state: State): TaxLookupIndex {
+  const order = new Map(state.operations.map((o, i) => [o.id, i]));
+  const records = new Map(transactionRecords(state).map((r) => [r.id, r]));
+  const entriesByLink = new Map<string, State["entries"]>();
+  for (const e of state.entries) {
+    if (e.kind === "void") continue;
+    const list = entriesByLink.get(e.linkId) ?? [];
+    list.push(e);
+    entriesByLink.set(e.linkId, list);
+  }
+  const intakeHistory = new Map<string, { order: number; fingerprint: string }[]>();
+  for (const c of state.workspaceChanges) {
+    if (c.type !== "intake") continue;
+    const item = c.value;
+    const fp = canonical({
+      id: item.id,
+      title: item.title,
+      text: item.text,
+      kind: item.kind,
+      bookId: item.bookId,
+      personId: item.personId,
+      documents: item.documents,
+      instructions: item.instructions,
+    });
+    const list = intakeHistory.get(item.id) ?? [];
+    list.push({ order: order.get(c.id) ?? -1, fingerprint: fp });
+    intakeHistory.set(item.id, list);
+  }
+  const taxEventHistory = new Map<string, { order: number; event: FinanceEvent }[]>();
+  const latestRows = new Map<TaxKind, Map<string, TaxValues[TaxKind]>>();
+  const latestVersions = new Map<string, string>();
+  for (const e of state.financeEvents) {
+    if (!Object.hasOwn(FIELDS, e.type)) continue;
+    const kind = e.type as TaxKind;
+    const valueId = String(e.value.id);
+    const key = `${kind}:${valueId}`;
+    const list = taxEventHistory.get(key) ?? [];
+    list.push({ order: order.get(e.id) ?? -1, event: e });
+    taxEventHistory.set(key, list);
+    let rows = latestRows.get(kind);
+    if (!rows) {
+      rows = new Map();
+      latestRows.set(kind, rows);
+    }
+    rows.set(valueId, e.value as unknown as TaxValues[TaxKind]);
+    latestVersions.set(key, e.id);
+  }
+  return {
+    order,
+    records,
+    entriesByLink,
+    fingerprints: new Map(),
+    intakeHistory,
+    taxEventHistory,
+    latestRows,
+    latestVersions,
+  };
+}
+function intakeFingerprintBefore(
+  index: TaxLookupIndex,
+  itemId: string,
+  beforeOrder: number,
+): string {
+  if (!itemId) return "";
+  const list = index.intakeHistory.get(itemId);
+  if (!list) return "missing";
+  for (let i = list.length - 1; i >= 0; i--)
+    if (list[i]!.order < beforeOrder) return list[i]!.fingerprint;
+  return "missing";
+}
+function taxRowBefore<K extends TaxKind>(
+  index: TaxLookupIndex,
+  kind: K,
+  targetId: string,
+  beforeOrder: number,
+): TaxValues[K] | undefined {
+  const list = index.taxEventHistory.get(`${kind}:${targetId}`);
+  if (!list) return undefined;
+  for (let i = list.length - 1; i >= 0; i--)
+    if (list[i]!.order < beforeOrder) return list[i]!.event.value as unknown as TaxValues[K];
+  return undefined;
+}
+function evidenceContextAt(
+  index: TaxLookupIndex,
+  kind: TaxKind,
+  value: TaxValues[TaxKind],
+  beforeOrder: number,
+) {
+  const activity =
+    kind === "tax-workpaper"
+      ? taxRowBefore(index, "tax-activity", (value as TaxWorkpaper).activityId, beforeOrder)
+      : undefined;
+  const yearId = "yearId" in value ? value.yearId : activity?.yearId;
+  const year = yearId ? taxRowBefore(index, "tax-year", yearId, beforeOrder) : undefined;
+  return {
+    source: intakeFingerprintBefore(index, value.sourceItemId, beforeOrder),
+    parent: canonical({
+      year: intakeFingerprintBefore(index, year?.sourceItemId ?? "", beforeOrder),
+      activity: intakeFingerprintBefore(index, activity?.sourceItemId ?? "", beforeOrder),
+    }),
+  };
+}
 /** Audit order supplies the saved evidence baseline, including for existing schema-14 records. */
-export function taxEvidenceStale(state: State, kind: TaxKind, value: TaxValues[TaxKind]): boolean {
+export function taxEvidenceStale(
+  state: State,
+  kind: TaxKind,
+  value: TaxValues[TaxKind],
+  index?: TaxLookupIndex,
+): boolean {
+  if (index) {
+    const history = index.taxEventHistory.get(`${kind}:${value.id}`);
+    const latest = history?.at(-1);
+    if (!latest) return false;
+    if (latest.order < 0) return true;
+    return (
+      canonical(
+        evidenceContextAt(
+          index,
+          kind,
+          latest.event.value as unknown as TaxValues[TaxKind],
+          latest.order,
+        ),
+      ) !== canonical(evidenceContextAt(index, kind, value, Infinity))
+    );
+  }
   const event = [...state.financeEvents]
     .reverse()
     .find((e) => e.type === kind && e.value.id === value.id);
   if (!event) return false;
-  const index = state.operations.findIndex((o) => o.id === event.id);
-  if (index < 0) return true;
-  const before = new Set(state.operations.slice(0, index).map((o) => o.id));
+  const opIndex = state.operations.findIndex((o) => o.id === event.id);
+  if (opIndex < 0) return true;
+  const before = new Set(state.operations.slice(0, opIndex).map((o) => o.id));
   const prefix = {
     ...state,
     financeEvents: state.financeEvents.filter((e) => before.has(e.id)),
@@ -326,18 +459,54 @@ export function taxEvidenceStale(state: State, kind: TaxKind, value: TaxValues[T
     canonical(taxEvidenceContext(state, kind, value))
   );
 }
-export function taxContextVersion(state: State, value: TaxWorkpaper | TaxPayment): string {
+export function taxContextVersion(
+  state: State,
+  value: TaxWorkpaper | TaxPayment,
+  index?: TaxLookupIndex,
+): string {
   const activity =
     "activityId" in value
-      ? taxRows(state, "tax-activity").find((a) => a.id === value.activityId)
+      ? index
+        ? (index.latestRows.get("tax-activity")?.get(value.activityId) as TaxActivity | undefined)
+        : taxRows(state, "tax-activity").find((a) => a.id === value.activityId)
       : undefined;
   const yearId = "yearId" in value ? value.yearId : (activity?.yearId ?? "");
   return canonical({
-    year: taxVersion(state, "tax-year", yearId),
-    activity: activity ? taxVersion(state, "tax-activity", activity.id) : null,
+    year: index
+      ? (index.latestVersions.get(`tax-year:${yearId}`) ?? null)
+      : taxVersion(state, "tax-year", yearId),
+    activity: activity
+      ? index
+        ? (index.latestVersions.get(`tax-activity:${activity.id}`) ?? null)
+        : taxVersion(state, "tax-activity", activity.id)
+      : null,
   });
 }
-export function taxSourceFingerprint(state: State, transactionId: string): string {
+export function taxSourceFingerprint(
+  state: State,
+  transactionId: string,
+  index?: TaxLookupIndex,
+): string {
+  if (index) {
+    const cached = index.fingerprints.get(transactionId);
+    if (cached !== undefined) return cached;
+    const r = index.records.get(transactionId);
+    const result = r
+      ? canonical({
+          id: r.id,
+          date: r.date,
+          cents: r.cents,
+          voided: r.voided,
+          entries: (index.entriesByLink.get(transactionId) ?? []).map((e) => ({
+            bookId: e.bookId,
+            date: e.date,
+            postings: e.postings,
+          })),
+        })
+      : "";
+    index.fingerprints.set(transactionId, result);
+    return result;
+  }
   const r = transactionRecords(state).find((r) => r.id === transactionId);
   if (!r) return "";
   return canonical({
@@ -359,7 +528,19 @@ export function taxSourceAmount(
 ): bigint {
   const r = transactionRecords(state).find((r) => r.id === transactionId);
   if (!r || r.voided || !r.bookIds.includes(bookId)) return 0n;
-  if (group === "excluded") return BigInt(r.cents);
+  if (group === "excluded") {
+    const gross = BigInt(r.cents);
+    const sign = gross < 0n ? -1n : 1n;
+    const absGross = gross * sign;
+    const bookMagnitude = state.entries
+      .filter((e) => e.kind !== "void" && e.linkId === transactionId && e.bookId === bookId)
+      .reduce(
+        (sum, e) =>
+          sum + e.postings.reduce((n, p) => n + (p.side === "debit" ? BigInt(p.cents) : 0n), 0n),
+        0n,
+      );
+    return (bookMagnitude < absGross ? bookMagnitude : absGross) * sign;
+  }
   const accounts = new Set(
     state.accounts.filter((a) => a.bookId === bookId && a.kind === group).map((a) => a.id),
   );
@@ -690,16 +871,28 @@ function validate(state: State, event: FinanceEvent) {
     );
   }
 }
-export function taxSourceStale(state: State, value: TaxWorkpaper | TaxPayment): boolean {
+export function taxSourceStale(
+  state: State,
+  value: TaxWorkpaper | TaxPayment,
+  index?: TaxLookupIndex,
+): boolean {
   return (
-    value.contextVersion !== taxContextVersion(state, value) ||
-    taxEvidenceStale(state, "activityId" in value ? "tax-workpaper" : "tax-payment", value) ||
+    value.contextVersion !== taxContextVersion(state, value, index) ||
+    taxEvidenceStale(
+      state,
+      "activityId" in value ? "tax-workpaper" : "tax-payment",
+      value,
+      index,
+    ) ||
     (!!value.transactionId &&
-      value.sourceFingerprint !== taxSourceFingerprint(state, value.transactionId))
+      value.sourceFingerprint !== taxSourceFingerprint(state, value.transactionId, index))
   );
 }
-export function taxWorkpaperSummary(state: State, activityId: string) {
-  const lines = taxRows(state, "tax-workpaper").filter((w) => w.activityId === activityId),
+export function taxWorkpaperSummary(state: State, activityId: string, index?: TaxLookupIndex) {
+  const allWorkpapers = index
+    ? ([...(index.latestRows.get("tax-workpaper")?.values() ?? [])] as TaxWorkpaper[])
+    : taxRows(state, "tax-workpaper");
+  const lines = allWorkpapers.filter((w) => w.activityId === activityId),
     totals = { income: 0n, expense: 0n, excluded: 0n };
   for (const w of lines)
     if (w.status !== "excluded") totals[taxLine(w.line)!.group] += BigInt(w.amountCents);
@@ -708,12 +901,18 @@ export function taxWorkpaperSummary(state: State, activityId: string) {
     ...totals,
     net: totals.income - totals.expense,
     needsReview: lines.filter(
-      (w) => w.status !== "excluded" && (w.status !== "reviewed" || taxSourceStale(state, w)),
+      (w) =>
+        w.status !== "excluded" && (w.status !== "reviewed" || taxSourceStale(state, w, index)),
     ).length,
   };
 }
-export function taxPreparationIssues(state: State, yearId: string, activityId?: string): string[] {
-  const year = taxRows(state, "tax-year").find((y) => y.id === yearId);
+export function taxPreparationIssues(
+  state: State,
+  yearId: string,
+  activityId?: string,
+  index = buildTaxIndex(state),
+): string[] {
+  const year = index.latestRows.get("tax-year")?.get(yearId) as TaxYear | undefined;
   if (!year) return ["Create this year's preparation profile."];
   const issues = [
     "Workpaper amounts are preparation inputs before limitations. Use the separate bounded projection review for supported annual federal/Missouri estimates; depreciation and allowed losses require separate calculations.",
@@ -721,18 +920,18 @@ export function taxPreparationIssues(state: State, yearId: string, activityId?: 
   ];
   if (year.filingStatus === "unknown" || year.residency === "unknown")
     issues.push("Confirm filing status and Missouri residency.");
-  if (taxEvidenceStale(state, "tax-year", year))
+  if (taxEvidenceStale(state, "tax-year", year, index))
     issues.push(
       "Annual-profile evidence changed. Review the profile and its supporting inbox item.",
     );
   if (year.residency === "part-year-mo" || year.residency === "nonresident-mo")
     issues.push("Missouri allocation and residency treatment need separate review.");
-  const activities = taxRows(state, "tax-activity").filter(
-    (a) => a.yearId === yearId && (!activityId || a.id === activityId),
-  );
+  const activities = (
+    [...(index.latestRows.get("tax-activity")?.values() ?? [])] as TaxActivity[]
+  ).filter((a) => a.yearId === yearId && (!activityId || a.id === activityId));
   if (!activities.length) issues.push("Add the business and rental activities for this year.");
   for (const a of activities) {
-    if (taxEvidenceStale(state, "tax-activity", a))
+    if (taxEvidenceStale(state, "tax-activity", a, index))
       issues.push(`${a.name}: supporting evidence changed. Review the activity details.`);
     if (a.kind === "rental" && a.personalDays !== null && a.personalDays > 0)
       issues.push(`${a.name}: personal use needs allocation and loss-limit review.`);
@@ -751,7 +950,7 @@ export function taxPreparationIssues(state: State, yearId: string, activityId?: 
       issues.push(
         `${a.name}: complete property use, location, prior depreciation and loss history. Unknown is not zero.`,
       );
-    const report = taxWorkpaperSummary(state, a.id);
+    const report = taxWorkpaperSummary(state, a.id, index);
     if (
       a.kind === "business" &&
       report.lines.some((w) => w.status !== "excluded" && w.line === "business-costs")
@@ -765,10 +964,13 @@ export function taxPreparationIssues(state: State, yearId: string, activityId?: 
         `${a.name}: ${report.needsReview} workpaper line(s) need review or have changed sources.`,
       );
   }
-  const payments = taxRows(state, "tax-payment").filter(
-    (p) => p.yearId === yearId && p.status !== "excluded",
-  );
-  if (!activityId && payments.some((p) => p.status !== "reviewed" || taxSourceStale(state, p)))
+  const payments = (
+    [...(index.latestRows.get("tax-payment")?.values() ?? [])] as TaxPayment[]
+  ).filter((p) => p.yearId === yearId && p.status !== "excluded");
+  if (
+    !activityId &&
+    payments.some((p) => p.status !== "reviewed" || taxSourceStale(state, p, index))
+  )
     issues.push("Review draft payments or changed payment sources.");
   if (!activityId) {
     const wages = taxWages(state).filter((w) => w.yearId === yearId && w.status !== "excluded");
@@ -783,12 +985,19 @@ export function taxPreparationIssues(state: State, yearId: string, activityId?: 
   return issues;
 }
 export function taxPreparationSnapshot(state: State, yearId: string, createdAt: string) {
-  const year = taxRows(state, "tax-year").find((y) => y.id === yearId);
+  const index = buildTaxIndex(state);
+  const year = index.latestRows.get("tax-year")?.get(yearId) as TaxYear | undefined;
   check(year, "Choose a tax year.");
-  const activities = taxRows(state, "tax-activity").filter((a) => a.yearId === yearId),
+  const activities = (
+      [...(index.latestRows.get("tax-activity")?.values() ?? [])] as TaxActivity[]
+    ).filter((a) => a.yearId === yearId),
     ids = new Set(activities.map((a) => a.id));
-  const lines = taxRows(state, "tax-workpaper").filter((w) => ids.has(w.activityId)),
-    payments = taxRows(state, "tax-payment").filter((p) => p.yearId === yearId);
+  const lines = (
+      [...(index.latestRows.get("tax-workpaper")?.values() ?? [])] as TaxWorkpaper[]
+    ).filter((w) => ids.has(w.activityId)),
+    payments = ([...(index.latestRows.get("tax-payment")?.values() ?? [])] as TaxPayment[]).filter(
+      (p) => p.yearId === yearId,
+    );
   const wages = taxWages(state).filter((w) => w.yearId === yearId);
   const allIds = new Set([
     ...wages.map((w) => w.id),
@@ -824,7 +1033,7 @@ export function taxPreparationSnapshot(state: State, yearId: string, createdAt: 
       ]),
     ),
     accountIds = new Set(entries.flatMap((e) => e.postings.map((p) => p.accountId))),
-    order = new Map(state.operations.map((o, i) => [o.id, i]));
+    order = index.order;
   return {
     format: "FINTAX01",
     schemaVersion: state.schemaVersion,
@@ -832,21 +1041,21 @@ export function taxPreparationSnapshot(state: State, yearId: string, createdAt: 
     revision: state.revision,
     createdAt,
     scope: "Preparation records only; not a return, estimate, backup or filing certification.",
-    year: { ...year, sourceChanged: taxEvidenceStale(state, "tax-year", year) },
+    year: { ...year, sourceChanged: taxEvidenceStale(state, "tax-year", year, index) },
     activities: activities.map((a) => ({
       ...a,
-      sourceChanged: taxEvidenceStale(state, "tax-activity", a),
+      sourceChanged: taxEvidenceStale(state, "tax-activity", a, index),
     })),
     people: workspaceData(state).people.filter((p) => personIds.has(p.id)),
     books: state.books.filter((b) => bookIds.has(b.id)),
     accounts: state.accounts.filter((a) => accountIds.has(a.id)),
-    lines: lines.map((w) => ({ ...w, sourceChanged: taxSourceStale(state, w) })),
-    payments: payments.map((p) => ({ ...p, sourceChanged: taxSourceStale(state, p) })),
+    lines: lines.map((w) => ({ ...w, sourceChanged: taxSourceStale(state, w, index) })),
+    payments: payments.map((p) => ({ ...p, sourceChanged: taxSourceStale(state, p, index) })),
     wages: wages.map((w) => ({ ...w, sourceChanged: taxWageStale(state, w) })),
     wageSummary: taxWageSummary(state, yearId),
-    issues: taxPreparationIssues(state, yearId),
+    issues: taxPreparationIssues(state, yearId, undefined, index),
     history: history.map((e) => ({ ...e, operationIndex: order.get(e.id) })),
-    sources: transactionRecords(state).filter((r) => transactionIds.has(r.id)),
+    sources: [...index.records.values()].filter((r) => transactionIds.has(r.id)),
     entries,
     sourceVoids,
     receipts: state.receipts
@@ -860,8 +1069,11 @@ export function taxPreparationSnapshot(state: State, yearId: string, createdAt: 
     referencesReviewed: TAX_REFERENCE_REVIEWED,
   };
 }
-export function taxWorkpapersCsv(state: State, yearId: string): string {
-  const snapshot = taxPreparationSnapshot(state, yearId, "");
+export function taxWorkpapersCsv(
+  state: State,
+  yearId: string,
+  snapshot = taxPreparationSnapshot(state, yearId, ""),
+): string {
   const rows: (string | { number: string })[][] = [
     [
       "Year",
@@ -903,8 +1115,11 @@ export function taxWorkpapersCsv(state: State, yearId: string): string {
   }
   return csv(rows);
 }
-export function taxPaymentsCsv(state: State, yearId: string): string {
-  const snapshot = taxPreparationSnapshot(state, yearId, "");
+export function taxPaymentsCsv(
+  state: State,
+  yearId: string,
+  snapshot = taxPreparationSnapshot(state, yearId, ""),
+): string {
   const rows: (string | { number: string })[][] = [
     [
       "Tax year",
@@ -951,8 +1166,11 @@ export function taxPaymentsCsv(state: State, yearId: string): string {
     ]);
   return csv(rows);
 }
-export function taxWagesCsv(state: State, yearId: string): string {
-  const s = taxPreparationSnapshot(state, yearId, "");
+export function taxWagesCsv(
+  state: State,
+  yearId: string,
+  s = taxPreparationSnapshot(state, yearId, ""),
+): string {
   const rows: (string | { number: string })[][] = [
     [
       "Year",

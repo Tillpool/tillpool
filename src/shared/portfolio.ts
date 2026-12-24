@@ -175,14 +175,19 @@ export function portfolioData(state: Pick<State, "portfolioEvents">) {
     paychecks: latest("paycheck"),
   };
 }
-export function ownershipAt(state: State, bookId: string, date: string): Ownership | undefined {
-  return portfolioData(state)
-    .ownership.filter((o) => o.bookId === bookId && o.effectiveDate <= date)
+export function ownershipAt(
+  state: State,
+  bookId: string,
+  date: string,
+  data = portfolioData(state),
+): Ownership | undefined {
+  return data.ownership
+    .filter((o) => o.bookId === bookId && o.effectiveDate <= date)
     .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
 }
 export function ownershipLabel(state: State, bookId: string, date: string) {
-  const ownership = ownershipAt(state, bookId, date),
-    data = portfolioData(state);
+  const data = portfolioData(state),
+    ownership = ownershipAt(state, bookId, date, data);
   return ownership
     ? ownership.shares
         .map(
@@ -633,6 +638,8 @@ export function validatePortfolioValue(
     text(p.notes, "Notes", 2000, true);
     check(typeof p.voided === "boolean", "Invalid paycheck status.");
     if (p.transactionId) {
+      const prior = data.paychecks.find((x) => x.id === p.id);
+      const retainedVoidLink = p.voided && prior && prior.transactionId === p.transactionId;
       const t = state.householdTransactions.find((t) => t.id === p.transactionId);
       check(
         t &&
@@ -640,15 +647,16 @@ export function validatePortfolioValue(
           t.recipient === job.personId &&
           BigInt(t.cents) === parseMoney(p.net) &&
           t.date === p.date &&
-          active(state, t.id),
+          (retainedVoidLink || active(state, t.id)),
         "Choose a matching take-home income record for this person, date, and net amount.",
       );
-      check(
-        !data.paychecks.some(
-          (t) => t.id !== p.id && !t.voided && t.transactionId === p.transactionId,
-        ),
-        "This take-home income is already linked to a paycheck.",
-      );
+      if (!retainedVoidLink)
+        check(
+          !data.paychecks.some(
+            (t) => t.id !== p.id && !t.voided && t.transactionId === p.transactionId,
+          ),
+          "This take-home income is already linked to a paycheck.",
+        );
     }
   }
 }
@@ -877,7 +885,16 @@ export function validatePortfolio(state: State): Entry[] {
   if (!state.portfolioEvents.length) return [];
   const order = new Map(state.operations.map((o, i) => [o.id, i]));
   let last = -1;
-  const replay: State = { ...state, portfolioEvents: [], entries: [], voids: [] };
+  const replay: State = {
+    ...state,
+    portfolioEvents: [],
+    entries: [],
+    voids: [],
+    financeEvents: [],
+    workspaceChanges: [],
+    books: [],
+    accounts: [],
+  };
   const expected: Entry[] = [];
   const entriesByOperation = new Map<string, Entry[]>();
   for (const e of state.entries) {
@@ -889,6 +906,9 @@ export function validatePortfolio(state: State): Entry[] {
     }
   }
   let replayIndex = 0;
+  const voidsByOp = new Map(state.voids.map((v) => [v.id, v]));
+  const financeByOp = new Map(state.financeEvents.map((e) => [e.id, e]));
+  const workspaceByOp = new Map(state.workspaceChanges.map((c) => [c.id, c]));
   const bookCreations = new Map(
     state.workspaceChanges
       .filter((c) => c.type === "book")
@@ -899,16 +919,52 @@ export function validatePortfolio(state: State): Entry[] {
       .filter((c) => c.type === "create")
       .map((c) => [c.accountId, order.get(c.id)!]),
   );
+  const booksByCreationOp = new Map<number, typeof state.books>();
+  for (const b of state.books) {
+    const createdAt = bookCreations.get(b.id);
+    if (createdAt === undefined) replay.books.push(b);
+    else {
+      const list = booksByCreationOp.get(createdAt) ?? [];
+      list.push(b);
+      booksByCreationOp.set(createdAt, list);
+    }
+  }
+  const accountsByReadyOp = new Map<number, typeof state.accounts>();
+  for (const a of state.accounts) {
+    const bookAt = bookCreations.get(a.bookId);
+    const accountAt = accountCreations.get(a.id);
+    const readyAt =
+      bookAt !== undefined && accountAt !== undefined
+        ? Math.max(bookAt, accountAt)
+        : (bookAt ?? accountAt);
+    if (readyAt === undefined) replay.accounts.push(a);
+    else {
+      const list = accountsByReadyOp.get(readyAt) ?? [];
+      list.push(a);
+      accountsByReadyOp.set(readyAt, list);
+    }
+  }
   for (const event of state.portfolioEvents) {
     object(event);
     id(event.id);
     const index = order.get(event.id);
     check(index !== undefined && index > last, "Invalid portfolio event order.");
     last = index;
-    replay.voids = state.voids.filter((v) => order.get(v.id)! < index);
-    // Reconstruct balances from the actual earlier ledger only; full canonical entry verification follows.
+    // Reconstruct balances and history incrementally from earlier operations only.
     while (replayIndex < index) {
-      replay.entries.push(...(entriesByOperation.get(state.operations[replayIndex]!.id) ?? []));
+      const opId = state.operations[replayIndex]!.id;
+      const v = voidsByOp.get(opId);
+      if (v) replay.voids.push(v);
+      const f = financeByOp.get(opId);
+      if (f) replay.financeEvents.push(f);
+      const w = workspaceByOp.get(opId);
+      if (w) replay.workspaceChanges.push(w);
+      const addedBooks = booksByCreationOp.get(replayIndex);
+      if (addedBooks) replay.books.push(...addedBooks);
+      const addedAccounts = accountsByReadyOp.get(replayIndex);
+      if (addedAccounts) replay.accounts.push(...addedAccounts);
+      const addedEntries = entriesByOperation.get(opId);
+      if (addedEntries) replay.entries.push(...addedEntries);
       replayIndex++;
     }
     if (
@@ -920,17 +976,6 @@ export function validatePortfolio(state: State): Entry[] {
         "A payment link must follow its recorded income.",
       );
     }
-    replay.financeEvents = state.financeEvents.filter((e) => order.get(e.id)! < index);
-    replay.workspaceChanges = state.workspaceChanges.filter((c) => order.get(c.id)! < index);
-    replay.books = state.books.filter(
-      (b) => !bookCreations.has(b.id) || bookCreations.get(b.id)! < index,
-    );
-    const availableBooks = new Set(replay.books.map((b) => b.id));
-    replay.accounts = state.accounts.filter(
-      (a) =>
-        availableBooks.has(a.bookId) &&
-        (!accountCreations.has(a.id) || accountCreations.get(a.id)! < index),
-    );
     validatePortfolioValue(replay, event.type, event.value, event.id);
     check(
       state.operations[index]!.fingerprint ===
@@ -940,19 +985,30 @@ export function validatePortfolio(state: State): Entry[] {
     replay.portfolioEvents.push(event);
     expected.push(...portfolioEntries(replay, event));
   }
-  for (const v of state.voids) {
-    const e = state.portfolioEvents.find((e) => e.value.id === v.targetId);
-    if (!e) continue;
-    if (e.type === "shared-expense")
-      check(
-        portfolioData(state)
-          .payments.filter((p) => p.expenseId === e.id)
-          .every((p) => {
-            const reversal = state.voids.find((v) => v.targetId === p.id);
+  if (state.voids.length) {
+    const sharedExpenses = new Map<string, PortfolioEvent>();
+    for (const e of state.portfolioEvents)
+      if (e.type === "shared-expense") sharedExpenses.set(e.value.id, e);
+    if (sharedExpenses.size) {
+      const voidsByTarget = new Map(state.voids.map((v) => [v.targetId, v]));
+      const paymentsByExpense = new Map<string, InterbookPayment[]>();
+      for (const p of portfolioData(state).payments) {
+        const list = paymentsByExpense.get(p.expenseId) ?? [];
+        list.push(p);
+        paymentsByExpense.set(p.expenseId, list);
+      }
+      for (const v of state.voids) {
+        const e = sharedExpenses.get(v.targetId);
+        if (!e) continue;
+        check(
+          (paymentsByExpense.get(e.id) ?? []).every((p) => {
+            const reversal = voidsByTarget.get(p.id);
             return reversal && order.get(reversal.id)! < order.get(v.id)!;
           }),
-        "Void all shared-expense repayments before voiding the expense.",
-      );
+          "Void all shared-expense repayments before voiding the expense.",
+        );
+      }
+    }
   }
   validateTrackedBalances(state, entriesByOperation);
   return expected;

@@ -94,8 +94,15 @@ export const module: FinanceModule = {
     );
     const closed = new Set<string>(),
       entries = new Map<string, typeof state.entries>(),
-      openings = new Map(
-        state.accountChanges.filter((c) => c.type === "opening").map((c) => [c.id, c]),
+      accountChanges = new Map(
+        state.accountChanges
+          .filter((c) => c.type === "opening" || c.type === "create")
+          .map((c) => [c.id, c]),
+      ),
+      debtOpenings = new Map(
+        state.financeEvents
+          .filter((e) => e.type === "debt-opening")
+          .map((e) => [e.id, String(e.value.date)]),
       ),
       accounts = new Map(state.accounts.map((a) => [a.id, a]));
     const checkOpen = (bookId: string, date: string) =>
@@ -117,12 +124,16 @@ export const module: FinanceModule = {
       }
       // Zero balances generate no postings but their opening dates still belong
       // to the book's review history. Protect both sides of every correction.
-      const opening = openings.get(operation.id);
-      if (opening) {
-        const bookId = accounts.get(opening.accountId)!.bookId;
-        checkOpen(bookId, opening.beforeDate);
-        checkOpen(bookId, opening.date);
+      const change = accountChanges.get(operation.id);
+      if (change?.type === "opening") {
+        const bookId = accounts.get(change.accountId)!.bookId;
+        checkOpen(bookId, change.beforeDate);
+        checkOpen(bookId, change.date);
+      } else if (change?.type === "create") {
+        checkOpen(change.bookId, change.openingDate);
       }
+      const debtOpeningDate = debtOpenings.get(operation.id);
+      if (debtOpeningDate) checkOpen("household", debtOpeningDate);
       for (const entry of entries.get(operation.id) ?? []) checkOpen(entry.bookId, entry.date);
     }
   },

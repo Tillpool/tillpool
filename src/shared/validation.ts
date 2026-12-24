@@ -48,11 +48,12 @@ export function validDate(value: unknown): string {
   check(Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s, "Use a valid date.");
   return s;
 }
+const canonicalOrder = new Intl.Collator("en-US");
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object")
     return `{${Object.entries(value)
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => canonicalOrder.compare(a, b))
       .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
       .join(",")}}`;
   return JSON.stringify(value) ?? "null";

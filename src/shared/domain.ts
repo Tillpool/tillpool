@@ -354,11 +354,12 @@ export function createState(setup: Setup, datasetId: string, createdAt: string):
     "Use at most 100 initial businesses.",
   );
   const businessSetups = setup.businesses;
+  const joinedPeople = setup.people.filter(Boolean).join(" & ");
   const books: Book[] = [
     {
       id: "household",
       name,
-      owner: setup.people.filter(Boolean).join(" & ") || name,
+      owner: joinedPeople && joinedPeople.length <= 300 ? joinedPeople : name,
       kind: "household",
     },
     ...businessSetups.map((b, index) => ({
@@ -1064,7 +1065,6 @@ export function validateState(value: unknown): State {
   } = state;
   for (const change of accountChanges) object(change);
   validDate(state.openingDate);
-  const isVoided = (targetId: string) => voids.some((v) => v.targetId === targetId);
   check(
     state.books.length >= 1 &&
       state.books.length <= 1000 &&
@@ -1171,17 +1171,36 @@ export function validateState(value: unknown): State {
   );
   const expected: Entry[] = validateAccounts(state);
   const usedReceipts = new Set<string>();
+  const order = new Map(state.operations.map((o, index) => [o.id, index]));
+  const receiptIds = new Set(state.receipts.map((r) => r.id));
+  const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
+  const booksById = new Map(state.books.map((b) => [b.id, b]));
+  const voidedTargets = new Set(voids.map((v) => v.targetId));
+  const voidsByTarget = new Map(voids.map((v) => [v.targetId, v]));
+  const repaidByPurchase = new Map<string, bigint>();
+  const repaymentsByPurchase = new Map<string, Repayment[]>();
+  for (const r of state.repayments) {
+    const list = repaymentsByPurchase.get(r.purchaseId) ?? [];
+    list.push(r);
+    repaymentsByPurchase.set(r.purchaseId, list);
+    if (!voidedTargets.has(r.id))
+      repaidByPurchase.set(
+        r.purchaseId,
+        (repaidByPurchase.get(r.purchaseId) ?? 0n) + BigInt(cents(r.cents, true)),
+      );
+  }
+  const businessExpenseCategories = new Set(categoryNames(state, "business-expense", true));
+  const businessIncomeCategories = new Set(categoryNames(state, "business-income", true));
+  const channels = new Set(categoryNames(state, "channel", true));
+  const purchasesById = new Map<string, Purchase>();
   for (const p of state.purchases) {
     object(p);
     id(p.id);
-    check(
-      state.books.some((b) => b.id === p.bookId && b.kind === "business"),
-      "Invalid purchase book.",
-    );
+    check(booksById.get(p.bookId)?.kind === "business", "Invalid purchase book.");
     validDate(p.date);
     text(p.payee, "Payee");
     text(p.memo, "Business purpose", 500, true);
-    check(categoryNames(state, "business-expense", true).includes(p.category), "Invalid category.");
+    check(businessExpenseCategories.has(p.category), "Invalid category.");
     cents(p.totalCents, true);
     cents(p.businessCents, true);
     cents(p.personalCents);
@@ -1199,27 +1218,21 @@ export function validateState(value: unknown): State {
       "Invalid funding account.",
     );
     check(
-      Array.isArray(p.receiptIds) &&
-        p.receiptIds.length <= 1 &&
-        state.operations.some((o) => o.id === p.id),
+      Array.isArray(p.receiptIds) && p.receiptIds.length <= 1 && order.has(p.id),
       "Invalid purchase references.",
     );
     for (const r of p.receiptIds) {
-      check(
-        state.receipts.some((doc) => doc.id === r),
-        "Missing receipt.",
-      );
+      check(receiptIds.has(r), "Missing receipt.");
       usedReceipts.add(r);
     }
-    const repaid = state.repayments
-      .filter((r) => r.purchaseId === p.id && !isVoided(r.id))
-      .reduce((sum, r) => sum + BigInt(cents(r.cents, true)), 0n);
+    const repaid = repaidByPurchase.get(p.id) ?? 0n;
     check(
       repaid.toString() === p.repaidCents &&
         repaid <= BigInt(p.businessCents) &&
         (p.fundingAccountId.startsWith("household.") || repaid === 0n),
       "Repayment balance is inconsistent.",
     );
+    purchasesById.set(p.id, p);
     expected.push(...purchaseEntries(p));
   }
   for (const r of state.repayments) {
@@ -1227,11 +1240,9 @@ export function validateState(value: unknown): State {
     id(r.id);
     validDate(r.date);
     cents(r.cents, true);
-    const p = state.purchases.find((p) => p.id === r.purchaseId);
+    const p = purchasesById.get(r.purchaseId);
     check(
-      p &&
-        p.fundingAccountId.startsWith("household.") &&
-        state.operations.some((o) => o.id === r.id),
+      p && p.fundingAccountId.startsWith("household.") && order.has(r.id),
       "Invalid repayment reference.",
     );
     paymentAccount(state, r.destinationAccountId, "household");
@@ -1246,13 +1257,9 @@ export function validateState(value: unknown): State {
     text(i.payer, "Payer");
     text(i.reference, "Payment reference", 100, true);
     text(i.memo, "Income note", 500, true);
+    check(booksById.get(i.bookId)?.kind === "business", "Invalid income book.");
     check(
-      state.books.some((b) => b.id === i.bookId && b.kind === "business"),
-      "Invalid income book.",
-    );
-    check(
-      categoryNames(state, "business-income", true).includes(i.category) &&
-        categoryNames(state, "channel", true).includes(i.channel),
+      businessIncomeCategories.has(i.category) && channels.has(i.channel),
       "Invalid income classification.",
     );
     cents(i.grossCents, true);
@@ -1264,16 +1271,11 @@ export function validateState(value: unknown): State {
     );
     paymentAccount(state, i.destinationAccountId, i.bookId, "bank");
     check(
-      Array.isArray(i.receiptIds) &&
-        i.receiptIds.length <= 1 &&
-        state.operations.some((o) => o.id === i.id),
+      Array.isArray(i.receiptIds) && i.receiptIds.length <= 1 && order.has(i.id),
       "Invalid income references.",
     );
     for (const receiptId of i.receiptIds) {
-      check(
-        state.receipts.some((r) => r.id === receiptId),
-        "Missing income evidence.",
-      );
+      check(receiptIds.has(receiptId), "Missing income evidence.");
       usedReceipts.add(receiptId);
     }
     expected.push(...incomeEntries(i));
@@ -1281,10 +1283,7 @@ export function validateState(value: unknown): State {
   for (const t of householdTransactions) {
     validateHouseholdTransaction(state, t);
     for (const receiptId of t.receiptIds) {
-      check(
-        state.receipts.some((r) => r.id === receiptId),
-        "Missing household evidence.",
-      );
+      check(receiptIds.has(receiptId), "Missing household evidence.");
       usedReceipts.add(receiptId);
     }
     expected.push(...householdEntries(t));
@@ -1297,9 +1296,9 @@ export function validateState(value: unknown): State {
     text(t.memo, "Transfer note", 500, true);
     check(
       TRANSFER_TYPES.includes(t.type) &&
-        state.books.some((b) => b.id === t.bookId) &&
+        booksById.has(t.bookId) &&
         (["card-payment", "bank-transfer"].includes(t.type) || t.bookId !== "household") &&
-        state.operations.some((o) => o.id === t.id),
+        order.has(t.id),
       "Invalid transfer type, book, or history.",
     );
     check(
@@ -1310,7 +1309,27 @@ export function validateState(value: unknown): State {
     expected.push(...transferEntries(t));
   }
   expected.push(...validatePortfolio(state), ...validateFinance(state));
-  const order = new Map(state.operations.map((o, index) => [o.id, index]));
+  const expectedByLink = new Map<string, Entry[]>();
+  for (const e of expected) {
+    if (e.kind === "void") continue;
+    const list = expectedByLink.get(e.linkId) ?? [];
+    list.push(e);
+    expectedByLink.set(e.linkId, list);
+  }
+  const zeroEntryVoidableIds = new Set<string>([
+    ...state.portfolioEvents.filter((e) => e.type === "invoice-payment").map((e) => e.id),
+    ...state.financeEvents.filter((e) => financialEvent(state, e.id)).map((e) => e.id),
+  ]);
+  const entryVoidableIds = new Set<string>([
+    ...state.purchases.map((r) => r.id),
+    ...state.repayments.map((r) => r.id),
+    ...incomes.map((r) => r.id),
+    ...householdTransactions.map((r) => r.id),
+    ...transfers.map((r) => r.id),
+    ...state.portfolioEvents
+      .filter((e) => (FINANCIAL_PORTFOLIO_KINDS as readonly string[]).includes(e.type))
+      .map((e) => e.id),
+  ]);
   for (const v of voids) {
     id(v.id);
     id(v.targetId);
@@ -1322,27 +1341,22 @@ export function validateState(value: unknown): State {
         new Date(v.recordedAt).toISOString() === v.recordedAt,
       "Invalid correction timestamp.",
     );
-    const originals = expected.filter((e) => e.linkId === v.targetId && e.kind !== "void");
+    const originals = expectedByLink.get(v.targetId) ?? [];
     check(
-      eligibleVoidTarget(
-        { ...state, incomes, householdTransactions, transfers },
-        v.targetId,
-        originals,
-      ) &&
+      (zeroEntryVoidableIds.has(v.targetId) ||
+        (originals.length > 0 && entryVoidableIds.has(v.targetId))) &&
         order.has(v.id) &&
         order.has(v.targetId) &&
         order.get(v.targetId)! < order.get(v.id)!,
       "Invalid correction reference or order.",
     );
-    const purchase = state.purchases.find((p) => p.id === v.targetId);
+    const purchase = purchasesById.get(v.targetId);
     check(
       !purchase ||
-        state.repayments
-          .filter((r) => r.purchaseId === purchase.id)
-          .every((r) => {
-            const reversal = voids.find((item) => item.targetId === r.id);
-            return reversal && order.get(reversal.id)! < order.get(v.id)!;
-          }),
+        (repaymentsByPurchase.get(purchase.id) ?? []).every((r) => {
+          const reversal = voidsByTarget.get(r.id);
+          return reversal && order.get(reversal.id)! < order.get(v.id)!;
+        }),
       "Void the linked repayments before voiding this expense.",
     );
     expected.push(...reversalEntries(v, originals));
@@ -1362,8 +1376,7 @@ export function validateState(value: unknown): State {
       );
       const balance = (runningRepaid.get(repayment.purchaseId) ?? 0n) + BigInt(repayment.cents);
       check(
-        balance <=
-          BigInt(state.purchases.find((p) => p.id === repayment.purchaseId)!.businessCents),
+        balance <= BigInt(purchasesById.get(repayment.purchaseId)!.businessCents),
         "Repayment history exceeds the expense's business share.",
       );
       runningRepaid.set(repayment.purchaseId, balance);
@@ -1382,6 +1395,7 @@ export function validateState(value: unknown): State {
     validateReceipt(r);
     check(usedReceipts.has(r.id), "Unlinked receipt.");
   }
+  const expectedById = new Map(expected.map((w) => [w.id, w]));
   for (const e of state.entries) {
     object(e);
     id(e.id);
@@ -1394,7 +1408,7 @@ export function validateState(value: unknown): State {
     let total = 0n;
     for (const p of e.postings) {
       object(p);
-      const a = state.accounts.find((a) => a.id === p.accountId);
+      const a = accountsById.get(p.accountId);
       check(
         a?.bookId === e.bookId && (p.side === "debit" || p.side === "credit"),
         "Invalid posting account.",
@@ -1402,8 +1416,8 @@ export function validateState(value: unknown): State {
       total += BigInt(cents(p.cents, true)) * (p.side === "debit" ? 1n : -1n);
     }
     check(total === 0n, "An entry is not balanced.");
+    const want = expectedById.get(e.id);
     if (e.kind === "opening") {
-      const want = expected.find((w) => w.id === e.id);
       const monetary = (entry: Entry) => ({
         ...entry,
         memo: "",
@@ -1414,7 +1428,6 @@ export function validateState(value: unknown): State {
         "Invalid opening balance postings or date.",
       );
     } else {
-      const want = expected.find((w) => w.id === e.id);
       check(
         want && canonical(want) === canonical(e),
         "Posting history does not match the purchase or repayment or income.",

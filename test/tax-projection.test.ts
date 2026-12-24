@@ -18,7 +18,7 @@ import {
   taxProjection,
   type TaxProjectionReview,
 } from "../src/shared/tax-projection.js";
-import { taxContextVersion, taxRows } from "../src/shared/tax-finance.js";
+import { taxContextVersion, taxRows, taxSourceFingerprint } from "../src/shared/tax-finance.js";
 import { taxWageContext, type TaxWage, WAGE_BOXES } from "../src/shared/tax-wages.js";
 import { encryptBackup, decryptBackup } from "../src/shared/backup.js";
 import { canonical } from "../src/shared/validation.js";
@@ -464,4 +464,75 @@ test("historical rule reviews remain restorable but require the corrected rule e
   validateState(updated);
   assert.equal(taxProjection(updated, "year", now).status, "estimate");
   assert.equal(taxProjection(updated, "year", now).reviewHistory.length, 2);
+});
+
+test("renaming an account linked to a tax workpaper keeps prior projection reviews valid on replay", () => {
+  let s = fixture();
+  s = applyCommand(s, {
+    id: "tx-studio-exp",
+    expectedRevision: s.revision,
+    type: "purchase",
+    payload: {
+      bookId: "business-a",
+      date: "2026-03-10",
+      payee: "Studio Supplier",
+      category: "Supplies",
+      memo: "Paper",
+      total: "250.00",
+      businessPercent: "100",
+      fundingAccountId: "business-a.bank",
+    },
+  });
+  s = post(s, "tax-activity", {
+    id: "act-1",
+    beforeVersion: null,
+    yearId: "year",
+    personId: "person-1",
+    kind: "business",
+    name: "Studio",
+    bookId: "business-a",
+    classification: "sole-proprietor",
+    ownership: "100% Alex",
+    location: "",
+    availableDate: "",
+    rentalDays: null,
+    personalDays: null,
+    priorDepreciationCents: null,
+    suspendedLossCents: null,
+    notes: "",
+    archived: false,
+    sourceItemId: "",
+  });
+  const workpaper = {
+    id: "wp-1",
+    beforeVersion: null,
+    activityId: "act-1",
+    line: "c-supplies" as const,
+    amountCents: "25000",
+    transactionId: "tx-studio-exp",
+    sourceBookId: "business-a",
+    sourceFingerprint: taxSourceFingerprint(s, "tx-studio-exp"),
+    contextVersion: "",
+    status: "reviewed" as const,
+    sourceItemId: "",
+    notes: "Reviewed studio supply purchase",
+  };
+  workpaper.contextVersion = taxContextVersion(s, workpaper);
+  s = post(s, "tax-workpaper", workpaper);
+  s = ready(s);
+  s = applyCommand(s, {
+    id: "rename-bank",
+    expectedRevision: s.revision,
+    type: "account-rename",
+    payload: {
+      accountId: "business-a.bank",
+      name: "Studio Operating Checking",
+      recordedAt: now,
+    },
+  });
+  assert.doesNotThrow(() => validateState(s));
+  assert.equal(
+    s.accounts.find((a) => a.id === "business-a.bank")?.name,
+    "Studio Operating Checking",
+  );
 });

@@ -59,6 +59,7 @@ export function financialCalendar(state: State, from: string, through: string, b
     // Stale schedules are reviewed explicitly; do not invent catch-up occurrences.
     if (r.nextDate >= from) {
       let date = r.nextDate;
+      const expectedCents = BigInt(recurringExpected(state, r, metadata));
       for (let count = 0; date <= through && count < 367; count++) {
         if (!matches.has(`${r.id}/${date}`))
           add({
@@ -68,7 +69,7 @@ export function financialCalendar(state: State, from: string, through: string, b
             sourceId: r.id,
             title: r.name,
             date,
-            cents: BigInt(recurringExpected(state, r)),
+            cents: expectedCents,
           });
         const next = nextOccurrence(date, r.frequency);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) break;
@@ -149,7 +150,7 @@ export function attentionItems(
           ? "Payment matched. Review and advance the next scheduled date."
           : "Review this due occurrence, match its transaction, and advance the schedule. An unmatched occurrence does not prove nonpayment.",
         date: r.nextDate,
-        cents: BigInt(recurringExpected(state, r)),
+        cents: BigInt(recurringExpected(state, r, metadata)),
       });
     const m = metadata.get(r.id);
     for (const [kind, date] of [

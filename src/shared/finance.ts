@@ -62,20 +62,34 @@ function validateEvent(state: State, event: FinanceEvent, module: FinanceModule)
   module.validate(state, event);
 }
 /** Reconstruct source visibility at each operation, including void and configuration history. */
-export function financePrefix(state: State, index: number): State {
-  const order = new Map(state.operations.map((o, i) => [o.id, i]));
+export function financePrefix(
+  state: State,
+  index: number,
+  operationOrder?: Map<string, number>,
+): State {
+  const order = operationOrder ?? new Map(state.operations.map((o, i) => [o.id, i]));
   const earlier = <T extends { id: string }>(rows: T[]) =>
     rows.filter((r) => (order.get(r.id) ?? Infinity) < index);
-  const createdBooks = new Map(
-    state.workspaceChanges
-      .filter((c) => c.type === "book")
-      .map((c) => [c.value.id, order.get(c.id)!]),
-  );
-  const createdAccounts = new Map(
-    state.accountChanges
-      .filter((c) => c.type === "create")
-      .map((c) => [c.accountId, order.get(c.id)!]),
-  );
+  const createdBooks = new Map<string, number>();
+  for (const c of state.workspaceChanges)
+    if (c.type === "book") createdBooks.set(c.value.id, order.get(c.id)!);
+  const createdAccounts = new Map<string, number>();
+  const historicalNames = new Map<string, string>();
+  for (const c of state.accountChanges) {
+    const changeIndex = order.get(c.id) ?? Infinity;
+    if (c.type === "create") createdAccounts.set(c.accountId, changeIndex);
+    else if (c.type === "rename" && changeIndex < index) historicalNames.set(c.accountId, c.name);
+  }
+  const accounts = [];
+  for (const a of state.accounts) {
+    if (
+      (createdBooks.has(a.bookId) && createdBooks.get(a.bookId)! >= index) ||
+      (createdAccounts.has(a.id) && createdAccounts.get(a.id)! >= index)
+    )
+      continue;
+    const expectedName = historicalNames.get(a.id) ?? a.baseName ?? a.name;
+    accounts.push(expectedName === a.name ? a : { ...a, name: expectedName });
+  }
   return {
     ...state,
     revision: index + 1,
@@ -95,11 +109,7 @@ export function financePrefix(state: State, index: number): State {
     reconciliations: earlier(state.reconciliations),
     reconciliationReopens: earlier(state.reconciliationReopens),
     books: state.books.filter((b) => !createdBooks.has(b.id) || createdBooks.get(b.id)! < index),
-    accounts: state.accounts.filter(
-      (a) =>
-        (!createdBooks.has(a.bookId) || createdBooks.get(a.bookId)! < index) &&
-        (!createdAccounts.has(a.id) || createdAccounts.get(a.id)! < index),
-    ),
+    accounts,
     entries: state.entries.filter(
       (e) => e.kind === "opening" || (order.get(e.linkId) ?? Infinity) < index,
     ),
@@ -115,7 +125,7 @@ export function validateFinance(state: State): Entry[] {
     const index = order.get(event.id);
     check(index !== undefined && index > previous, "Invalid financial workflow order.");
     previous = index;
-    const prefix = financePrefix(state, index),
+    const prefix = financePrefix(state, index, order),
       module = handler(event);
     validateEvent(prefix, event, module);
     check(

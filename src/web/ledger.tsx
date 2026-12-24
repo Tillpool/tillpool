@@ -183,7 +183,7 @@ export function Overview({
             className="secondary overview-export"
             onClick={() =>
               download(
-                summaryCsv(state, range, book),
+                summaryCsv(state, range, book, asOf),
                 `tillpool-summary-${range.from || "all"}-${range.through || "all"}.csv`,
                 "text/csv;charset=utf-8",
               )

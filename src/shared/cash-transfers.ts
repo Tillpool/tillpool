@@ -3,8 +3,9 @@ import { accountForecast, forecast, type ForecastOptions } from "./forecast.js";
 
 /** Conservative, same-book suggestions. No commands, cross-book funding, or assumed receipts. */
 export function fundingSuggestions(state: State, options: ForecastOptions) {
-  const projection = accountForecast(state, options),
-    books = forecast(state, options).books;
+  const base = forecast(state, options),
+    projection = accountForecast(state, options, base),
+    books = base.books;
   const firstShortfall = (account: (typeof projection.accounts)[number]) =>
     account.starting < 0n
       ? options.asOf

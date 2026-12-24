@@ -168,7 +168,7 @@ function ExportPanel({ state, busy, run }: { state: State; busy: boolean; run: R
           const range = { ...(from ? { from } : {}), ...(through ? { through } : {}) };
           const csv =
             type === "summary"
-              ? summaryCsv(state, range, book)
+              ? summaryCsv(state, range, book, today())
               : exportCsv(state, type, book, range);
           download(csv, `tillpool-${type}-${today()}.csv`, "text/csv;charset=utf-8");
         }, "CSV prepared for download.");

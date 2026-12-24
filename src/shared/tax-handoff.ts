@@ -3,7 +3,7 @@ import type { State } from "./domain.js";
 import { portfolioData } from "./portfolio.js";
 import { workspaceData } from "./workspace.js";
 import { decimal, parseMoney } from "./money.js";
-import { taxPreparationSnapshot, taxLine, taxWorkpaperSummary } from "./tax-finance.js";
+import { taxPreparationSnapshot, taxLine } from "./tax-finance.js";
 
 /** Payroll corroboration only: combined withholding cannot establish W-2 box amounts. */
 export function taxPayrollEvidence(state: State, year: number, personIds: string[]) {
@@ -31,8 +31,12 @@ export function taxPayrollEvidence(state: State, year: number, personIds: string
 }
 
 /** Plain text is deliberate: evidence and notes remain inert when opened by a preparer. */
-export function taxHandoffText(state: State, yearId: string, createdAt: string): string {
-  const s = taxPreparationSnapshot(state, yearId, createdAt);
+export function taxHandoffText(
+  state: State,
+  yearId: string,
+  createdAt: string,
+  s = taxPreparationSnapshot(state, yearId, createdAt),
+): string {
   const payroll = taxPayrollEvidence(state, s.year.year, s.year.personIds);
   const out = [
     `Tillpool tax preparation handoff · ${s.year.year}`,
@@ -88,11 +92,19 @@ export function taxHandoffText(state: State, yearId: string, createdAt: string):
   }
   out.push("", "BUSINESS AND RENTAL WORKPAPERS");
   for (const a of s.activities) {
-    const totals = taxWorkpaperSummary(state, a.id);
+    const activityLines = s.lines.filter((w) => w.activityId === a.id);
+    let income = 0n,
+      expense = 0n;
+    for (const w of activityLines) {
+      if (w.status === "excluded") continue;
+      const group = taxLine(w.line)!.group;
+      if (group === "income") income += BigInt(w.amountCents);
+      else if (group === "expense") expense += BigInt(w.amountCents);
+    }
     out.push(
       `${a.name} [${a.id}] · Schedule ${a.kind === "business" ? "C" : "E"} · ${a.archived ? "archived" : "active"}`,
       `Reporting member ${a.personId} · book ${a.bookId || "unrestricted"} · ${a.classification} · ${a.ownership}`,
-      `Entered income ${decimal(totals.income)}, expenses ${decimal(totals.expense)}, net before limitations ${decimal(totals.net)}`,
+      `Entered income ${decimal(income)}, expenses ${decimal(expense)}, net before limitations ${decimal(income - expense)}`,
     );
     if (a.kind === "rental")
       out.push(

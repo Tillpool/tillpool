@@ -19,6 +19,8 @@ export interface FinanceModule {
   validate(state: State, event: FinanceEvent): void;
   entries(state: State, event: FinanceEvent): Entry[];
   accounts(state: State): Account[];
-  records(state: State): Omit<TransactionRecord, "bookIds" | "accountIds" | "voided" | "saved">[];
+  records(state: State): (Omit<TransactionRecord, "bookIds" | "accountIds" | "voided" | "saved"> & {
+    bookIds?: string[];
+  })[];
   validateHistory?(state: State): void;
 }

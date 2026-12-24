@@ -287,36 +287,68 @@ export function budgetMonth(state: State, budget: CategoryBudget, month: string)
   planningMonth(month);
   const active = month >= budget.startMonth;
   const records = transactionRecords(state);
+  const expenseAccounts = new Set(
+    state.accounts
+      .filter((a) => a.bookId === budget.bookId && a.kind === "expense")
+      .map((a) => a.id),
+  );
+  const purchases = new Map(state.purchases.map((p) => [p.id, p]));
+  const sources = new Set(
+    records
+      .filter(
+        (r) =>
+          !r.voided &&
+          r.type === "expense" &&
+          (purchases.has(r.id)
+            ? (budget.bookId === "household" &&
+                BigInt(purchases.get(r.id)!.personalCents) > 0n &&
+                budget.category === "Other personal expense") ||
+              (purchases.get(r.id)!.bookId === budget.bookId &&
+                purchases.get(r.id)!.category === budget.category)
+            : r.categoryAllocations
+              ? r.categoryAllocations.some(
+                  (a) => a.bookId === budget.bookId && a.category === budget.category,
+                )
+              : r.category === budget.category),
+      )
+      .map((r) => r.id),
+  );
+  const monthlySpend = new Map<string, bigint>();
+  for (const e of state.entries) {
+    if (e.kind === "void" || e.bookId !== budget.bookId || !sources.has(e.linkId)) continue;
+    const m = e.date.slice(0, 7);
+    if (
+      m !== month &&
+      !(active && budget.rollover !== "none" && m >= budget.startMonth && m < month)
+    )
+      continue;
+    let delta = 0n;
+    for (const p of e.postings)
+      if (expenseAccounts.has(p.accountId))
+        delta += BigInt(p.cents) * (p.side === "debit" ? 1n : -1n);
+    if (delta !== 0n) monthlySpend.set(m, (monthlySpend.get(m) ?? 0n) + delta);
+  }
   let carry = 0n;
   // Visit only months with spending; skip empty runs arithmetically (also bounds recovery work).
   if (active && budget.rollover !== "none") {
     const start = monthNumber(budget.startMonth),
       end = monthNumber(month),
       target = BigInt(budget.monthlyCents);
-    const months = [
-      ...new Set(
-        state.entries
-          .filter(
-            (e) =>
-              e.bookId === budget.bookId &&
-              e.date.slice(0, 7) >= budget.startMonth &&
-              e.date.slice(0, 7) < month,
-          )
-          .map((e) => e.date.slice(0, 7)),
-      ),
-    ].sort();
+    const months = [...monthlySpend.keys()]
+      .filter((m) => m >= budget.startMonth && m < month)
+      .sort();
     let cursor = start;
     for (const m of months) {
       const index = monthNumber(m);
       carry += BigInt(index - cursor) * target;
-      carry += target - categorySpend(state, budget.bookId, budget.category, m, records);
+      carry += target - (monthlySpend.get(m) ?? 0n);
       if (budget.rollover === "positive" && carry < 0n) carry = 0n;
       cursor = index + 1;
     }
     carry += BigInt(end - cursor) * target;
   }
   const target = active ? BigInt(budget.monthlyCents) : 0n;
-  const spent = categorySpend(state, budget.bookId, budget.category, month, records);
+  const spent = monthlySpend.get(month) ?? 0n;
   return {
     active,
     target,
@@ -335,39 +367,27 @@ export function spreadAnnual(annualCents: string): string[] {
 }
 export function actualIncome(state: State, bookId: string, month: string): bigint {
   planningMonth(month);
-  const records = new Set(
-    transactionRecords(state)
-      .filter((r) => !r.voided && (r.type === "income" || r.type === "settlement"))
-      .map((r) => r.id),
-  );
   const accounts = new Set(
     state.accounts.filter((a) => a.bookId === bookId && a.kind === "income").map((a) => a.id),
   );
-  return state.entries
-    .filter(
-      (e) =>
-        e.kind !== "void" &&
-        e.bookId === bookId &&
-        e.date.startsWith(`${month}-`) &&
-        records.has(e.linkId),
-    )
-    .reduce(
-      (sum, e) =>
-        sum +
-        e.postings.reduce(
-          (n, p) =>
-            n +
-            (accounts.has(p.accountId) ? BigInt(p.cents) * (p.side === "credit" ? 1n : -1n) : 0n),
-          0n,
-        ),
-      0n,
-    );
+  let total = 0n;
+  const prefix = `${month}-`;
+  for (const e of state.entries) {
+    if (e.bookId !== bookId || !e.date.startsWith(prefix)) continue;
+    for (const p of e.postings)
+      if (accounts.has(p.accountId)) total += BigInt(p.cents) * (p.side === "credit" ? 1n : -1n);
+  }
+  return total;
 }
-export function recurringExpected(state: State, template: RecurringPayment): string {
-  return (
-    planningRows(state, "recurring-metadata").find((m) => m.id === template.id)?.expectedCents ??
-    parseMoney(template.amount).toString()
-  );
+export function recurringExpected(
+  state: State,
+  template: RecurringPayment,
+  metadata?: Map<string, RecurringMetadata>,
+): string {
+  const expected = metadata
+    ? metadata.get(template.id)?.expectedCents
+    : planningRows(state, "recurring-metadata").find((m) => m.id === template.id)?.expectedCents;
+  return expected ?? parseMoney(template.amount).toString();
 }
 const normalized = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
 function paymentImpact(

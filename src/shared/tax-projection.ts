@@ -3,7 +3,7 @@ import { transactionRecords } from "./transactions.js";
 import type { State } from "./domain.js";
 import type { FinanceModule } from "./finance-types.js";
 import { canonical, check, id, object, signedCents, text, timestamp } from "./validation.js";
-import { taxPreparationSnapshot, taxRows, taxWorkpaperSummary } from "./tax-finance.js";
+import { taxLine, taxPreparationSnapshot, taxRows } from "./tax-finance.js";
 import { reconciliationCoverage } from "./business-finance.js";
 import {
   PROJECTION_RULES,
@@ -82,7 +82,11 @@ export function projectionVersion(state: State, target: string) {
   );
 }
 /** Excludes projection reviews and revision, includes retained input history and current source flags. */
-export function projectionContext(state: State, yearId: string) {
+export function projectionContext(
+  state: State,
+  yearId: string,
+  precomputedSnapshot?: ReturnType<typeof taxPreparationSnapshot>,
+) {
   const {
     revision: _revision,
     references: _references,
@@ -92,7 +96,9 @@ export function projectionContext(state: State, yearId: string) {
     scope: _scope,
     format: _format,
     ...snapshot
-  } = taxPreparationSnapshot(state, yearId, "");
+  } = precomputedSnapshot
+    ? { ...precomputedSnapshot, createdAt: "" }
+    : taxPreparationSnapshot(state, yearId, "");
   return [
     ...sha256(
       new TextEncoder().encode(
@@ -198,12 +204,17 @@ export const module: FinanceModule = {
   },
 };
 
-export function taxProjection(state: State, yearId: string, createdAt: string) {
+export function taxProjection(
+  state: State,
+  yearId: string,
+  createdAt: string,
+  precomputedSnapshot?: ReturnType<typeof taxPreparationSnapshot>,
+) {
   timestamp(createdAt);
-  const snapshot = taxPreparationSnapshot(state, yearId, createdAt);
+  const snapshot = precomputedSnapshot ?? taxPreparationSnapshot(state, yearId, createdAt);
   const year = snapshot.year;
   const review = projectionReviews(state).find((r) => r.yearId === yearId) ?? null;
-  const context = projectionContext(state, yearId);
+  const context = projectionContext(state, yearId, snapshot);
   const issues: string[] = [];
   const add = (condition: unknown, message: string) => {
     if (condition) issues.push(message);
@@ -264,7 +275,18 @@ export function taxProjection(state: State, yearId: string, createdAt: string) {
       rentalQbi = 0n,
       activeRentalQbi = 0n;
     for (const a of snapshot.activities.filter((a) => a.personId === personId)) {
-      const report = taxWorkpaperSummary(state, a.id);
+      const activityLines = snapshot.lines.filter((w) => w.activityId === a.id);
+      let income = 0n,
+        expense = 0n,
+        needsReview = 0;
+      for (const w of activityLines) {
+        if (w.status === "excluded") continue;
+        const group = taxLine(w.line)!.group;
+        if (group === "income") income += BigInt(w.amountCents);
+        else if (group === "expense") expense += BigInt(w.amountCents);
+        if (w.status !== "reviewed" || w.sourceChanged) needsReview++;
+      }
+      const report = { lines: activityLines, income, expense, net: income - expense, needsReview };
       const input = review?.activities.find((r) => r.activityId === a.id);
       add(!input, `${a.name}: save an activity projection review.`);
       add(

@@ -65,10 +65,12 @@ export interface AmountCalculation {
 export function sourceContainsAmount(snippet: string, value: string): boolean {
   const cents = parseMoney(value);
   for (const match of snippet.matchAll(
-    /(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d{1,12})\.\d{2}(?![\w.,])/g,
+    /(?<![\w.,])(?:0|[1-9]\d{0,2}(?:,\d{3}){1,3}|[1-9]\d{0,11})\.\d{2}(?![\w.,])/g,
   )) {
     const prefix = snippet.slice(0, match.index);
+    const suffix = snippet.slice(match.index + match[0].length);
     if (/[-−]\s*\$?\s*$|\(\s*\$?\s*$/.test(prefix)) continue;
+    if (/^\s*(?:[-−)]|\bCR\b)/i.test(suffix)) continue;
     if (parseMoney(match[0].replaceAll(",", "")) === cents) return true;
   }
   return false;
@@ -123,7 +125,10 @@ export function validateAmountCalculation(
   sources?: ExtractedDocument[],
 ): AmountCalculation {
   const v = object(value);
-  check(Array.isArray(v.inputs), "Supply calculation input evidence.");
+  check(
+    Array.isArray(v.inputs) && v.inputs.length >= 2 && v.inputs.length <= 20,
+    "A calculation needs two to twenty source amounts.",
+  );
   const calculation: AmountCalculation = {
     operation: v.operation as AmountCalculation["operation"],
     explanation: text(v.explanation, "Calculation explanation", 1000),

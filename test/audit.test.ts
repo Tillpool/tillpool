@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import {
   validateState,
   createState,
   applyCommand,
   accountBalance,
+  DomainError,
   MAX_RECEIPT_BYTES,
   type Command,
 } from "../src/shared/domain.js";
@@ -17,6 +19,23 @@ import { summaryCsv } from "../src/shared/reports.js";
 import { taxSourceAmount } from "../src/shared/tax-finance.js";
 import { transactionRecords } from "../src/shared/transactions.js";
 import { canonical } from "../src/shared/validation.js";
+import { sourceContainsAmount } from "../src/shared/agent-evidence.js";
+import {
+  reviewDocuments,
+  validateDocumentReviewRule,
+  type DocumentProposal,
+} from "../src/shared/document-review.js";
+import { hasFiledAmountEvidence, secretaryNewEntry } from "../src/shared/document-transactions.js";
+import { exportCsv } from "../src/shared/exports.js";
+import { addInboxReply, inboxReplyKey } from "../src/shared/inbox-replies.js";
+import { inboxApprovalKey } from "../src/shared/inbox-approval.js";
+import { remapRecoveryState } from "../src/shared/recovery.js";
+import { intakeDraft } from "../src/shared/secretary.js";
+import { sourceVersion, statementVersion } from "../src/shared/secretary-bookkeeping.js";
+import { secretaryPreparationResult } from "../src/shared/secretary-preparations.js";
+import { secretarySettlementContext } from "../src/shared/secretary-settlements.js";
+import { secretaryTaskContext } from "../src/shared/secretary-tasks.js";
+import { workspaceData, type IntakeItem } from "../src/shared/workspace.js";
 const fixture = async () =>
   validateState(JSON.parse(await readFile("test/fixtures/current-state.json", "utf8")));
 
@@ -570,4 +589,513 @@ test("core audit regressions: paycheck voiding, zero openings, loan interest, ne
   });
   assert.match(summaryCsv(s, {}, "business-a", "2026-06-30"), /"Alex 100\.00%"/);
   assert.match(summaryCsv(s, {}, "business-a", "2026-07-01"), /"Alex 50\.00% · Pat 50\.00%"/);
+});
+
+test("shared data & Secretary audit regressions: evidence, delimiters, exports, scoping, recovery and statement-close", () => {
+  // 1. sourceContainsAmount handles zero-padded tokens without throwing and rejects trailing minus / CR.
+  assert.equal(sourceContainsAmount("Tax: 00.00 Total: $25.00", "25.00"), true);
+  assert.equal(sourceContainsAmount("Credit: $50.00-", "50.00"), false);
+  assert.equal(sourceContainsAmount("Credit: $50.00 CR", "50.00"), false);
+  assert.equal(sourceContainsAmount("Refund: -$50.00", "50.00"), false);
+  assert.equal(sourceContainsAmount("Refund: ($50.00)", "50.00"), false);
+
+  // 2. validateDocumentReviewRule throws DomainError (not generic Error) and reviewDocuments accepts positive amounts near parens/hyphens.
+  assert.throws(() => validateDocumentReviewRule(null), DomainError);
+  const sampleItem: IntakeItem = {
+    id: "in-1",
+    title: "Receipt",
+    kind: "expense",
+    bookId: "household",
+    personId: "",
+    text: "Payee: Hardware\nDate: 2026-04-01\nTotal (USD) $42.50 (paid)\nAmount Due: $19.95 - Net 30",
+    documents: [],
+    transactionIds: [],
+    status: "new",
+    recordedAt: "2026-04-01T12:00:00.000Z",
+  };
+  const reviewed = reviewDocuments(sampleItem, []);
+  const foundAmounts = reviewed.candidates.filter((c) => c.field === "amount").map((c) => c.value);
+  assert.deepEqual(foundAmounts, ["42.50", "19.95"]);
+
+  // 3. intakeDraft normalizes net/premium candidates to amount; secretaryNewEntry rejects negative amounts even without fees.
+  let s = createState(
+    {
+      name: "Shared Audit",
+      people: ["Alex"],
+      businesses: [
+        { name: "Studio", owner: "Alex", balance: "5000", cardBalance: "0" },
+        { name: "Shop", owner: "Alex", balance: "5000", cardBalance: "0" },
+      ],
+      mainBalance: "5000",
+      mainCardBalance: "0",
+      openingDate: "2026-01-01",
+    },
+    "shared-audit",
+    "2026-01-01T12:00:00.000Z",
+  );
+  const insuranceItem: IntakeItem = {
+    ...sampleItem,
+    id: "in-ins",
+    kind: "insurance",
+    text: "Insurer: SafeCo\nDate: 2026-04-02\nAnnual premium: $120.00",
+    instructions: {
+      text: "File insurance expense",
+      revisionMode: "suggest",
+      targetIds: [],
+      expenseAccountId: "household.bank",
+    },
+  };
+  const insProposal = intakeDraft(insuranceItem, s);
+  assert.equal(insProposal.amount, "120.00");
+  assert.ok(
+    insProposal.reviewedCandidates.some((c) => c.field === "amount" && c.value === "120.00"),
+  );
+  insProposal.category = "Health";
+  assert.doesNotThrow(() => secretaryNewEntry(s, insuranceItem, insProposal));
+
+  const negItem: IntakeItem = {
+    ...insuranceItem,
+    id: "in-neg",
+    kind: "expense",
+    text: "Payee: Store\nDate: 2026-04-03\nRefund: -$50.00",
+  };
+  const negProposal: DocumentProposal = {
+    ...insProposal,
+    sourceItemId: negItem.id,
+    originalNotes: negItem.text,
+    payee: "Store",
+    date: "2026-04-03",
+    amount: "50.00",
+    category: "Groceries",
+    reviewedCandidates: [
+      {
+        id: "c1",
+        field: "payee",
+        value: "Store",
+        source: {
+          sourceId: "notes:in-neg",
+          sourceName: "Notes",
+          page: 1,
+          line: 1,
+          snippet: "Payee: Store",
+        },
+        uncertainty: "",
+      },
+      {
+        id: "c2",
+        field: "date",
+        value: "2026-04-03",
+        source: {
+          sourceId: "notes:in-neg",
+          sourceName: "Notes",
+          page: 1,
+          line: 2,
+          snippet: "Date: 2026-04-03",
+        },
+        uncertainty: "",
+      },
+      {
+        id: "c3",
+        field: "amount",
+        value: "50.00",
+        source: {
+          sourceId: "notes:in-neg",
+          sourceName: "Notes",
+          page: 1,
+          line: 3,
+          snippet: "Refund: -$50.00",
+        },
+        uncertainty: "",
+      },
+    ],
+  };
+  assert.throws(() => secretaryNewEntry(s, negItem, negProposal), /direct source evidence/);
+
+  // 4. hasFiledAmountEvidence catches overlap inside calculation.inputs.
+  const line10 = {
+    sourceId: "notes:calc",
+    sourceName: "Notes",
+    page: 1,
+    line: 10,
+    snippet: "Item A 10.00",
+  };
+  const line11 = {
+    sourceId: "notes:calc",
+    sourceName: "Notes",
+    page: 1,
+    line: 11,
+    snippet: "Item B 20.00",
+  };
+  const calcItem: IntakeItem = {
+    ...sampleItem,
+    id: "calc",
+    drafts: [
+      {
+        id: "d1",
+        transactionId: "tx-1",
+        proposal: {
+          ...negProposal,
+          draftId: "d1",
+          amount: "30.00",
+          reviewedCandidates: [
+            {
+              id: "calc-amt",
+              field: "amount",
+              value: "30.00",
+              source: line10,
+              uncertainty: "",
+              calculation: {
+                operation: "sum",
+                explanation: "A + B",
+                inputs: [
+                  { value: "10.00", source: line10 },
+                  { value: "20.00", source: line11 },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ],
+  };
+  assert.equal(
+    hasFiledAmountEvidence(calcItem, {
+      ...negProposal,
+      draftId: "d2",
+      amount: "20.00",
+      reviewedCandidates: [
+        { id: "line11", field: "amount", value: "20.00", source: line11, uncertainty: "" },
+      ],
+    }),
+    true,
+  );
+
+  // 5. addInboxReply keeps draft-specific replies separate from document-wide questions.
+  const withPrep: IntakeItem = {
+    ...sampleItem,
+    preparation: {
+      reportId: "rep-prep",
+      preparedAt: "2026-04-01T12:00:00.000Z",
+      summary: "Summary",
+      questions: ["Document-wide question?"],
+    },
+    drafts: [{ id: "d-no-q", transactionId: "", proposal: { ...negProposal, draftId: "d-no-q" } }],
+  };
+  const replied = addInboxReply(
+    withPrep,
+    {
+      id: "rep-1",
+      itemId: withPrep.id,
+      source: inboxReplyKey(withPrep),
+      draftId: "d-no-q",
+      text: "Answer",
+    },
+    "2026-04-01T13:00:00.000Z",
+  );
+  assert.deepEqual(replied.replies![0]!.questions, []);
+
+  // 6. sameImport allows re-importing the same CSV with a different delimiter that has more columns.
+  const csvText = "Date,Description,Amount,ID;Extra1;Extra2\n2026-04-01,Store,-10.00,A1;x;y\n";
+  const csvHash = createHash("sha256").update(csvText).digest("hex");
+  s = applyCommand(s, {
+    id: "imp-semi",
+    expectedRevision: s.revision,
+    type: "import-file",
+    payload: {
+      accountId: "household.bank",
+      fileName: "stmt.csv",
+      sourceText: csvText,
+      sha256: csvHash,
+      mapping: {
+        delimiter: ";",
+        dateColumn: 0,
+        descriptionColumn: 1,
+        idColumn: null,
+        dateFormat: "iso",
+        amountMode: "signed",
+        amountColumn: 2,
+        increaseColumn: 2,
+        decreaseColumn: 2,
+        sign: "increase-positive",
+      },
+      recordedAt: "2026-04-02T12:00:00.000Z",
+    },
+  });
+  s = applyCommand(s, {
+    id: "imp-comma",
+    expectedRevision: s.revision,
+    type: "import-file",
+    payload: {
+      accountId: "household.bank",
+      fileName: "stmt.csv",
+      sourceText: csvText,
+      sha256: csvHash,
+      mapping: {
+        delimiter: ",",
+        dateColumn: 0,
+        descriptionColumn: 1,
+        idColumn: 3,
+        dateFormat: "iso",
+        amountMode: "signed",
+        amountColumn: 2,
+        increaseColumn: 2,
+        decreaseColumn: 2,
+        sign: "increase-positive",
+      },
+      recordedAt: "2026-04-02T12:01:00.000Z",
+    },
+  });
+  assert.equal(s.imports.length, 2);
+
+  // 7. exportCsv respects book filter for paychecks, employment and contributions.
+  s = applyCommand(s, {
+    id: "emp-export",
+    expectedRevision: s.revision,
+    type: "workspace-change",
+    payload: {
+      kind: "employment",
+      value: {
+        id: "job-exp",
+        personId: "person-1",
+        employer: "Acme",
+        title: "Dev",
+        startDate: "2026-01-01",
+        endDate: "",
+        annualGross: "50000.00",
+        frequency: "monthly",
+        notes: "",
+      },
+    },
+  });
+  s = applyCommand(s, {
+    id: "pay-export",
+    expectedRevision: s.revision,
+    type: "portfolio-change",
+    payload: {
+      kind: "paycheck",
+      value: {
+        id: "pay-exp",
+        employmentId: "job-exp",
+        date: "2026-04-01",
+        gross: "4000.00",
+        withholding: "1000.00",
+        deductions: "0.00",
+        net: "3000.00",
+        contributions: [],
+        transactionId: "",
+        notes: "",
+        voided: false,
+      },
+    },
+  });
+  assert.equal(exportCsv(s, "paychecks", "business-a").trim().split("\n").length, 1);
+  assert.equal(exportCsv(s, "employment", "business-a").trim().split("\n").length, 1);
+  assert.equal(exportCsv(s, "paychecks", "household").trim().split("\n").length, 2);
+
+  // 8. Single-book Secretary task context omits unrelated business books.
+  const taskCtx = secretaryTaskContext(s, {
+    requestId: "task-book-scope",
+    instructions: "Review studio records",
+    bookId: "business-a",
+    matchText: "",
+    allowTrash: false,
+    allowVoid: false,
+  });
+  assert.deepEqual(
+    taskCtx.books.map((b) => b.id),
+    ["business-a"],
+  );
+
+  // 9. Voiding an income receipt linked to an invoice invalidates the invoice's prepared version.
+  s = applyCommand(s, {
+    id: "inv-1",
+    expectedRevision: s.revision,
+    type: "portfolio-change",
+    payload: {
+      kind: "invoice",
+      value: {
+        id: "inv-1",
+        bookId: "business-a",
+        payer: "Client",
+        reference: "INV-1",
+        issuedDate: "2026-04-01",
+        dueDate: "2026-04-30",
+        amount: "500.00",
+        status: "open",
+        notes: "",
+      },
+    },
+  });
+  s = applyCommand(s, {
+    id: "inc-1",
+    expectedRevision: s.revision,
+    type: "income",
+    payload: {
+      bookId: "business-a",
+      date: "2026-04-05",
+      payer: "Client",
+      category: "Services",
+      channel: "Client invoice",
+      reference: "PMT-1",
+      memo: "",
+      gross: "200.00",
+      fees: "0.00",
+      destinationAccountId: "business-a.bank",
+    },
+  });
+  s = applyCommand(s, {
+    id: "inv-pay-1",
+    expectedRevision: s.revision,
+    type: "portfolio-change",
+    payload: {
+      kind: "invoice-payment",
+      value: {
+        id: "inv-pay-1",
+        invoiceId: "inv-1",
+        transactionId: "inc-1",
+        amount: "200.00",
+      },
+    },
+  });
+  const beforeVoidVersion = secretarySettlementContext(s, ["business-a"], ["inc-1"]).invoices.find(
+    (i) => i.id === "inv-1",
+  )!.version;
+  s = applyCommand(s, {
+    id: "void-inc-1",
+    expectedRevision: s.revision,
+    type: "void",
+    payload: {
+      targetId: "inc-1",
+      reason: "Bounced",
+      recordedAt: "2026-04-06T12:00:00.000Z",
+    },
+  });
+  const afterVoidVersion = secretarySettlementContext(s, ["business-a"], []).invoices.find(
+    (i) => i.id === "inv-1",
+  )!.version;
+  assert.notEqual(beforeVoidVersion, afterVoidVersion);
+
+  // 10. Refreshed statement-close proposal after a prior reopen stays pending rather than permanently stale.
+  s = applyCommand(s, {
+    id: "rec-1",
+    expectedRevision: s.revision,
+    type: "reconcile",
+    payload: {
+      accountId: "household.bank",
+      through: "2026-04-05",
+      endingBalance: "5000.00",
+      entryIds: [],
+      recordedAt: "2026-04-06T12:00:00.000Z",
+    },
+  });
+  s = applyCommand(s, {
+    id: "reopen-1",
+    expectedRevision: s.revision,
+    type: "reconciliation-reopen",
+    payload: {
+      reconciliationId: "rec-1",
+      reason: "Re-check",
+      recordedAt: "2026-04-06T12:01:00.000Z",
+    },
+  });
+  const refreshedClose = {
+    kind: "statement-close" as const,
+    title: "Close household checking through 2026-04-05",
+    expectedVersion: statementVersion(s, "household.bank"),
+    payload: {
+      bookId: "household",
+      accountId: "household.bank",
+      date: "2026-04-05",
+      amount: "5000.00",
+      entryIds: [],
+    },
+  };
+  s = applyCommand(s, {
+    id: "msg-close",
+    expectedRevision: s.revision,
+    type: "workspace-change",
+    payload: {
+      kind: "secretary-message",
+      value: {
+        id: "msg-close",
+        title: "Refreshed statement close",
+        body: "Ready to close.",
+        createdAt: "2026-04-06T12:02:00.000Z",
+        status: "unread",
+        needsReply: false,
+        links: [],
+        origin: {
+          kind: "task",
+          id: "req-close",
+          instructions: "Check statement",
+          bookId: "household",
+          matchText: "",
+        },
+        preparations: [refreshedClose],
+      },
+    },
+  });
+  const closeResult = secretaryPreparationResult(s, "msg-close", 0, refreshedClose);
+  assert.equal(closeResult.status, "pending");
+
+  // 11. Cross-edition remapRecoveryState updates approval keys and sourceVersion ignores document location.
+  const doc = {
+    id: "doc-remap-1",
+    name: "bill.txt",
+    type: "text/plain",
+    size: 12,
+    sha256: "a".repeat(64),
+    storageKey: "doc-remap-1",
+    location: "server" as const,
+    recordedAt: "2026-04-06T12:00:00.000Z",
+  };
+  const draftProp: DocumentProposal = {
+    ...insProposal,
+    draftId: "d-remap",
+    sourceItemId: "in-remap",
+    documentIds: [doc.id],
+    originalNotes: "Insurer: SafeCo\nDate: 2026-04-02\nAnnual premium: $120.00",
+  };
+  const baseRemapItem: IntakeItem = {
+    ...insuranceItem,
+    id: "in-remap",
+    documents: [doc],
+    instructions: {
+      text: "File insurance expense",
+      revisionMode: "suggest",
+      targetIds: [],
+      expenseAccountId: "household.bank",
+      expenseApproval: "auto",
+    },
+  };
+  const approvalKey = inboxApprovalKey(baseRemapItem, draftProp);
+  s = applyCommand(s, {
+    id: "in-remap-op",
+    expectedRevision: s.revision,
+    type: "workspace-change",
+    payload: {
+      kind: "intake",
+      value: {
+        ...baseRemapItem,
+        drafts: [
+          {
+            id: "d-remap",
+            transactionId: "",
+            proposal: draftProp,
+            approval: { key: approvalKey, reason: "Approved", runner: "codex" },
+          },
+        ],
+      },
+    },
+  });
+  const remapped = remapRecoveryState(s, "browser");
+  const remappedItem = workspaceData(remapped).inbox.find((i) => i.id === "in-remap")!;
+  assert.equal(
+    remappedItem.drafts![0]!.approval!.key,
+    inboxApprovalKey(remappedItem, remappedItem.drafts![0]!.proposal),
+  );
+  assert.equal(
+    sourceVersion(baseRemapItem),
+    sourceVersion({ ...baseRemapItem, documents: [{ ...doc, location: "browser" }] }),
+  );
 });

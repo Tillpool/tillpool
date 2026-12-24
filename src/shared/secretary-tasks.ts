@@ -533,7 +533,8 @@ function taskContext(
       .filter(
         (b) =>
           (!scope || scope.books.has(b.id)) &&
-          (taxBook([b.id]) || transactions.some((t) => t.bookIds.includes(b.id))),
+          ((tax ? taxBook([b.id]) : !request.bookId || b.id === request.bookId) ||
+            transactions.some((t) => t.bookIds.includes(b.id))),
       )
       .map(({ id, name }) => ({ id, name })),
   };

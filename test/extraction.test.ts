@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/types/src/display/api.js";
-import { extractDocument, type ExtractionTools } from "../src/shared/extraction.js";
+import {
+  extractDocument,
+  imageDimensions,
+  type ExtractionTools,
+} from "../src/shared/extraction.js";
+import { MAX_ANALYSIS_TEXT } from "../src/shared/document-review.js";
 
 const ref = {
   id: "synthetic-partial",
@@ -135,4 +140,67 @@ test("partial PDF evidence retains OCR method and page boundaries across complet
     ],
   );
   assert.match(result.warnings.join(" "), /page 3.*retained.*remaining pages/i);
+});
+
+test("JPEG dimension inspection rejects truncated fill bytes cleanly and skips standalone markers", () => {
+  assert.throws(
+    () => imageDimensions(new Uint8Array([0xff, 0xd8, 0xff, 0xff, 0xff, 0xff, 0xff])),
+    /valid PNG or JPEG/,
+  );
+  // SOI, standalone RST0 (0xd0), SOF0 with 320x240 dimensions
+  const jpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xd0, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0xf0, 0x01, 0x40, 0x01, 0x01, 0x11,
+    0x00,
+  ]);
+  assert.deepEqual(imageDimensions(jpeg), { width: 320, height: 240 });
+});
+
+test("PDF extraction enforces rendered pixel bounds after Math.ceil and stops cleanly at exact text budget", async () => {
+  const hugeSubpixelPdf = {
+    numPages: 1,
+    loadingTask: { destroy: async () => {} },
+    getPage: async () =>
+      ({
+        getTextContent: async () => ({ items: [] }),
+        getViewport: () => ({ width: 0.001, height: 1_000_000_000 }),
+        cleanup: () => {},
+      }) as unknown as PDFPageProxy,
+  } as unknown as PDFDocumentProxy;
+  let rendered = false;
+  const hugeResult = await extractDocument(ref, new Blob(["pdf"]), {
+    pdf: async () => hugeSubpixelPdf,
+    render: async () => {
+      rendered = true;
+      return new Uint8Array();
+    },
+    recognize: async () => "",
+  });
+  assert.equal(rendered, false);
+  assert.equal(hugeResult.method, "unavailable");
+  assert.match(hugeResult.warnings.join(" "), /exceed the reading limit/);
+
+  let fetchedPage2 = false;
+  const exactBudgetPdf = {
+    numPages: 2,
+    loadingTask: { destroy: async () => {} },
+    getPage: async (number: number) => {
+      if (number === 2) fetchedPage2 = true;
+      return {
+        getTextContent: async () => ({
+          items: [{ str: "A".repeat(MAX_ANALYSIS_TEXT), hasEOL: false }],
+        }),
+        getViewport: () => ({ width: 100, height: 100 }),
+        cleanup: () => {},
+      } as unknown as PDFPageProxy;
+    },
+  } as unknown as PDFDocumentProxy;
+  const exact = await extractDocument(ref, new Blob(["pdf"]), {
+    pdf: async () => exactBudgetPdf,
+    render: async () => new Uint8Array(),
+    recognize: async () => "",
+  });
+  assert.equal(exact.text.length, MAX_ANALYSIS_TEXT);
+  assert.equal(fetchedPage2, false);
+  assert.equal(exact.pages?.length, 1);
+  assert.match(exact.warnings.join(" "), /50,000 characters/);
 });

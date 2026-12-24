@@ -158,7 +158,7 @@ function ExportPanel({ state, busy, run }: { state: State; busy: boolean; run: R
     [book, setBook] = useState("all"),
     [from, setFrom] = useState(""),
     [through, setThrough] = useState("");
-  const employment = type === "employment" || type === "contributions";
+  const employment = type === "employment" || type === "contributions" || type === "paychecks";
   return (
     <form
       className="panel"

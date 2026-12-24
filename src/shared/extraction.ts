@@ -50,11 +50,14 @@ export function imageDimensions(bytes: Uint8Array): { width: number; height: num
   }
   if (bytes.length >= 4 && view.getUint16(0) === 0xffd8) {
     let offset = 2;
-    while (offset + 4 < bytes.length) {
+    while (offset < bytes.length) {
       if (bytes[offset++] !== 0xff) break;
-      while (bytes[offset] === 0xff) offset++;
+      while (offset < bytes.length && bytes[offset] === 0xff) offset++;
+      if (offset >= bytes.length) break;
       const marker = bytes[offset++]!;
       if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+      if (offset + 2 > bytes.length) break;
       const length = view.getUint16(offset);
       if (length < 2 || offset + length > bytes.length) break;
       if ([0xc0, 0xc1, 0xc2].includes(marker) && length >= 7)
@@ -100,7 +103,16 @@ export async function extractDocument(
         `Only the first ${pages} of ${pdf.numPages} pages were read. Review the remaining pages in the original.`,
       );
     const texts: string[] = [];
+    let usedChars = 0;
     for (let number = 1; number <= pages; number++) {
+      const separator = texts.length ? 1 : 0;
+      const remaining = MAX_ANALYSIS_TEXT - usedChars - separator;
+      if (remaining <= 0) {
+        result.warnings.push(
+          "Text was limited to 50,000 characters. Review omitted content in the original.",
+        );
+        break;
+      }
       options.signal?.throwIfAborted();
       readingPage = number;
       let text = "",
@@ -125,7 +137,17 @@ export async function extractDocument(
             if (!Number.isFinite(base.width * base.height) || base.width <= 0 || base.height <= 0)
               throw new Error("Invalid PDF page dimensions.");
             const scale = Math.min(2, Math.sqrt(MAX_IMAGE_PIXELS / (base.width * base.height)));
-            if (scale < 0.25) throw new Error("PDF page dimensions exceed the reading limit.");
+            const renderWidth = Math.ceil(base.width * scale),
+              renderHeight = Math.ceil(base.height * scale);
+            if (
+              scale < 0.25 ||
+              renderWidth < 1 ||
+              renderHeight < 1 ||
+              renderWidth > 16384 ||
+              renderHeight > 16384 ||
+              renderWidth * renderHeight > MAX_IMAGE_PIXELS
+            )
+              throw new Error("PDF page dimensions exceed the reading limit.");
             image = await tools.render(page, scale);
           } else {
             const { width, height } = imageDimensions(bytes);
@@ -138,10 +160,10 @@ export async function extractDocument(
           text = await tools.recognize(image, (n) => report("Recognizing text", n));
         }
         text = text.replace(/\f/g, "\n").replace(/\r\n/g, "\n").trim();
-        const remaining =
-          MAX_ANALYSIS_TEXT - texts.reduce((n, t) => n + t.length, 0) - (number - 1);
-        texts.push(text.slice(0, Math.max(0, remaining)));
-        result.pages!.push({ page: number, method, textLength: texts.at(-1)!.length });
+        const slice = text.slice(0, remaining);
+        texts.push(slice);
+        usedChars += separator + slice.length;
+        result.pages!.push({ page: number, method, textLength: slice.length });
         // Keep the completed prefix usable even if a later page cannot be decoded.
         result.text = texts.join("\f");
         result.method = result.pages!.some((p) => p.method === "ocr") ? "ocr" : "pdf";
@@ -154,7 +176,7 @@ export async function extractDocument(
             `Page ${number}: OCR can misread names, dates and amounts. Check the original.`,
           );
         report("Page complete", 1);
-        if (text.length > remaining || remaining <= 0) {
+        if (text.length > remaining) {
           result.warnings.push(
             "Text was limited to 50,000 characters. Review omitted content in the original.",
           );

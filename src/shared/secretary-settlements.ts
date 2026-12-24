@@ -63,10 +63,16 @@ function financialVersions(state: State) {
     targetIds.forEach((id) => ids.add(id));
     roots.set(operationId, ids);
   };
+  const linkedInvoices = new Map<string, Set<string>>();
   for (const r of state.repayments) link(r.id, r.purchaseId);
   for (const e of state.portfolioEvents) {
     if (e.type === "invoice") link(e.id, e.value.id);
-    if (e.type === "invoice-payment") link(e.id, e.value.invoiceId, e.value.transactionId);
+    if (e.type === "invoice-payment") {
+      link(e.id, e.value.invoiceId, e.value.transactionId);
+      const invoices = linkedInvoices.get(e.value.transactionId) ?? new Set<string>();
+      invoices.add(e.value.invoiceId);
+      linkedInvoices.set(e.value.transactionId, invoices);
+    }
     if (e.type === "interbook-payment") link(e.id, e.value.expenseId);
   }
   const returns = refunds(state);
@@ -75,7 +81,12 @@ function financialVersions(state: State) {
     const r = returns.find((r) => r.id === p.refundId);
     if (r) link(p.id, r.id, r.targetId);
   }
-  for (const v of state.voids) link(v.id, ...(roots.get(v.targetId) ?? [v.targetId]));
+  for (const v of state.voids)
+    link(
+      v.id,
+      ...(roots.get(v.targetId) ?? [v.targetId]),
+      ...(linkedInvoices.get(v.targetId) ?? []),
+    );
   const history = new Map<string, string[]>();
   for (const o of state.operations)
     for (const target of roots.get(o.id) ?? [o.id]) {

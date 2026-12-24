@@ -111,21 +111,24 @@ export function candidateEntries(
   decisions = importDecisions(state),
   canceled = new Set(state.voids.map((v) => v.targetId)),
   before = Infinity,
+  entriesById = new Map(state.entries.map((e) => [e.id, e])),
 ): Entry[] {
   if (row.error) return [];
   const account = paymentAccount(state, batch.accountId),
     order = new Map(state.operations.map((o, i) => [o.id, i]));
   const claimed = new Set<string>();
-  for (const b of state.imports.filter((b) => b.accountId === batch.accountId))
+  for (const b of state.imports) {
+    if (b.accountId !== batch.accountId) continue;
     for (const r of b.rows) {
       const d = decisions.get(rowKey(b, r));
       if (
         d &&
         (d.action === "match" || d.action === "post") &&
-        !canceled.has(state.entries.find((e) => e.id === d.entryId)?.linkId ?? "")
+        !canceled.has(entriesById.get(d.entryId)?.linkId ?? "")
       )
         claimed.add(d.entryId);
     }
+  }
   return state.entries.filter(
     (e) =>
       movement(e) &&
@@ -143,6 +146,7 @@ export function rowStatus(
   row: CsvRow,
   decisions = importDecisions(state),
   canceled = new Set(state.voids.map((v) => v.targetId)),
+  entriesById = new Map(state.entries.map((e) => [e.id, e])),
 ): {
   kind: "pending" | "linked" | "posted" | "skipped" | "duplicate" | "conflict" | "rejected";
   detail: string;
@@ -150,20 +154,21 @@ export function rowStatus(
   const own = decisions.get(rowKey(batch, row));
   if (own?.action === "skip") return { kind: "skipped", detail: own.reason };
   if (own && (own.action === "match" || own.action === "post")) {
-    const e = state.entries.find((e) => e.id === own.entryId);
+    const e = entriesById.get(own.entryId);
     if (e && !canceled.has(e.linkId))
       return { kind: own.action === "post" ? "posted" : "linked", detail: e.memo };
   }
   if (row.error) return { kind: "rejected", detail: row.error };
   if (row.sourceId)
-    for (const b of state.imports.filter((b) => b.accountId === batch.accountId))
+    for (const b of state.imports) {
+      if (b.accountId !== batch.accountId) continue;
       for (const other of b.rows) {
         if (rowKey(b, other) === rowKey(batch, row) || other.sourceId !== row.sourceId) continue;
         const d = decisions.get(rowKey(b, other));
         if (
           !d ||
           (d.action !== "match" && d.action !== "post") ||
-          canceled.has(state.entries.find((e) => e.id === d.entryId)?.linkId ?? "")
+          canceled.has(entriesById.get(d.entryId)?.linkId ?? "")
         )
           continue;
         return {
@@ -171,6 +176,7 @@ export function rowStatus(
           detail: `Source ID already used in ${b.fileName}, row ${other.index + 1}.`,
         };
       }
+    }
   return {
     kind: "pending",
     detail:
@@ -201,11 +207,13 @@ export function sameImport(
   state: State,
   payload: Record<string, unknown>,
 ): ImportBatch | undefined {
+  const mapping = object(payload.mapping);
   return state.imports.find(
     (b) =>
       b.accountId === payload.accountId &&
       b.sha256 === payload.sha256 &&
-      canonical(b.mapping) === canonical(validateMapping(payload.mapping, b.headers.length)),
+      b.mapping.delimiter === mapping.delimiter &&
+      canonical(b.mapping) === canonical(validateMapping(mapping, b.headers.length)),
   );
 }
 export function importPostingId(reviewId: string, index: number): string {
@@ -373,11 +381,12 @@ export function validateImports(state: State): void {
     );
     const batch = state.imports.find((b) => b.id === review.batchId);
     check(batch && order.get(batch.id)! < position, "A review must follow its source file.");
+    const entriesById = new Map(state.entries.map((e) => [e.id, e]));
     for (const stored of review.actions) {
       const a = validateDecision(stored),
         row = batch.rows.find((row) => row.index === a.rowIndex);
       check(row, "Missing imported row.");
-      const status = rowStatus(state, batch, row, decisions, canceled),
+      const status = rowStatus(state, batch, row, decisions, canceled, entriesById),
         prior = decisions.get(rowKey(batch, row));
       if (a.action === "reopen")
         check(prior && prior.action !== "reopen", "Invalid row reopening history.");
@@ -392,7 +401,7 @@ export function validateImports(state: State): void {
             "Duplicate or invalid import posting history.",
           );
           const entryId = (stored as Extract<ImportDecision, { action: "match" | "post" }>).entryId,
-            e = state.entries.find((e) => e.id === entryId);
+            e = entriesById.get(entryId);
           check(
             e && !canceled.has(e.linkId) && order.get(e.linkId)! < position,
             "Import target must precede its review and be active.",
@@ -400,9 +409,15 @@ export function validateImports(state: State): void {
           if (a.action === "match")
             check(
               e.date <= row.date &&
-                candidateEntries(state, batch, row, decisions, canceled, position).some(
-                  (e) => e.id === entryId,
-                ),
+                candidateEntries(
+                  state,
+                  batch,
+                  row,
+                  decisions,
+                  canceled,
+                  position,
+                  entriesById,
+                ).some((e) => e.id === entryId),
               "Imported match does not agree with an unlinked financial movement.",
             );
           else {
@@ -417,8 +432,15 @@ export function validateImports(state: State): void {
               "Import classification does not match the posted record.",
             );
             check(
-              !candidateEntries(state, batch, row, decisions, canceled, order.get(recordId)!)
-                .length || a.additionalReason.trim().length > 0,
+              !candidateEntries(
+                state,
+                batch,
+                row,
+                decisions,
+                canceled,
+                order.get(recordId)!,
+                entriesById,
+              ).length || a.additionalReason.trim().length > 0,
               "Missing review of an additional transaction.",
             );
           }

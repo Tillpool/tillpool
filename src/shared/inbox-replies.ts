@@ -79,7 +79,11 @@ export function addInboxReply(
     id: request.id,
     draftId: request.draftId,
     text: request.text,
-    questions: [...(draft?.proposal.questions ?? item.preparation?.questions ?? [])],
+    questions: [
+      ...(request.draftId
+        ? (draft?.proposal.questions ?? [])
+        : (item.preparation?.questions ?? [])),
+    ],
     recordedAt: timestamp(recordedAt),
   };
   const { preparation: _preparation, review: _review, ...rest } = item;

@@ -135,7 +135,10 @@ export function statementVersion(state: State, accountId: string) {
   });
 }
 export function sourceVersion(item: IntakeItem) {
-  return bookkeepingVersion(item);
+  return bookkeepingVersion({
+    ...item,
+    documents: item.documents.map(({ location: _location, ...doc }) => doc),
+  });
 }
 export function statementRowVersion(state: State, batchId: string, rowIndex: number) {
   const batch = state.imports.find((b) => b.id === batchId),

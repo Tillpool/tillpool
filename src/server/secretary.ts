@@ -1,3 +1,4 @@
+import { sourceContainsAmount } from "../shared/agent-evidence.js";
 import { secretaryPreparationContext } from "../shared/secretary-preparations.js";
 import {
   readSecretaryMessage,
@@ -2242,18 +2243,11 @@ export class SecretaryService {
                 const evidence = draft.reviewedCandidates.find(
                   (c) => c.field === field && c.value === draft[field],
                 );
-                const needle = field === "amount" ? draft[field].replaceAll(",", "") : draft[field];
-                const snippet =
-                  field === "amount"
-                    ? evidence?.source.snippet.replaceAll(",", "")
-                    : evidence?.source.snippet;
                 check(
-                  snippet &&
+                  evidence &&
                     (field === "amount"
-                      ? new RegExp(`(?<![0-9.])${needle.replace(".", "\\.")}(?![0-9.])`).test(
-                          snippet,
-                        )
-                      : snippet.includes(needle)),
+                      ? sourceContainsAmount(evidence.source.snippet, draft.amount)
+                      : evidence.source.snippet.includes(draft[field])),
                   "Changed financial fields need direct source evidence before automatic revision. Review the draft manually.",
                 );
               }

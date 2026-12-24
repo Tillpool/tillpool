@@ -450,11 +450,23 @@ export function secretaryPreparationResult(
     return { status: "outside-scope" };
   const recordId = secretaryPreparationId(messageId, index);
   if (preparation.kind === "statement-close") {
-    const p = preparation.payload,
-      statement = [...state.reconciliations]
-        .reverse()
-        .find((r) => r.accountId === p.accountId && r.through === p.date);
-    if (statement && !activeReconciliations(state, p.accountId).some((r) => r.id === statement.id))
+    const p = preparation.payload;
+    const order = new Map(state.operations.map((o, i) => [o.id, i]));
+    const messageOp = state.workspaceChanges.find(
+      (c) => c.type === "secretary-message" && c.value.id === messageId,
+    );
+    const messageIndex = messageOp ? (order.get(messageOp.id) ?? -1) : -1;
+    const statement = [...state.reconciliations]
+      .reverse()
+      .find(
+        (r) =>
+          r.accountId === p.accountId &&
+          r.through === p.date &&
+          (messageIndex < 0 || (order.get(r.id) ?? Infinity) > messageIndex),
+      );
+    const active =
+      statement && activeReconciliations(state, p.accountId).some((r) => r.id === statement.id);
+    if (statement && !active)
       return {
         status: "stale",
         reason: `Statement through ${statement.through} was reopened. Review current lines and ask for a refreshed close proposal.`,
@@ -464,9 +476,7 @@ export function secretaryPreparationResult(
         status: "bookkeeping-saved",
         recordId: statement.id,
         kind: "statement-close",
-        summary: activeReconciliations(state, p.accountId).some((r) => r.id === statement.id)
-          ? `Statement completed through ${statement.through}; ending balance ${decimal(BigInt(statement.endingCents))}.`
-          : `Statement through ${statement.through} was reopened; inspect Reconcile before continuing.`,
+        summary: `Statement completed through ${statement.through}; ending balance ${decimal(BigInt(statement.endingCents))}.`,
       };
   }
   if (!state.operations.some((o) => o.id === recordId)) {

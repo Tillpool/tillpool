@@ -1,5 +1,5 @@
 import { parseMoney } from "./money.js";
-import { applyCommand, type Command, type State } from "./domain.js";
+import { applyCommand, voidFor, type Command, type State } from "./domain.js";
 import { workspaceData, intakeSource } from "./workspace.js";
 import { secretaryBudgetValue } from "./secretary-budgets.js";
 import { secretarySettlementCommand } from "./secretary-settlements.js";
@@ -47,19 +47,34 @@ export function secretaryPreparationCommand(
       "The prepared statement row is outside the original task scope.",
     );
   const targets = secretaryPreparationTargets(prepared, state);
-  for (const target of targets) {
-    const entries = state.entries.filter((e) => e.linkId === target);
+  if (prepared.kind === "statement-match") {
+    const entry = state.entries.find((e) => e.id === prepared.payload.entryId);
     check(
-      entries.length &&
-        entries.every((e) => books.includes(e.bookId)) &&
+      entry &&
+        books.includes(entry.bookId) &&
         secretaryRecordInScope(
           message.origin.recordScope,
           "transactions",
-          target,
-          entries[0]!.date,
+          entry.linkId,
+          entry.date,
         ),
       "The prepared transaction is outside the original task scope.",
     );
+  } else {
+    for (const target of targets) {
+      const entries = state.entries.filter((e) => e.linkId === target);
+      check(
+        entries.length &&
+          entries.every((e) => books.includes(e.bookId)) &&
+          secretaryRecordInScope(
+            message.origin.recordScope,
+            "transactions",
+            target,
+            entries[0]!.date,
+          ),
+        "The prepared transaction is outside the original task scope.",
+      );
+    }
   }
   const sources =
     prepared.kind === "receipt-link" || prepared.kind === "correction"
@@ -236,6 +251,11 @@ export async function executeSecretaryPreparations(
         continue;
       }
       command = { ...command, expectedRevision: current.revision };
+      const message = workspaceData(current).secretaryMessages.find((m) => m.id === messageId)!;
+      const proposal = message.preparations![index]!;
+      const books = current.books
+        .filter((b) => !message.origin.bookId || b.id === message.origin.bookId)
+        .map((b) => b.id);
       // Source links are additive, including two approved links to the same document.
       // Only this batch's successful writes enter current; an external change conflicts
       // at the store revision boundary and stops the batch.
@@ -243,6 +263,16 @@ export async function executeSecretaryPreparations(
         const value = command.payload.value;
         const item = workspaceData(current).inbox.find((i) => i.id === value.id);
         check(item, "The receipt source is unavailable.");
+        if (proposal.kind === "receipt-link") {
+          check(
+            !voidFor(current, proposal.payload.targetId),
+            "The linked transaction is no longer active.",
+          );
+          check(
+            !item.transactionIds.includes(proposal.payload.targetId),
+            "This receipt is already linked to that transaction.",
+          );
+        }
         command = {
           ...command,
           payload: {
@@ -273,14 +303,19 @@ export async function executeSecretaryPreparations(
           "A matching recurring schedule already exists. Inspect it before adding another.",
         );
       }
-      const proposal = workspaceData(current).secretaryMessages.find((m) => m.id === messageId)!
-        .preparations![index]!;
-      if (proposal.kind === "paycheck")
+      if (
+        proposal.kind === "paycheck" ||
+        proposal.kind === "recurring-edit" ||
+        proposal.kind === "budget" ||
+        proposal.kind === "refund" ||
+        proposal.kind === "reimbursement" ||
+        proposal.kind === "invoice-payment"
+      )
         checkSecretaryPreparationScope(
           proposal,
           secretaryPreparationContext(
             current,
-            ["household"],
+            books,
             secretaryPreparationTargets(proposal, current),
           ),
         );

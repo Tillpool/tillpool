@@ -541,7 +541,9 @@ export function intakeDraft(
     );
     if (new Set(candidates.map((c) => c.value)).size === 1) {
       proposal[field] = candidates[0]!.value;
-      proposal.reviewedCandidates.push(candidates[0]!);
+      proposal.reviewedCandidates.push(
+        candidates[0]!.field === field ? candidates[0]! : { ...candidates[0]!, field },
+      );
     }
   }
   if (
@@ -657,7 +659,7 @@ export function secretaryTransactionDrafts(
       );
       draft[field] = candidate.value;
       draft.reviewedCandidates.push(
-        candidate.field === "gross" ? { ...candidate, field: "amount" } : candidate,
+        candidate.field === field ? candidate : { ...candidate, field },
       );
       check(
         replyEvidenceMatches(item, draft.draftId, candidate),
@@ -767,7 +769,7 @@ export function applySecretaryTemplateBatch(
   template: SecretaryTemplate,
   sources: ExtractedDocument[],
   item: IntakeItem,
-  state: State,
+  _state: State,
 ): DocumentProposal[] | undefined {
   if (!template.enabled) return;
   const drafts: DocumentProposal[] = [];
@@ -863,24 +865,21 @@ export function applySecretaryTemplateBatch(
             uncertainty: `Template ${template.name}; verify against the original.`,
           });
         }
-        const proposal = intakeDraft(
-          { ...item, drafts: undefined, preparation: undefined, review: undefined },
-          state,
-          {
-            sources,
-            candidates,
-            warnings: [],
-            duplicates: [],
-            context: item.text,
-          },
-        );
+        const byField = (field: "payee" | "date" | "amount") =>
+          candidates.find((c) => c.field === field)?.value ?? "";
         drafts.push({
-          ...proposal,
           draftId: `transaction-${drafts.length + 1}`,
           kind: entry.kind,
           bookId: entry.bookId,
           personId: item.personId || entry.personId,
+          payee: byField("payee"),
+          date: byField("date"),
+          amount: byField("amount"),
           category: entry.category,
+          memo: item.text.slice(0, 500),
+          sourceItemId: item.id,
+          documentIds: item.documents.map((d) => d.id),
+          originalNotes: item.text,
           reviewedCandidates: candidates,
         });
         if (drafts.length > 20) return;

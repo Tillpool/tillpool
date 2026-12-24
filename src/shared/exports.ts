@@ -431,18 +431,19 @@ export function exportCsv(
       "Pay frequency",
       "Notes",
     ]);
-    for (const e of data.employments)
-      rows.push([
-        e.id,
-        personName(state, e.personId),
-        e.employer,
-        e.title,
-        e.startDate,
-        e.endDate,
-        e.annualGross,
-        e.frequency,
-        e.notes,
-      ]);
+    if (book === "all" || book === "household")
+      for (const e of data.employments)
+        rows.push([
+          e.id,
+          personName(state, e.personId),
+          e.employer,
+          e.title,
+          e.startDate,
+          e.endDate,
+          e.annualGross,
+          e.frequency,
+          e.notes,
+        ]);
   } else if (type === "ownership") {
     const p = portfolioData(state);
     rows.push([
@@ -536,24 +537,25 @@ export function exportCsv(
       "Status",
       "Notes",
     ]);
-    for (const p of portfolioData(state).paychecks.filter((p) => inRange(p.date, range))) {
-      const job = data.employments.find((j) => j.id === p.employmentId)!;
-      rows.push([
-        p.id,
-        personName(state, job.personId),
-        job.employer,
-        p.date,
-        { number: decimal(parseMoney(p.gross)) },
-        { number: decimal(parseMoney(p.withholding)) },
-        { number: decimal(parseMoney(p.deductions)) },
-        { number: decimal(p.contributions.reduce((n, c) => n + parseMoney(c.employee), 0n)) },
-        { number: decimal(p.contributions.reduce((n, c) => n + parseMoney(c.employer), 0n)) },
-        { number: decimal(parseMoney(p.net)) },
-        p.transactionId,
-        p.voided ? "void" : "active",
-        p.notes,
-      ]);
-    }
+    if (book === "all" || book === "household")
+      for (const p of portfolioData(state).paychecks.filter((p) => inRange(p.date, range))) {
+        const job = data.employments.find((j) => j.id === p.employmentId)!;
+        rows.push([
+          p.id,
+          personName(state, job.personId),
+          job.employer,
+          p.date,
+          { number: decimal(parseMoney(p.gross)) },
+          { number: decimal(parseMoney(p.withholding)) },
+          { number: decimal(parseMoney(p.deductions)) },
+          { number: decimal(p.contributions.reduce((n, c) => n + parseMoney(c.employee), 0n)) },
+          { number: decimal(p.contributions.reduce((n, c) => n + parseMoney(c.employer), 0n)) },
+          { number: decimal(parseMoney(p.net)) },
+          p.transactionId,
+          p.voided ? "void" : "active",
+          p.notes,
+        ]);
+      }
   } else {
     rows.push([
       "Contribution ID",
@@ -567,23 +569,24 @@ export function exportCsv(
       "Status",
       "Notes",
     ]);
-    for (const c of data.contributions.filter((c) => inRange(c.date, range))) {
-      const b = data.benefits.find((b) => b.id === c.benefitId)!;
-      rows.push([
-        c.id,
-        personName(state, b.personId),
-        b.name,
-        b.kind,
-        String(b.year),
-        c.date,
-        c.employee,
-        c.employer,
-        c.voided ? "void" : "active",
-        c.notes,
-      ]);
-    }
+    if (book === "all" || book === "household")
+      for (const c of data.contributions.filter((c) => inRange(c.date, range))) {
+        const b = data.benefits.find((b) => b.id === c.benefitId)!;
+        rows.push([
+          c.id,
+          personName(state, b.personId),
+          b.name,
+          b.kind,
+          String(b.year),
+          c.date,
+          c.employee,
+          c.employer,
+          c.voided ? "void" : "active",
+          c.notes,
+        ]);
+      }
   }
-  if (type === "contributions")
+  if (type === "contributions" && (book === "all" || book === "household"))
     for (const p of portfolioData(state).paychecks.filter((p) => inRange(p.date, range)))
       for (const c of p.contributions) {
         const b = data.benefits.find((b) => b.id === c.benefitId)!;

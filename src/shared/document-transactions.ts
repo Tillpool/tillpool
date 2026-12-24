@@ -155,21 +155,21 @@ function revisedEntry(
 }
 /** A source amount already used by this item needs an explicit correction, not another posting. */
 export function hasFiledAmountEvidence(item: IntakeItem, proposal: DocumentProposal): boolean {
-  const amounts = proposal.reviewedCandidates.filter((c) =>
-    ["amount", "gross", "fees", "net"].includes(c.field),
-  );
+  const pointers = (candidates: DocumentProposal["reviewedCandidates"]) =>
+    candidates
+      .filter((c) => ["amount", "gross", "fees", "net"].includes(c.field))
+      .flatMap((c) => [c.source, ...(c.calculation?.inputs.map((i) => i.source) ?? [])]);
+  const incoming = pointers(proposal.reviewedCandidates);
   return documentDrafts(item).some(
     (d) =>
       d.transactionId &&
-      d.proposal.reviewedCandidates.some(
-        (c) =>
-          ["amount", "gross", "fees", "net"].includes(c.field) &&
-          amounts.some(
-            (amount) =>
-              c.source.sourceId === amount.source.sourceId &&
-              c.source.page === amount.source.page &&
-              c.source.line === amount.source.line,
-          ),
+      pointers(d.proposal.reviewedCandidates).some((saved) =>
+        incoming.some(
+          (amount) =>
+            saved.sourceId === amount.sourceId &&
+            saved.page === amount.page &&
+            saved.line === amount.line,
+        ),
       ),
   );
 }
@@ -266,20 +266,17 @@ export function secretaryNewEntry(
       continue;
     }
     const numeric = field !== "payee" && field !== "date";
-    if (numeric && proposal.fees !== undefined)
+    if (numeric) {
       check(
         evidence && sourceContainsAmount(evidence.source.snippet, proposal[field]!),
-        "Payout gross receipts, fees and net deposit each need a stated nonnegative source amount.",
+        proposal.fees !== undefined
+          ? "Payout gross receipts, fees and net deposit each need a stated nonnegative source amount."
+          : "Automatic filing needs direct source evidence for every payee, ISO date, amount and any processing fees/net deposit. Review the draft manually.",
       );
-    const needle = numeric ? proposal[field]!.replaceAll(",", "") : proposal[field]!;
-    const snippet = numeric
-      ? evidence?.source.snippet.replaceAll(",", "")
-      : evidence?.source.snippet;
+      continue;
+    }
     check(
-      snippet &&
-        (numeric
-          ? new RegExp(`(?<![0-9.])${needle.replace(".", "\\.")}(?![0-9.])`).test(snippet)
-          : snippet.includes(needle)),
+      evidence?.source.snippet && evidence.source.snippet.includes(proposal[field]!),
       "Automatic filing needs direct source evidence for every payee, ISO date, amount and any processing fees/net deposit. Review the draft manually.",
     );
   }
@@ -381,6 +378,33 @@ export function applyDocumentEntry(
       existing && canonical(existing.proposal) === canonical(proposal),
       "Save the verified transaction draft before applying it.",
     );
+    if (revision) {
+      check(
+        !proposal.questions?.length,
+        "Resolve this entry's questions before automatic revision.",
+      );
+      check(
+        proposal.reviewedCandidates.every((candidate) =>
+          replyEvidenceMatches(item, proposal.draftId, candidate),
+        ),
+        "A household reply may supply financial evidence only for its named entry.",
+      );
+      const before = revisionTarget(input, revision.targetId);
+      check(before, "Choose an active, unlinked transaction to revise.");
+      for (const field of ["payee", "date", "amount"] as const) {
+        if (proposal[field] === before[field]) continue;
+        const evidence = proposal.reviewedCandidates.find(
+          (c) => c.field === field && c.value === proposal[field],
+        );
+        check(
+          evidence &&
+            (field === "amount"
+              ? sourceContainsAmount(evidence.source.snippet, proposal.amount)
+              : evidence.source.snippet.includes(proposal[field])),
+          "Changed financial fields need direct source evidence before automatic revision. Review the draft manually.",
+        );
+      }
+    }
   }
   let state = input;
   let entry = raw.entry as DocumentEntryCommand["payload"]["entry"];

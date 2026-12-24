@@ -1,5 +1,6 @@
-import { MAX_STATE_BYTES, validateState, type State } from "./domain.js";
+import { DomainError, MAX_STATE_BYTES, validateState, type State } from "./domain.js";
 import { verifyReceipts } from "./backup.js";
+import { inboxApprovalKey } from "./inbox-approval.js";
 import { canonical, check } from "./validation.js";
 import { retainedMediaDocuments } from "./media.js";
 import { intakeSource, type DocumentRef, type IntakeItem } from "./workspace.js";
@@ -60,7 +61,14 @@ export function remapRecoveryState(value: State, location: DocumentRef["location
       continue;
     }
     if (change.type !== "intake") continue;
+    const validApprovals = new Set<string>();
+    for (const draft of change.value.drafts ?? [])
+      if (draft.approval?.key === inboxApprovalKey(change.value, draft.proposal))
+        validApprovals.add(draft.id);
     for (const doc of change.value.documents) doc.location = location;
+    for (const draft of change.value.drafts ?? [])
+      if (draft.approval && validApprovals.has(draft.id))
+        draft.approval.key = inboxApprovalKey(change.value, draft.proposal);
     const operation = state.operations.find((op) => op.id === change.id);
     check(operation, "Missing intake operation.");
     if (change.documentCommand) {
@@ -255,7 +263,7 @@ export async function prepareRecovery(
           await crypto.subtle.decrypt(parameters(header, prefix, index), key, encrypted),
         );
       } catch {
-        throw new Error(
+        throw new DomainError(
           "Could not unlock recovery bundle. Check the passphrase and file integrity.",
         );
       }
@@ -281,7 +289,13 @@ export async function prepareRecovery(
       bytes.set(part, position);
       position += part.length;
     }
-    const original = validateState(JSON.parse(dec.decode(bytes)));
+    let parsedLedger: unknown;
+    try {
+      parsedLedger = JSON.parse(dec.decode(bytes));
+    } catch {
+      throw new DomainError("Invalid recovery ledger JSON.");
+    }
+    const original = validateState(parsedLedger);
     await verifyReceipts(original);
     recoveryDocuments(original);
     const state = remapRecoveryState(original, location);
@@ -291,7 +305,13 @@ export async function prepareRecovery(
     for (let file = 0; file < documents.length; file++) {
       const metadata = await frame();
       check(metadata.type === 5 && metadata.clear.length > 0, "Missing recovery document ID.");
-      const doc = remaining.get(dec.decode(metadata.clear));
+      let docId: string;
+      try {
+        docId = dec.decode(metadata.clear);
+      } catch {
+        throw new DomainError("Invalid recovery document metadata.");
+      }
+      const doc = remaining.get(docId);
       check(doc, "Duplicate or unknown recovery document ID.");
       options.progress?.(`Verifying ${doc.name}`);
       const writer = await sink.begin(doc),
@@ -314,9 +334,15 @@ export async function prepareRecovery(
     }
     const footerIndex = index,
       footer = await frame();
+    let footerText: string;
+    try {
+      footerText = dec.decode(footer.clear);
+    } catch {
+      throw new DomainError("Invalid or missing recovery footer.");
+    }
     check(
       footer.type === 3 &&
-        dec.decode(footer.clear) ===
+        footerText ===
           JSON.stringify({ documents: documents.length, bytes: total, frames: footerIndex }),
       "Invalid or missing recovery footer.",
     );

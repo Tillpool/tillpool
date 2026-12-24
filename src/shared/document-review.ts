@@ -7,6 +7,7 @@ import {
   type IntakeItem,
 } from "./workspace.js";
 import { parseMoney, decimal } from "./money.js";
+import { check } from "./validation.js";
 
 export const MAX_ANALYSIS_BYTES = 50 * 1024 * 1024;
 export const MAX_ANALYSIS_TEXT = 50000;
@@ -102,8 +103,10 @@ export interface DocumentReviewRule {
   category: string;
 }
 export function validateDocumentReviewRule(value: unknown): DocumentReviewRule {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("Invalid document review rule.");
+  check(
+    value && typeof value === "object" && !Array.isArray(value),
+    "Invalid document review rule.",
+  );
   const r = value as Record<string, unknown>;
   for (const [key, max] of [
     ["id", 100],
@@ -111,17 +114,21 @@ export function validateDocumentReviewRule(value: unknown): DocumentReviewRule {
     ["payee", 200],
     ["category", 200],
   ] as const) {
-    if (
-      typeof r[key] !== "string" ||
-      r[key].length > max ||
-      [...r[key]].some((c) => c.charCodeAt(0) < 32)
-    )
-      throw new Error(`Invalid rule ${key}.`);
+    check(
+      typeof r[key] === "string" &&
+        r[key].length <= max &&
+        ![...r[key]].some((c) => c.charCodeAt(0) < 32),
+      `Invalid rule ${key}.`,
+    );
   }
-  if (!(r.id as string).trim() || !(r.match as string).trim())
-    throw new Error("Rule ID and match text are required.");
-  if (typeof r.enabled !== "boolean" || !["expense", "income", "any"].includes(r.kind as string))
-    throw new Error("Invalid rule status or kind.");
+  check(
+    (r.id as string).trim() && (r.match as string).trim(),
+    "Rule ID and match text are required.",
+  );
+  check(
+    typeof r.enabled === "boolean" && ["expense", "income", "any"].includes(r.kind as string),
+    "Invalid rule status or kind.",
+  );
   return {
     id: r.id as string,
     enabled: r.enabled,
@@ -330,11 +337,14 @@ export function reviewDocuments(
         const ytd = /\bYTD\b|year.to.date/i.test(line);
         for (const match of amounts) {
           const raw = match[0];
-          const surrounding = line.slice(
-            Math.max(0, match.index - 2),
-            match.index + raw.length + 3,
-          );
-          if (/[-()−]/.test(surrounding) || /\bCR\b/i.test(surrounding)) {
+          const before = line.slice(0, match.index);
+          const after = line.slice(match.index + raw.length);
+          const negativePrefix =
+            /^[-−(]|\$\s*[-−]/.test(raw) ||
+            /\(\s*\$?\s*$/.test(before) ||
+            /(?:^|[\s:,=$])[-−]\s*\$?\s*$/.test(before);
+          const negativeSuffix = /\)$/.test(raw) || /^(?:[-−]|\s*\)|\s*\bCR\b)/i.test(after);
+          if (negativePrefix || negativeSuffix) {
             warnings.add(
               "Negative or parenthesized amount found; it is not proposed as a positive entry.",
             );

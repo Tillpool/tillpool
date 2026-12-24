@@ -16,14 +16,14 @@ saving or discarding the staged group.
 [CSV parsing](../../src/shared/csv.ts) supports UTF-8, BOM, comma/semicolon/tab delimiters, quoted fields/newlines, ISO/US/day-first dates with four-digit years, signed amounts, or separate increase/decrease columns. Map the account, date, description, optional transaction ID/currency, and amount convention before saving. A supplied currency column must contain USD. A matching account/header layout reuses the last saved mapping. Limits: 1 MB/500 source rows and 50 reviewed rows per atomic save; the overall snapshot remains bounded at 8 MB.
 
 Saved source files also act as reusable mapping presets. **Reuse a saved mapping**
-offers distinct mappings from prior files in the selected account, newest first.
+offers distinct mappings from prior files, with the selected account first.
 The fingerprint requires identical ordered header text (including case and empty
-columns) and delimiter. Changed/reordered headers, other accounts and delimiters
-never qualify. This identifies a layout, not a bank institution: confirm signs,
-date order and the normalized preview even when the headers match. Saving a file
-retains its mapping through normal audited storage, backup and reload. Unsaved
-column edits are preview drafts and are lost on reload; no private import data
-is stored in ad hoc localStorage.
+columns) and delimiter. Only a mapping from the selected account can load
+automatically. To copy a compatible mapping from another account, choose it
+under **Other accounts of the same type**. Check signs, date order and the
+normalized preview before saving. Saving a file retains its mapping through
+normal audited storage, backup and reload. Unsaved column edits are preview
+drafts.
 
 The import page includes **Payee & category review rules**, sharing the audited
 workspace rules used by document review. Add, edit, enable or disable a literal,
@@ -52,11 +52,40 @@ it cannot link or post the already-used source again. Opening bank imports
 prefers an unresolved file, including duplicates, over a completed file. Monthly
 review and reconciliation also count these unresolved rows.
 
+**Review suggested rows** groups exact links and confirmed duplicate skips.
+An exact link needs a same-day movement of the exact signed amount and a
+one-to-one match. Other possible movements or competing statement rows for the
+account keep the decision in individual review, including rows outside the
+displayed date range. A duplicate skip records the prior file and source row
+as its reason. Select each suggestion or choose **Select all shown**, then
+**Stage selected rows**. Save the staged decisions together. If the evidence
+for a staged duplicate changes, remove that decision and review the row again.
+
 Identical file/account/mapping uploads add nothing. A previously linked transaction ID on the same account is duplicate only when date/amount agree; conflicts remain flagged. Without IDs, equal amounts and dates are suggestions only. Existing matches require the exact account movement and a date within seven days. Matches also require the record date to be on or before the statement row: a later record date can put the movement outside the statement and prevent reconciliation. Later-dated candidates are labeled in review; correct the record date in the ledger or choose another movement before linking. Linking preserves the original posting date, including earlier dates. Saved matches must meet the same date rule during recovery. Creating an additional record despite possible matches requires a reason. Queued matches reserve their movements for other draft rows; removing or replacing a draft releases its claim. Claims are per account and entry, so the bank and card sides can link one transfer without posting twice.
 
 Reviewed postings use the existing financial commands; their account/date/movement must agree exactly with the source row. Source/review metadata and chronology validate on restore; adapters verify source SHA-256 alongside receipt evidence. Retried batches retain operation IDs, stale reviews fail, and storage commits the entire reviewed group atomically. Voiding a linked record returns its row to review. Reopening an import decision releases only its source link; financial records and statement protection remain intact. Ledger details show source history and reconciliation flags pending source rows.
 
 This generic importer does not infer tax classifications or reconstruct marketplace payout components. Refunds, returned payments, loans, inventory/COGS, and non-USD postings remain outside the supported posting choices. Leave unresolved rows pending. Channel adapters follow [the roadmap](../planning/roadmap.md).
+
+## Etsy Payments deposits
+
+In **Import & export → Etsy deposits**, choose the receiving bank account and
+open the **Etsy Payments Deposits** CSV. Etsy provides this export from
+**Shop Manager → Settings → Options → Download Data**. The file must include
+the date, amount, currency, status and bank account ending-digits columns.
+Choose the date order that matches the export. Tillpool processes files with up
+to 500 rows and 1 MB in the current tab. [Etsy export instructions](https://help.etsy.com/hc/en-us/articles/360000343328-How-to-Download-a-Spreadsheet-of-Your-Sold-Transactions)
+
+For positive USD deposits marked **Sent**, the comparison looks for the exact
+amount in saved bank rows dated from the sent date through seven calendar days
+later. Multiple candidate rows or deposits competing for one bank row remain
+ambiguous. Check the receiving account and bank description even if there is
+only one candidate. The comparison links to the saved bank file for normal
+review. Opening that file and returning within **Import & export** keeps the
+comparison in memory. Reloading clears it. [Etsy deposit CSV format and amount](https://help.etsy.com/hc/en-us/articles/360016389293-How-Is-the-Total-on-My-1099-K-Calculated)
+
+The comparison is read-only. Use Etsy's separate monthly statement to review
+the sales, refunds, fees, taxes and reserves behind a deposit. [Etsy monthly statement guidance](https://help.etsy.com/hc/en-us/articles/360016389113-How-to-Calculate-Your-Etsy-Payments-Deposit-Amount)
 
 ## Transaction CSV exports
 

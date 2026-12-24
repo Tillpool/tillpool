@@ -303,7 +303,7 @@ function App({
               : page === "settings" && route.settingsSection
                 ? `${route.settingsSection === "storage" ? "Storage & backups" : "AI & Secretary"} · Settings`
                 : page === "imports" && route.view
-                  ? `${route.view === "bank" ? "Bank statement import" : "Export CSV"} · Import & export`
+                  ? `${route.view === "bank" ? "Bank statement import" : route.view === "etsy" ? "Etsy deposits" : "Export CSV"} · Import & export`
                   : PAGES.find((item) => item.id === page)!.label;
     const book = workspace?.state.books.find((item) => item.id === route.book)?.name;
     const people = page === "employment" && workspace ? workspaceData(workspace.state).people : [];

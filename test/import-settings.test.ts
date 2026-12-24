@@ -71,13 +71,27 @@ test("audited mappings survive reload and require account, ordered header, and d
   state = await file(state, "second", "household.bank", "decrease-positive");
   state = await file(state, "third");
   state = await file(state, "other", "business-a.bank");
+  state = await file(state, "other-sign", "business-a.bank", "decrease-positive");
+  state = await file(state, "card-only", "household.card", "decrease-positive");
   state = JSON.parse(JSON.stringify(state)) as State;
   validateState(state);
   assert.deepEqual(
     reusableImportMappings(state, "household.bank", headers, ",").map((b) => b.id),
     ["third", "second"],
   );
-  assert.equal(reusableImportMappings(state, "household.card", headers, ",").length, 0);
+  assert.deepEqual(
+    reusableImportMappings(state, "household.card", headers, ",").map((b) => b.id),
+    ["card-only"],
+  );
+  assert.deepEqual(
+    reusableImportMappings(state, "business-b.bank", headers, ",", "compatible").map((b) => b.id),
+    ["other-sign", "other"],
+  );
+  assert.equal(reusableImportMappings(state, "business-b.bank", headers, ",").length, 0);
+  assert.deepEqual(
+    reusableImportMappings(state, "household.card", headers, ",", "compatible").map((b) => b.id),
+    ["card-only"],
+  );
   for (const mismatch of [
     [...headers].reverse(),
     [...headers, "Balance"],

@@ -352,7 +352,7 @@ test("calendar dates and date order are validated before they become overview fi
 
 test("import and export links preserve supported views across deployment paths", () => {
   for (const path of ["/", "/local/"]) {
-    for (const view of ["bank", "export"] as const) {
+    for (const view of ["bank", "etsy", "export"] as const) {
       const base = new URL(`https://example.test${path}`);
       const route: Route = { page: "imports", view };
       const url = new URL(routeHref(route, base), base);

@@ -3,6 +3,7 @@ import type { State } from "../shared/domain.js";
 import { EXPORT_TYPES, exportCsv, type ExportType } from "../shared/exports.js";
 import { summaryCsv } from "../shared/reports.js";
 import { ImportsPage } from "./imports.js";
+import { emptyEtsyComparison, EtsyDepositsPage } from "./etsy-deposits.js";
 import { PageTitle, Field, Icon, download, today, type Submission } from "./ui.js";
 import { DocumentStorage, type DocumentSettings } from "./documents.js";
 import type { Route } from "./routes.js";
@@ -36,6 +37,7 @@ export function DataPage({
   onAccountChange: (accountId: string) => void;
   browse: (route: Route) => void;
 }) {
+  const [etsyComparison, setEtsyComparison] = useState(emptyEtsyComparison);
   return (
     <>
       <div className="page-heading">
@@ -47,6 +49,7 @@ export function DataPage({
           [
             ["start", "Choose an action", "data"],
             ["bank", "Bank statement import", "import"],
+            ["etsy", "Etsy deposits", "accounts"],
             ["export", "Export CSV", "export"],
           ] as const
         ).map(([id, label, icon]) => (
@@ -136,6 +139,15 @@ export function DataPage({
             browse={browse}
           />
         </>
+      ) : view === "etsy" ? (
+        <EtsyDepositsPage
+          state={state}
+          busy={busy}
+          run={run}
+          browse={browse}
+          draft={etsyComparison}
+          update={(patch) => setEtsyComparison((previous) => ({ ...previous, ...patch }))}
+        />
       ) : (
         <ExportPanel state={state} busy={busy} run={run} />
       )}

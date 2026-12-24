@@ -1243,6 +1243,12 @@ fieldset {
   max-width: 1040px;
   margin-bottom: 28px;
 }
+.data-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 24px;
+}
 .import-account-filter {
   display: flex;
   flex-wrap: wrap;
@@ -1257,6 +1263,36 @@ fieldset {
 }
 .import-review {
   margin-bottom: 28px;
+}
+.import-review-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+.import-review-list > li {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.import-review-list small {
+  display: block;
+  color: var(--muted);
+}
+.import-review-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.import-suggestion {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.import-comparison-source {
+  overflow-wrap: anywhere;
 }
 .import-summary {
   display: flex;

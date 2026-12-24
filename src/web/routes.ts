@@ -245,7 +245,7 @@ export type Route = {
   secretaryMessage?: string;
   secretaryDraft?: string;
   settingsSection?: "storage" | "automation";
-  view?: "bank" | "export";
+  view?: "bank" | "etsy" | "export";
   account?: string;
   movement?: TransferType;
   record?: string;
@@ -472,7 +472,7 @@ export function readRoute(url: URL, supportsSecretary = true): Route {
       (supportsSecretary && params.get("settingsSection") === "automation"))
       ? { settingsSection: params.get("settingsSection") as Route["settingsSection"] }
       : {}),
-    ...(view === "bank" || view === "export" ? { view } : {}),
+    ...(view === "bank" || view === "etsy" || view === "export" ? { view } : {}),
     ...(account ? { account } : {}),
     ...(movement ? { movement } : {}),
     ...(record ? { record } : {}),

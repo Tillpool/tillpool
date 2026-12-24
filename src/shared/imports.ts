@@ -8,6 +8,7 @@ import {
 import { paymentAccount, paymentMovement } from "./accounts.js";
 import { canonical, check, id, integer, object, text, timestamp } from "./validation.js";
 import { normalizeCsv, validateMapping, type CsvMapping, type CsvRow } from "./csv.js";
+export const MAX_IMPORT_REVIEW_ROWS = 50;
 export type ImportPosting = {
   [K in Exclude<FinancialCommand["type"], "void">]: Pick<
     Extract<FinancialCommand, { type: K }>,
@@ -124,6 +125,30 @@ export function candidateEntries(
   entriesById = new Map(state.entries.map((e) => [e.id, e])),
 ): Entry[] {
   if (row.error) return [];
+  const { account, entries } = importMatchPool(
+    state,
+    batch,
+    decisions,
+    canceled,
+    before,
+    entriesById,
+  );
+  return entries.filter(
+    (entry) =>
+      paymentMovement(account, entry).toString() === row.cents &&
+      Math.abs(Date.parse(`${entry.date}T00:00:00Z`) - Date.parse(`${row.date}T00:00:00Z`)) <=
+        7 * 86400000,
+  );
+}
+/** Candidate movements before row-specific amount and date checks. */
+export function importMatchPool(
+  state: State,
+  batch: ImportBatch,
+  decisions = importDecisions(state),
+  canceled = new Set(state.voids.map((v) => v.targetId)),
+  before = Infinity,
+  entriesById = new Map(state.entries.map((e) => [e.id, e])),
+) {
   const account = paymentAccount(state, batch.accountId),
     order = new Map(state.operations.map((o, i) => [o.id, i]));
   const claimed = new Set<string>();
@@ -139,16 +164,17 @@ export function candidateEntries(
         claimed.add(d.entryId);
     }
   }
-  return state.entries.filter(
-    (e) =>
-      movement(e) &&
-      !canceled.has(e.linkId) &&
-      !claimed.has(e.id) &&
-      (order.get(e.linkId) ?? Infinity) < before &&
-      paymentMovement(account, e).toString() === row.cents &&
-      Math.abs(Date.parse(`${e.date}T00:00:00Z`) - Date.parse(`${row.date}T00:00:00Z`)) <=
-        7 * 86400000,
-  );
+  return {
+    account,
+    entries: state.entries.filter(
+      (e) =>
+        movement(e) &&
+        !canceled.has(e.linkId) &&
+        !claimed.has(e.id) &&
+        (order.get(e.linkId) ?? Infinity) < before &&
+        e.postings.some((p) => p.accountId === account.id),
+    ),
+  };
 }
 export function rowStatus(
   state: State,
@@ -373,7 +399,7 @@ export function validateImports(state: State): void {
     check(
       Array.isArray(review.actions) &&
         review.actions.length > 0 &&
-        review.actions.length <= 50 &&
+        review.actions.length <= MAX_IMPORT_REVIEW_ROWS &&
         new Set(review.actions.map((a) => a.rowIndex)).size === review.actions.length,
       "Review at most 50 distinct rows at a time.",
     );

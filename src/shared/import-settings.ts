@@ -4,21 +4,32 @@ import { rowStatus, type ImportBatch } from "./imports.js";
 import { canonical } from "./validation.js";
 import { matchingReviewRules } from "./document-review.js";
 import { categoryNames, workspaceData, type CategoryScope } from "./workspace.js";
+import { paymentType } from "./accounts.js";
 
-/** Audited source files are mapping presets. Never reuse across accounts or changed headers. */
+/** Automatic reuse stays account-specific. Compatible layouts from other accounts require a choice. */
 export function reusableImportMappings(
   state: State,
   accountId: string,
   headers: readonly string[],
   delimiter: CsvMapping["delimiter"],
+  scope: "account" | "compatible" = "account",
 ): ImportBatch[] {
+  const account = state.accounts.find((a) => a.id === accountId);
+  const type = account && paymentType(account);
+  if (!type) return [];
+  const compatible = new Set(
+    state.accounts.filter((a) => paymentType(a) === type).map((a) => a.id),
+  );
+  const latest = [...state.imports].reverse();
+  const files = latest.filter((batch) => batch.accountId === accountId);
+  if (scope === "compatible")
+    files.push(
+      ...latest.filter((batch) => batch.accountId !== accountId && compatible.has(batch.accountId)),
+    );
   const seen = new Set<string>();
-  return [...state.imports].reverse().filter((batch) => {
-    if (
-      batch.accountId !== accountId ||
-      batch.mapping.delimiter !== delimiter ||
-      canonical(batch.headers) !== canonical(headers)
-    )
+  const fingerprint = canonical(headers);
+  return files.filter((batch) => {
+    if (batch.mapping.delimiter !== delimiter || canonical(batch.headers) !== fingerprint)
       return false;
     const key = canonical(batch.mapping);
     if (seen.has(key)) return false;

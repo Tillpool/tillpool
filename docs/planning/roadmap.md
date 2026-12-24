@@ -19,7 +19,7 @@ The initial slice proves expense/income postings, evidence, household repayment,
 
 [Bank/card CSV review and matching](../reference/csv-imports.md) now works in both modes, including browser-only posting/reload with the server stopped.
 
-[Multi-business planning](../reference/portfolio.md), [source-backed document review](../reference/document-review.md), and [complete recovery bundles](../reference/recovery-bundles.md) now work in both modes. Ownership supports household members and outside co-owner records, with household-only access. Manual processor settlements, invoice balances, paycheck breakdowns, reserves and cash forecasts are available; named platform adapters remain future work.
+[Multi-business planning](../reference/portfolio.md), [source-backed document review](../reference/document-review.md), and [complete recovery bundles](../reference/recovery-bundles.md) now work in both modes. Ownership supports household members and outside co-owner records, with household-only access. Manual processor settlements, invoice balances, paycheck breakdowns, reserves and cash forecasts are available. [Etsy deposit comparison](../reference/csv-imports.md#etsy-payments-deposits) checks sent deposits against saved bank rows.
 
 [Retained workspace recovery](../reference/recovery-bundles.md#retained-workspaces)
 adds read-only inspection and confirmed restoration of copies kept by earlier
@@ -29,8 +29,8 @@ backups and broader browser compatibility coverage remain necessary.
 
 Next priorities:
 
-1. **Streamline review and import preparation:** improve bulk review ergonomics and use sanitized real export headers to add institution presets where useful. Linked refunds, returned payments and per-book month close/reopen are now available.
-2. **Channel and product records:** Etsy/Shopify and Steam statement adapters, richer invoice workflows, and physical inventory/COGS workpapers. Reconcile each channel’s components to deposits before generating filing totals.
+1. **Streamline review and import preparation:** batch suggestions for exact links and duplicate skips and explicit reuse of matching layouts across accounts are delivered. Use representative sanitized statements to evaluate bank-specific presets.
+2. **Channel and product records:** validate Etsy monthly statement components against a representative deposit and bank row, then scope Shopify and Steam adapters, richer invoice workflows, and physical inventory/COGS workpapers. Reconcile each channel’s components to deposits before generating filing totals.
 3. **Household tax inputs and filing workpapers:** the first
    [preparation release](../reference/tax-preparation.md) provides annual profiles,
    manual/linked Schedule C/E workpapers, rental facts, payment records and official

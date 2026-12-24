@@ -28,6 +28,7 @@ import {
   postingEntry,
   importPostingId,
   rowKey,
+  MAX_IMPORT_REVIEW_ROWS,
   type ImportBatch,
   type ImportResolution,
   type ImportCommand,
@@ -699,7 +700,9 @@ function apply(
   }
   if (raw.type === "import-review") {
     check(
-      Array.isArray(payload.actions) && payload.actions.length > 0 && payload.actions.length <= 50,
+      Array.isArray(payload.actions) &&
+        payload.actions.length > 0 &&
+        payload.actions.length <= MAX_IMPORT_REVIEW_ROWS,
       "Review between 1 and 50 rows at a time.",
     );
     normalized = {

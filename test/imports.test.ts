@@ -29,6 +29,7 @@ import { importReviewCsv } from "../src/shared/import-report.js";
 import { statementEntries } from "../src/shared/reconciliation.js";
 import { SQLiteStore } from "../src/server/store.js";
 import { canonical } from "../src/shared/validation.js";
+import { suggestImportReview } from "../src/shared/import-suggestions.js";
 const initial = () =>
   createState(
     {
@@ -107,6 +108,78 @@ const personal = (amount = "12.50"): ImportPosting => ({
     memo: "",
     fundingAccountId: "household.bank",
   },
+});
+
+test("bulk review suggests only exact unclaimed links and confirmed duplicates", async () => {
+  let state = initial();
+  for (const [id, amount] of [
+    ["one", "15.00"],
+    ["competing", "25.00"],
+    ["repeat-a", "30.00"],
+    ["repeat-b", "30.00"],
+  ] as const)
+    state = applyCommand(state, {
+      ...personal(amount),
+      id,
+      expectedRevision: state.revision,
+    });
+  state = applyCommand(
+    state,
+    await file(
+      state,
+      "Date,Description,Amount,ID\n2026-10-01,Prior,-10,USED",
+      "household.bank",
+      "prior",
+    ),
+  );
+  state = applyCommand(state, review(state, "prior", [post(1, personal("10"))], "prior-review"));
+  state = applyCommand(
+    state,
+    await file(
+      state,
+      [
+        "Date,Description,Amount,ID",
+        "2026-10-01,Sole,-15,S1",
+        "2026-10-01,Duplicate,-10,USED",
+        "2026-10-01,Conflict,-11,USED",
+        "2026-10-01,Other possible statement row,-25,S2",
+        "2026-10-01,Two movements,-30,S3",
+        "2026-10-03,Same candidate later,-25,S4",
+        "2026-10-01,No movement,-40,S5",
+      ].join("\n"),
+      "household.bank",
+      "to-review",
+    ),
+  );
+  const batch = state.imports.at(-1)!;
+  const rows = batch.rows.slice(0, 5).map((row) => ({ row, status: rowStatus(state, batch, row) }));
+  const original = canonical(state);
+  const suggestions = suggestImportReview(state, batch, rows, []);
+  assert.deepEqual(
+    suggestions.map((s) => [s.row.index, s.action.action]),
+    [
+      [1, "match"],
+      [2, "skip"],
+    ],
+  );
+  assert.match((suggestions[1]!.action as { reason: string }).reason, /same date and amount/);
+  assert.deepEqual(
+    suggestImportReview(state, batch, rows, [suggestions[0]!.action]).map((s) => s.row.index),
+    [2],
+  );
+  assert.equal(canonical(state), original);
+  const saved = applyCommand(
+    state,
+    review(
+      state,
+      batch.id,
+      suggestions.map((s) => s.action),
+    ),
+  );
+  assert.deepEqual(saved.entries, state.entries);
+  assert.equal(rowStatus(saved, batch, batch.rows[0]!).kind, "linked");
+  assert.equal(rowStatus(saved, batch, batch.rows[1]!).kind, "skipped");
+  assert.equal(rowStatus(saved, batch, batch.rows[2]!).kind, "conflict");
 });
 
 test("unresolved import counts preserve linked, posted, skipped, duplicate and void/reopen semantics", async () => {

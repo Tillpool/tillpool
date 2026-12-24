@@ -12,6 +12,7 @@ import {
 import {
   importDecisions,
   importRowInRange,
+  MAX_IMPORT_REVIEW_ROWS,
   unresolvedImportCounts,
   rowStatus,
   sameImport,
@@ -29,6 +30,8 @@ import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import { useReviewPosition, useInboxListState } from "./use-review-position.js";
 import { nextUnresolvedRow, importRowResolved } from "./review-loop.js";
+import { ImportBulkReview } from "./import-bulk-review.js";
+import { suggestImportReview } from "../shared/import-suggestions.js";
 type Run = <T>(fn: () => Promise<T>, success?: string) => Promise<T | undefined>;
 
 export function ImportsPage({
@@ -319,6 +322,7 @@ function ImportUpload({
     [name, setName] = useState("bank.csv"),
     [delimiter, setDelimiter] = useState<CsvMapping["delimiter"]>(","),
     [mapping, setMapping] = useState<CsvMapping | null>(null),
+    [presetId, setPresetId] = useState(""),
     [problem, setProblem] = useState("");
   const pending = useRef<Extract<Command, { type: "import-file" }> | null>(null);
   function initialize(value: string, fileName: string, account = accountId) {
@@ -326,6 +330,7 @@ function ImportUpload({
     setSource(value);
     setName(fileName);
     setProblem("");
+    setPresetId("");
     if (!value.trim()) {
       setMapping(null);
       return;
@@ -339,6 +344,7 @@ function ImportUpload({
       const next = last ? { ...last.mapping } : inferMapping(headers, detected);
       if (!last && table[1]?.[next.dateColumn]?.includes("/")) next.dateFormat = "mdy";
       setMapping(next);
+      if (last) setPresetId(last.id);
     } catch (e) {
       setMapping(null);
       setProblem(e instanceof Error ? e.message : "Unable to parse CSV.");
@@ -360,10 +366,14 @@ function ImportUpload({
     }
   })();
   const presets = mapping
-    ? reusableImportMappings(state, accountId, headers, mapping.delimiter)
+    ? reusableImportMappings(state, accountId, headers, mapping.delimiter, "compatible")
     : [];
+  const accountPresets = presets.filter((file) => file.accountId === accountId);
+  const otherPresets = presets.filter((file) => file.accountId !== accountId);
+  const selectedPreset = presets.find((file) => file.id === presetId);
   const mapped = (key: keyof CsvMapping, value: string | number | null) => {
     pending.current = null;
+    setPresetId("");
     setMapping(mapping ? { ...mapping, [key]: value } : null);
   };
   const column = (
@@ -467,6 +477,7 @@ function ImportUpload({
               onChange={(e) => {
                 pending.current = null;
                 setProblem("");
+                setPresetId("");
                 const nextDelimiter = e.target.value as CsvMapping["delimiter"];
                 setDelimiter(nextDelimiter);
                 try {
@@ -491,14 +502,15 @@ function ImportUpload({
           <>
             <Field
               label="Reuse a saved mapping"
-              hint="Mappings are retained with saved files for this account. Only identical ordered headers and delimiter qualify. Confirm dates and signs in the preview before saving."
+              hint="Choose a saved mapping with the same headers and delimiter. Confirm dates and signs in the preview."
             >
               <select
-                value=""
+                value={selectedPreset?.id ?? ""}
                 onChange={(e) => {
                   const preset = presets.find((b) => b.id === e.target.value);
                   if (preset) {
                     pending.current = null;
+                    setPresetId(preset.id);
                     setMapping({ ...preset.mapping });
                   }
                 }}
@@ -506,17 +518,30 @@ function ImportUpload({
                 <option value="">
                   {presets.length ? "Choose a prior file mapping" : "No matching saved mappings"}
                 </option>
-                {presets.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.fileName} · {b.recordedAt.slice(0, 10)}
-                  </option>
-                ))}
+                {accountPresets.length > 0 && (
+                  <optgroup label="This account">
+                    {accountPresets.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.fileName} · {b.recordedAt.slice(0, 10)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherPresets.length > 0 && (
+                  <optgroup label="Other accounts of the same type">
+                    {otherPresets.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.fileName} · {accountLabel(state, b.accountId)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </Field>
             <p className="quiet">
-              {presets.length
-                ? "The latest matching mapping is loaded when you choose a file. Your column edits remain in this preview until you save it."
-                : "New header layout: check each column. Saving this file makes its mapping reusable for this account after reload."}
+              {selectedPreset
+                ? `Using the mapping from ${selectedPreset.fileName}.`
+                : "Check each column before saving. The saved file makes this mapping available for future imports."}
             </p>
             <div className="two-col">
               <Field label="Date order">
@@ -683,7 +708,10 @@ function ImportReview({
   busy: boolean;
   submit: (c: Submission) => Promise<boolean>;
 }) {
-  const [drafts, setDrafts] = useState<Record<number, ImportReviewAction>>({}),
+  const [drafts, setDrafts] = useState<
+      Record<number, { action: ImportReviewAction; duplicate?: string }>
+    >({}),
+    [bulkOpen, setBulkOpen] = useState(false),
     [editor, setEditor] = useState<number | null>(null),
     [reopen, setReopen] = useState<number | null>(null),
     [reason, setReason] = useState("");
@@ -696,10 +724,14 @@ function ImportReview({
   const page = Math.max(0, Math.floor(memory.count / 25) - 1);
   const setPage = (value: number) => memory.setCount((Math.max(0, value) + 1) * 25);
   useReviewPosition(workspaceKey, `${listKey}:${filter}:${page}`);
-  const commitPending = useRef<Extract<Command, { type: "import-review" }> | null>(null);
+  const [commitPending, setCommitPending] = useState<Extract<
+    Command,
+    { type: "import-review" }
+  > | null>(null);
   const reopenPending = useRef<Extract<Command, { type: "import-review" }> | null>(null);
   const returnRowIndex = useRef<number | null>(null);
   const reopenPanel = useRef<HTMLFormElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const rowControls = useRef(new Map<number, HTMLButtonElement>());
   const [lastRow, setLastRow] = useState<number | null>(null);
   useEffect(() => {
@@ -712,17 +744,17 @@ function ImportReview({
     if (index === null) return;
     requestAnimationFrame(() => rowControls.current.get(index)?.focus());
   }
-  const decisions = useMemo(() => importDecisions(state), [state]);
-  const statuses = useMemo(
-    () =>
-      batch.rows
-        .filter((r) => importRowInRange(batch, r, range))
-        .map((r) => ({
-          row: r,
-          status: rowStatus(state, batch, r, decisions),
-        })),
-    [state, batch, decisions, range],
-  );
+  const statuses = useMemo(() => {
+    const decisions = importDecisions(state);
+    const canceled = new Set(state.voids.map((v) => v.targetId));
+    const entriesById = new Map(state.entries.map((e) => [e.id, e]));
+    return batch.rows
+      .filter((r) => importRowInRange(batch, r, range))
+      .map((r) => ({
+        row: r,
+        status: rowStatus(state, batch, r, decisions, canceled, entriesById),
+      }));
+  }, [state, batch, range]);
   const statusByIndex = useMemo(
     () => new Map(statuses.map(({ row: r, status }) => [r.index, status])),
     [statuses],
@@ -734,6 +766,20 @@ function ImportReview({
   const pages = Math.max(1, Math.ceil(visible.length / 25)),
     current = Math.min(page, pages - 1),
     draftCount = Object.keys(drafts).length;
+  const actions = useMemo(() => Object.values(drafts).map((draft) => draft.action), [drafts]);
+  const suggestions = useMemo(
+    () => (bulkOpen ? suggestImportReview(state, batch, statuses, actions) : []),
+    [bulkOpen, state, batch, statuses, actions],
+  );
+  const committed =
+    commitPending && state.operations.some((operation) => operation.id === commitPending.id);
+  const staleDuplicate =
+    !committed &&
+    Object.values(drafts).some(({ action, duplicate }) => {
+      if (!duplicate) return false;
+      const status = statusByIndex.get(action.rowIndex);
+      return status?.kind !== "duplicate" || status.detail !== duplicate;
+    });
   const resolved = statuses.filter(({ status }) => importRowResolved(status.kind)).length;
   const staged = Object.keys(drafts).map(Number);
   const nextRow = nextUnresolvedRow(
@@ -742,6 +788,7 @@ function ImportReview({
     lastRow,
   );
   function openRow(rowIndex: number) {
+    setBulkOpen(false);
     setPage(Math.floor(visible.findIndex(({ row }) => row.index === rowIndex) / 25));
     returnRowIndex.current = rowIndex;
     setLastRow(rowIndex);
@@ -772,7 +819,11 @@ function ImportReview({
         <button
           className="secondary small"
           disabled={
-            busy || editor !== null || reopen !== null || draftCount >= 50 || nextRow === undefined
+            busy ||
+            editor !== null ||
+            reopen !== null ||
+            draftCount >= MAX_IMPORT_REVIEW_ROWS ||
+            nextRow === undefined
           }
           onClick={() => {
             if (nextRow !== undefined) openRow(nextRow);
@@ -780,10 +831,48 @@ function ImportReview({
         >
           Next unresolved row{nextRow === undefined ? "" : `: ${nextRow + 1}`}
         </button>
-        {editor === null && draftCount > 0 && (nextRow === undefined || draftCount >= 50) && (
-          <small>Save or discard staged decisions to continue.</small>
+        {resolved < statuses.length && (
+          <button
+            className="secondary small"
+            aria-expanded={bulkOpen}
+            disabled={
+              busy || editor !== null || reopen !== null || draftCount >= MAX_IMPORT_REVIEW_ROWS
+            }
+            onClick={() => setBulkOpen(!bulkOpen)}
+          >
+            Review suggested rows
+          </button>
         )}
+        {editor === null &&
+          draftCount > 0 &&
+          (nextRow === undefined || draftCount >= MAX_IMPORT_REVIEW_ROWS) && (
+            <small>Save or discard staged decisions to continue.</small>
+          )}
       </div>
+      {bulkOpen && (
+        <ImportBulkReview
+          suggestions={suggestions}
+          slots={MAX_IMPORT_REVIEW_ROWS - draftCount}
+          busy={busy}
+          stage={(selected) => {
+            setCommitPending(null);
+            setDrafts({
+              ...drafts,
+              ...Object.fromEntries(
+                selected.map((suggestion) => [
+                  suggestion.row.index,
+                  {
+                    action: suggestion.action,
+                    ...("duplicate" in suggestion ? { duplicate: suggestion.duplicate } : {}),
+                  },
+                ]),
+              ),
+            });
+            setBulkOpen(false);
+            requestAnimationFrame(() => saveButton.current?.focus());
+          }}
+        />
+      )}
       <div className="import-summary">
         {["pending", "linked", "posted", "duplicate", "conflict", "rejected", "skipped"].map(
           (kind) => (
@@ -848,7 +937,7 @@ function ImportReview({
                 </th>
                 <td>{r.error ? "Unavailable" : money(r.cents)}</td>
                 <td className="source-cell">
-                  {drafts[r.index] ? reviewActionLabel(drafts[r.index]!) : status.kind}
+                  {drafts[r.index] ? reviewActionLabel(drafts[r.index]!.action) : status.kind}
                   {drafts[r.index] && <small>Not saved yet</small>}
                 </td>
                 <td>
@@ -861,7 +950,7 @@ function ImportReview({
                       className="text-button"
                       disabled={busy || editor !== null || reopen !== null}
                       onClick={() => {
-                        commitPending.current = null;
+                        setCommitPending(null);
                         setDrafts(
                           Object.fromEntries(
                             Object.entries(drafts).filter(([key]) => Number(key) !== r.index),
@@ -878,7 +967,12 @@ function ImportReview({
                         else rowControls.current.delete(r.index);
                       }}
                       className="secondary small"
-                      disabled={busy || draftCount >= 50 || editor !== null || reopen !== null}
+                      disabled={
+                        busy ||
+                        draftCount >= MAX_IMPORT_REVIEW_ROWS ||
+                        editor !== null ||
+                        reopen !== null
+                      }
                       onClick={() => openRow(r.index)}
                     >
                       Review row
@@ -893,6 +987,7 @@ function ImportReview({
                       disabled={busy || editor !== null || reopen !== null}
                       onClick={() => {
                         returnRowIndex.current = r.index;
+                        setBulkOpen(false);
                         reopenPending.current = null;
                         setReopen(r.index);
                         setReason("");
@@ -932,17 +1027,17 @@ function ImportReview({
           state={state}
           batch={batch}
           row={row}
-          queued={Object.values(drafts)}
+          queued={actions}
           busy={busy}
-          canReviewNext={nextRow !== undefined && draftCount < 49}
+          canReviewNext={nextRow !== undefined && draftCount + 1 < MAX_IMPORT_REVIEW_ROWS}
           cancel={() => {
             setEditor(null);
             returnToRow();
           }}
           conflict={["conflict", "duplicate"].includes(statusByIndex.get(row.index)?.kind ?? "")}
           prepared={(a, reviewNext) => {
-            commitPending.current = null;
-            setDrafts({ ...drafts, [a.rowIndex]: a });
+            setCommitPending(null);
+            setDrafts({ ...drafts, [a.rowIndex]: { action: a } });
             if (reviewNext && nextRow !== undefined) openRow(nextRow);
             else {
               setEditor(null);
@@ -1022,22 +1117,24 @@ function ImportReview({
             classified rows create records.
           </p>
           <button
+            ref={saveButton}
             className="primary"
-            disabled={busy || reopen !== null || editor !== null}
+            disabled={busy || reopen !== null || editor !== null || staleDuplicate}
             onClick={() =>
               void (async () => {
-                commitPending.current ??= {
+                const command = commitPending ?? {
                   id: crypto.randomUUID(),
                   expectedRevision: state.revision,
-                  type: "import-review",
+                  type: "import-review" as const,
                   payload: {
                     batchId: batch.id,
-                    actions: Object.values(drafts).sort((a, b) => a.rowIndex - b.rowIndex),
+                    actions: [...actions].sort((a, b) => a.rowIndex - b.rowIndex),
                     recordedAt: new Date().toISOString(),
                   },
                 };
-                if (await submit({ ...commitPending.current, expectedRevision: state.revision })) {
-                  commitPending.current = null;
+                setCommitPending(command);
+                if (await submit({ ...command, expectedRevision: state.revision })) {
+                  setCommitPending(null);
                   setDrafts({});
                   setEditor(null);
                 }
@@ -1046,11 +1143,16 @@ function ImportReview({
           >
             Save reviewed rows
           </button>
+          {staleDuplicate && (
+            <p role="alert">
+              A suggested duplicate changed. Remove its staged decision and review the row again.
+            </p>
+          )}
           <button
             className="text-button"
             disabled={busy || reopen !== null || editor !== null}
             onClick={() => {
-              commitPending.current = null;
+              setCommitPending(null);
               setDrafts({});
               setEditor(null);
             }}

@@ -134,8 +134,7 @@ function App({
     [locked, setLocked] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const running = useRef(false);
-  const loadSeq = useRef(0);
-  const initialKey = useRef<string | null>(initialAccessKey);
+  const initialLoad = useRef<Promise<Workspace | null> | undefined>(undefined);
   const [preferenceState, setPreferenceState] = useState(() =>
     loadPreferences(preferenceStore, preferencesKey),
   );
@@ -229,9 +228,8 @@ function App({
     }
   }
   async function refresh(success?: string) {
-    const seq = ++loadSeq.current;
-    const result = await run(() => storage.load());
-    if (result !== undefined && loadSeq.current === seq) {
+    await run(async () => {
+      const result = await storage.load();
       if (workspace && result && result.slotId !== workspace.slotId)
         setNotice(
           "The active workspace changed. Entry forms were reset to keep the workspaces separate.",
@@ -240,30 +238,27 @@ function App({
       setWorkspace(result);
       setLocked(false);
       setLoadFailed(false);
-    }
-    if (loadSeq.current === seq) setLoading(false);
+    });
   }
   useEffect(() => {
     let cancelled = false;
-    const seq = ++loadSeq.current;
-    const key = initialKey.current ?? null;
-    void (async () => {
-      if (!local && key !== null) {
-        initialKey.current = null;
-        await (storage as ServiceStorage).login(key);
-      }
+    // Effect replays must wait for the same login before reading the workspace.
+    const boot = (initialLoad.current ??= (async () => {
+      if (!local && initialAccessKey !== null)
+        await (storage as ServiceStorage).login(initialAccessKey);
       return storage.load();
-    })()
+    })());
+    const ready = boot
       .then((result) => {
-        if (cancelled || loadSeq.current !== seq) return;
+        if (cancelled) return;
         setWorkspace(result);
         setLocked(false);
       })
       .catch((e) => {
-        if (cancelled || loadSeq.current !== seq) return;
+        if (cancelled) return;
         if (e instanceof AuthenticationError) setLocked(true);
         else setLoadFailed(true);
-        if (key !== null && e instanceof AuthenticationError)
+        if (initialAccessKey !== null && e instanceof AuthenticationError)
           setError(
             "The access link's key was not recognized. Enter a service access key to continue.",
           );
@@ -271,28 +266,30 @@ function App({
           setError(e instanceof Error ? e.message : "Unable to open storage.");
       })
       .finally(() => {
-        if (!cancelled && loadSeq.current === seq) setLoading(false);
+        if (!cancelled) {
+          initialLoad.current = undefined;
+          setLoading(false);
+        }
       });
     function fragmentChanged() {
       const fragmentKey = consumeAccessKey(new URL(window.location.href), window.history);
       if (local || fragmentKey === null) return;
-      const fragmentSeq = ++loadSeq.current;
-      void run(async () => {
-        await (storage as ServiceStorage).login(fragmentKey);
-        const result = await storage.load();
-        if (loadSeq.current !== fragmentSeq) return;
-        setWorkspace(result);
-        setLocked(false);
-        setLoadFailed(false);
-        setLoading(false);
-      }, "Service unlocked.");
+      void ready.then(() => {
+        if (cancelled) return;
+        return run(async () => {
+          await (storage as ServiceStorage).login(fragmentKey);
+          setWorkspace(await storage.load());
+          setLocked(false);
+          setLoadFailed(false);
+        }, "Service unlocked.");
+      });
     }
     window.addEventListener("hashchange", fragmentChanged);
     return () => {
       cancelled = true;
       window.removeEventListener("hashchange", fragmentChanged);
     };
-  }, [storage]);
+  }, [storage, initialAccessKey]);
   useEffect(() => {
     const title =
       page === "budgets"

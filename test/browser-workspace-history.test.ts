@@ -3,10 +3,13 @@ import { test, type TestContext } from "node:test";
 import { BrowserStorage } from "../src/web/storage.js";
 
 /** Request/cursor-driven IDB fixture with isolated writes and aborts; no browser storage is used. */
-function databaseFixture(context: TestContext) {
+function databaseFixture(context: TestContext, blocked = false) {
   const datasets = new Map<string, any>(),
     meta = new Map<string, any>();
-  let failNextRead = false;
+  let failNextRead = false,
+    finishBlocked = () => {},
+    opened = 0,
+    discarded = 0;
   const db = {
     close() {},
     transaction(_stores: string[], mode: string) {
@@ -93,8 +96,13 @@ function databaseFixture(context: TestContext) {
     configurable: true,
     value: {
       open() {
+        opened++;
         const request: any = { result: db };
-        queueMicrotask(() => request.onsuccess?.());
+        if (blocked && opened === 1) {
+          request.result = { close: () => discarded++ };
+          finishBlocked = () => request.onsuccess?.();
+          queueMicrotask(() => request.onblocked?.());
+        } else queueMicrotask(() => request.onsuccess?.());
         return request;
       },
     },
@@ -106,6 +114,10 @@ function databaseFixture(context: TestContext) {
   return {
     datasets,
     meta,
+    finishBlocked() {
+      finishBlocked();
+      return { opened, discarded };
+    },
     failRead() {
       failNextRead = true;
     },
@@ -209,4 +221,13 @@ test("retained browser copies preserve the full valid household name", async (co
   assert.equal((await storage.workspaceHistory())[0]?.summary?.name, name);
   assert.equal((await storage.readWorkspaceCopy(original.slotId)).state.name, name);
   assert.deepEqual(await storage.load(), current);
+});
+
+test("a late database open after a blocked request closes without replacing the live retry", async (context) => {
+  const db = databaseFixture(context, true),
+    storage = new BrowserStorage();
+  await assert.rejects(storage.load(), /Close other Tillpool tabs/);
+  const created = await storage.create(setup);
+  assert.deepEqual(db.finishBlocked(), { opened: 2, discarded: 1 });
+  assert.deepEqual(await storage.load(), created);
 });

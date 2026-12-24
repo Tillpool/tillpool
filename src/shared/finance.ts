@@ -1,5 +1,5 @@
 import { module as returns } from "./returns-finance.js";
-import { module as closing } from "./period-close.js";
+import { module as closing, requireOpenPeriod } from "./period-close.js";
 import type { Account, Entry, State } from "./domain.js";
 import type { FinanceEvent, FinanceModule } from "./finance-types.js";
 import { module as planning } from "./planning-finance.js";
@@ -44,6 +44,8 @@ export function applyFinance(state: State, operationId: string, payload: Record<
   };
   const module = handler(event);
   validateEvent(state, event, module);
+  if (event.type === "debt-opening")
+    requireOpenPeriod(state, "household", event.value.date as string);
   state.financeEvents.push(event);
   for (const account of financeAccounts(state))
     if (!state.accounts.some((a) => a.id === account.id)) state.accounts.push(account);

@@ -111,15 +111,21 @@ try {
           page.on("request", (request) => {
             if (request.resourceType() === "script") scripts.push(request.url());
           });
-          if (mode === "service") {
-            const login = await context.request.post(`${base}/api/login`, {
-              headers: { Origin: base, "X-Tillpool-Request": "1" },
-              data: { key: "synthetic-loading-key" },
-            });
-            assert.equal(login.status(), 200);
-          }
           const prefix = mode === "browser" ? "/local/" : "/";
-          await page.goto(base + prefix);
+          if (mode === "service") {
+            let unlocks = 0;
+            await page.route("**/api/login", async (route) => {
+              unlocks++;
+              await new Promise((resolve) => setTimeout(resolve, 150));
+              await route.continue();
+            });
+            await page.goto(`${base}/?page=overview#key=synthetic-loading-key`);
+            await opened(page);
+            assert.equal(unlocks, 1);
+            assert.equal(new URL(page.url()).hash, "");
+          } else {
+            await page.goto(base + prefix);
+          }
           if (mode === "browser") {
             await seedBrowser(page, original.state);
             await page.reload();

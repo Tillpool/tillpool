@@ -7,6 +7,7 @@ import {
   validateSecretaryTaskRequest,
   type SecretaryTaskRequest,
 } from "../shared/secretary-tasks.js";
+import { browserDatabase } from "./browser-database.js";
 
 export interface SecretaryTaskDraft {
   delivery?: SecretaryDeliveryDraft;
@@ -123,28 +124,11 @@ export class SecretaryDraftConflict extends Error {
     super("This draft changed in another tab. Choose which copy to keep.");
   }
 }
-let database: Promise<IDBDatabase> | undefined;
-function db() {
-  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const r = indexedDB.open("tillpool-secretary-drafts-v1", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("drafts");
-    r.onsuccess = () => {
-      r.result.onversionchange = () => {
-        r.result.close();
-        database = undefined;
-      };
-      resolve(r.result);
-    };
-    r.onerror = () => {
-      database = undefined;
-      reject(r.error);
-    };
-    r.onblocked = () => {
-      database = undefined;
-      reject(Error("Close other tabs to open saved drafts."));
-    };
-  }));
-}
+const db = browserDatabase(
+  "tillpool-secretary-drafts-v1",
+  (db) => db.createObjectStore("drafts"),
+  "Close other tabs to open saved drafts.",
+);
 function request<T>(r: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);

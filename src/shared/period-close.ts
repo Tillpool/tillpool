@@ -30,6 +30,16 @@ export function periodClosures(state: State) {
     }
   return result;
 }
+const closedPeriodMessage =
+  "This month is closed. Reopen it in Monthly review before posting or correcting dated activity.";
+
+export function requireOpenPeriod(state: State, bookId: string, date: string) {
+  check(
+    periodClosures(state).get(`${bookId}/${date.slice(0, 7)}`)?.action !== "close",
+    closedPeriodMessage,
+  );
+}
+
 export function monthReview(state: State, bookId: string, month: string) {
   return state.financeEvents
     .filter(
@@ -94,22 +104,12 @@ export const module: FinanceModule = {
     );
     const closed = new Set<string>(),
       entries = new Map<string, typeof state.entries>(),
-      accountChanges = new Map(
-        state.accountChanges
-          .filter((c) => c.type === "opening" || c.type === "create")
-          .map((c) => [c.id, c]),
-      ),
-      debtOpenings = new Map(
-        state.financeEvents
-          .filter((e) => e.type === "debt-opening")
-          .map((e) => [e.id, String(e.value.date)]),
+      openings = new Map(
+        state.accountChanges.filter((c) => c.type === "opening").map((c) => [c.id, c]),
       ),
       accounts = new Map(state.accounts.map((a) => [a.id, a]));
     const checkOpen = (bookId: string, date: string) =>
-      check(
-        !closed.has(`${bookId}/${date.slice(0, 7)}`),
-        "This month is closed. Reopen it in Monthly review before posting or correcting dated activity.",
-      );
+      check(!closed.has(`${bookId}/${date.slice(0, 7)}`), closedPeriodMessage);
     for (const e of state.entries) {
       const group = entries.get(e.linkId) ?? [];
       group.push(e);
@@ -124,16 +124,12 @@ export const module: FinanceModule = {
       }
       // Zero balances generate no postings but their opening dates still belong
       // to the book's review history. Protect both sides of every correction.
-      const change = accountChanges.get(operation.id);
-      if (change?.type === "opening") {
+      const change = openings.get(operation.id);
+      if (change) {
         const bookId = accounts.get(change.accountId)!.bookId;
         checkOpen(bookId, change.beforeDate);
         checkOpen(bookId, change.date);
-      } else if (change?.type === "create") {
-        checkOpen(change.bookId, change.openingDate);
       }
-      const debtOpeningDate = debtOpenings.get(operation.id);
-      if (debtOpeningDate) checkOpen("household", debtOpeningDate);
       for (const entry of entries.get(operation.id) ?? []) checkOpen(entry.bookId, entry.date);
     }
   },

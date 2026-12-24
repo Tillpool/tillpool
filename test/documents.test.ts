@@ -28,8 +28,8 @@ test("large document chunks resume, retry exactly, verify, survive restart and r
       store = new DocumentStore(config, root),
       bytes = new Uint8Array(17 * 1024 * 1024 + 3).fill(123),
       doc = document(bytes);
-    assert.deepEqual(await store.start(doc), { offset: 0, complete: false });
-    await rm(join(root, "test-file.part"));
+    await store.settings();
+    await writeFile(join(root, "test-file.part"), new Uint8Array(), { mode: 0o600 });
     assert.deepEqual(await store.start(doc), { offset: 0, complete: false });
     await store.append(doc.id, 0, bytes.slice(0, DOCUMENT_CHUNK_BYTES));
     assert.deepEqual(await store.start(doc), { offset: DOCUMENT_CHUNK_BYTES, complete: false });
@@ -267,6 +267,10 @@ test("document HTTP endpoints authenticate raw uploads, reject cross-origin chun
     await assert.rejects(documents.start(doc), /deleted/);
     await assert.rejects(documents.cancel(doc.id), /deleted/);
     await assert.rejects(documents.download(doc.id), /deleted/);
+    // Older purges kept only metadata. A retry must never recreate the deleted original.
+    await rm(join(dir, "docs", `${doc.id}.deleted`));
+    await assert.rejects(documents.cancel(doc.id), /missing or deleted/);
+    await assert.rejects(documents.start(doc), /missing or deleted/);
   } finally {
     server.close();
     await once(server, "close");

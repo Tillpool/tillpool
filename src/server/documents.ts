@@ -155,6 +155,16 @@ export class DocumentStore {
       return false;
     }
   }
+  private async uploadSize(key: string) {
+    try {
+      const part = await lstat(this.file(key, "part"));
+      check(part.isFile(), "Upload staging file is unavailable.");
+      return part.size;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  }
   async start(value: unknown) {
     return this.exclusive(async () => {
       const doc = validateDocument(value);
@@ -170,19 +180,18 @@ export class DocumentStore {
           canonical(previous) === canonical(doc),
           "Document ID already belongs to another file.",
         );
-        const complete = await this.complete(doc.id);
-        // Recover a start interrupted after metadata creation but before the empty part file.
-        if (!complete) {
-          const part = await open(this.file(doc.id, "part"), "a", 0o600);
-          await part.close();
-        }
-        return {
-          offset: complete ? doc.size : (await stat(this.file(doc.id, "part"))).size,
-          complete,
-        };
+        if (await this.complete(doc.id)) return { offset: doc.size, complete: true };
+        const offset = await this.uploadSize(doc.id);
+        // Earlier purges left metadata alone. Creating a part here would revive that ID.
+        check(offset !== null, "Document bytes are missing or deleted. Choose a new document ID.");
+        return { offset, complete: false };
       }
+      const size = await this.uploadSize(doc.id);
+      check(size === null || size === 0, "Upload metadata is missing. Choose a new document ID.");
+      // Create the empty part first so an interrupted start can resume without a bare metadata file.
+      if (size === null)
+        await writeFile(this.file(doc.id, "part"), new Uint8Array(), { flag: "wx", mode: 0o600 });
       await writeFile(this.file(doc.id, "json"), JSON.stringify(doc), { flag: "wx", mode: 0o600 });
-      await writeFile(this.file(doc.id, "part"), new Uint8Array(), { flag: "wx", mode: 0o600 });
       return { offset: 0, complete: false };
     });
   }
@@ -375,6 +384,11 @@ export class DocumentStore {
       const normalized = this.key(key);
       check(!(await this.deleted(normalized)), "This document was permanently deleted.");
       check(!(await this.complete(normalized)), "Completed documents are retained as evidence.");
+      if ((await this.uploadSize(normalized)) === null)
+        check(
+          !(await this.readMetadata(normalized)),
+          "Document bytes are missing or deleted. Retained metadata cannot be cancelled.",
+        );
       await rm(this.file(normalized, "part"), { force: true });
       await rm(this.file(normalized, "json"), { force: true });
     });

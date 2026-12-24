@@ -258,11 +258,18 @@ export function exportCsv(
         `${p.memo} | Reserve held ${p.reserveHeld}; released ${p.reserveReleased}; reference ${p.reference}`,
         voidFor(state, p.id) ? "void" : "active",
       ]);
-    for (const r of financeRecords(state).filter((r) => includeTransaction(r.id, r.date))) {
+    for (const r of financeRecords(state)) {
+      if (!includeTransaction(r.id, r.date) && !r.bookIds?.some((id) => include(id, r.date)))
+        continue;
       const entries = state.entries.filter(
         (e) => e.linkId === r.id && (book === "all" || e.bookId === book),
       );
-      const participating = [...new Set(entries.map((e) => e.bookId))];
+      const participating = [
+        ...new Set([
+          ...(r.bookIds ?? []).filter((id) => book === "all" || id === book),
+          ...entries.map((e) => e.bookId),
+        ]),
+      ];
       const cost = entries
         .flatMap((e) => e.postings)
         .reduce((n, p) => {

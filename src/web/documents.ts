@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { MAX_DOCUMENT_BYTES, validateDocument, type DocumentRef } from "../shared/workspace.js";
 import { DomainError, canonical, check } from "../shared/validation.js";
 import { AuthenticationError } from "./storage.js";
+import { browserDatabase } from "./browser-database.js";
 const CHUNK = 4 * 1024 * 1024;
 export function fileSize(bytes: number) {
   return bytes < 1024
@@ -51,31 +52,14 @@ function request<T>(r: IDBRequest<T>) {
     r.onerror = () => reject(r.error);
   });
 }
-let database: Promise<IDBDatabase> | undefined;
-function openDatabase() {
-  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const r = indexedDB.open("tillpool-documents-v1", 1);
-    r.onupgradeneeded = () => {
-      r.result.createObjectStore("files");
-      r.result.createObjectStore("meta");
-    };
-    r.onsuccess = () => {
-      r.result.onversionchange = () => {
-        database = undefined;
-        r.result.close();
-      };
-      resolve(r.result);
-    };
-    r.onerror = () => {
-      database = undefined;
-      reject(r.error);
-    };
-    r.onblocked = () => {
-      database = undefined;
-      reject(new Error("Close other tabs to open document storage."));
-    };
-  }));
-}
+const openDatabase = browserDatabase(
+  "tillpool-documents-v1",
+  (db) => {
+    db.createObjectStore("files");
+    db.createObjectStore("meta");
+  },
+  "Close other tabs to open document storage.",
+);
 async function get<T>(store: string, key: string): Promise<T | undefined> {
   const d = await openDatabase();
   return request(d.transaction(store).objectStore(store).get(key)) as Promise<T | undefined>;

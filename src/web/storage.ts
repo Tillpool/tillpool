@@ -16,6 +16,7 @@ import {
   type WorkspaceCopy,
 } from "../shared/workspace-history.js";
 import { id } from "../shared/validation.js";
+import { browserDatabase } from "./browser-database.js";
 
 function request<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -31,31 +32,14 @@ function done(t: IDBTransaction): Promise<void> {
   });
 }
 export class BrowserStorage implements Storage {
-  private db?: Promise<IDBDatabase>;
-  private openDb() {
-    return (this.db ??= new Promise((resolve, reject) => {
-      const r = indexedDB.open("tillpool-v1", 1);
-      r.onupgradeneeded = () => {
-        r.result.createObjectStore("datasets", { keyPath: "slotId" });
-        r.result.createObjectStore("meta");
-      };
-      r.onsuccess = () => {
-        r.result.onversionchange = () => {
-          this.db = undefined;
-          r.result.close();
-        };
-        resolve(r.result);
-      };
-      r.onerror = () => {
-        this.db = undefined;
-        reject(r.error);
-      };
-      r.onblocked = () => {
-        this.db = undefined;
-        reject(new Error("Close other Tillpool tabs to open local storage."));
-      };
-    }));
-  }
+  private openDb = browserDatabase(
+    "tillpool-v1",
+    (db) => {
+      db.createObjectStore("datasets", { keyPath: "slotId" });
+      db.createObjectStore("meta");
+    },
+    "Close other Tillpool tabs to open local storage.",
+  );
   async load(): Promise<Workspace | null> {
     const workspace = await this.readSnapshot(async (t) => {
       const slot = (await request(t.objectStore("meta").get("active"))) as string | undefined;

@@ -42,6 +42,10 @@ validation. See [format tests](../../test/current-format.test.ts),
 [document commands](document-transactions.md), [recovery](recovery-bundles.md),
 and [local deployment](local-hosting.md).
 
+Month close requires reopening before adding a new account or debt opening dated
+in that month, including openings with no postings. Existing zero-balance
+openings retain their recorded history and remain readable. The schema is unchanged.
+
 The annual wage increment extends the existing append-only `financeEvents`
 collection with `tax-wage` and adds explicit Schedule C workpaper category IDs.
 It adds no collections, changes no saved existing fields, and requires no installed

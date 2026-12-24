@@ -3,6 +3,7 @@ import { portfolioAccounts } from "./portfolio.js";
 import type { Account, BookId, Entry, State } from "./domain.js";
 import { check, id, text, signedCents, timestamp, validDate } from "./validation.js";
 import { parseSignedMoney } from "./money.js";
+import { requireOpenPeriod } from "./period-close.js";
 
 export type PaymentType = "bank" | "card";
 export type AccountChange =
@@ -200,6 +201,7 @@ export function applyAccountCommand(
     const name = text(p.name, "Account name", 100),
       openingDate = validDate(p.openingDate),
       openingCents = parseSignedMoney(text(p.openingBalance, "Opening balance", 30)).toString();
+    requireOpenPeriod(state, bookId, openingDate);
     check(
       !state.accounts.some(
         (a) => a.bookId === bookId && a.name.trim().toLowerCase() === name.trim().toLowerCase(),

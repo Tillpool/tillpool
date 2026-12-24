@@ -348,7 +348,28 @@ test("core audit regressions: paycheck voiding, zero openings, loan interest, ne
   assert.deepEqual(transactionRecords(s).find((r) => r.id === "debt-open-0")?.bookIds, [
     "household",
   ]);
-  s = applyCommand(s, {
+  for (const book of ["all", "household"])
+    assert(
+      exportCsv(s, "transactions", book).includes(
+        `"debt-open-0","2026-01-15","${s.name}","Opening debt (no cash)"`,
+      ),
+    );
+  assert.doesNotMatch(exportCsv(s, "transactions", "business-a"), /debt-open-0/);
+  const opening: Command = {
+    id: "zero-checking",
+    expectedRevision: s.revision,
+    type: "account-create",
+    payload: {
+      bookId: "household",
+      name: "Savings",
+      paymentType: "bank",
+      openingDate: "2026-01-20",
+      openingBalance: "0.00",
+      recordedAt: "2026-02-06T12:00:00.000Z",
+    },
+  };
+  s = applyCommand(s, opening);
+  const close: Command = {
     id: "close-2026-01",
     expectedRevision: s.revision,
     type: "finance-change",
@@ -364,21 +385,34 @@ test("core audit regressions: paycheck voiding, zero openings, loan interest, ne
         checks: ["statements", "documents", "transactions", "balances"],
       },
     },
-  });
+  };
+  s = applyCommand(s, close);
   assert.throws(
     () =>
       applyCommand(s, {
+        ...opening,
         id: "acct-zero-closed",
         expectedRevision: s.revision,
-        type: "account-create",
-        payload: {
-          bookId: "household",
-          name: "Savings",
-          paymentType: "bank",
-          openingDate: "2026-01-20",
-          openingBalance: "0.00",
-          recordedAt: "2026-02-06T12:00:00.000Z",
-        },
+        payload: { ...opening.payload, name: "More Savings" },
+      }),
+    /month is closed/,
+  );
+  // Earlier versions allowed these two records after closing because they have no postings.
+  const retained = structuredClone(s);
+  retained.operations.splice(-2, 0, retained.operations.pop()!);
+  retained.financeEvents.splice(-1, 0, retained.financeEvents.pop()!);
+  assert.doesNotThrow(() => validateState(retained));
+  const closedWithoutDebtOpening = structuredClone(retained);
+  const debtOpening = closedWithoutDebtOpening.financeEvents.pop()!;
+  closedWithoutDebtOpening.operations.splice(-2, 1);
+  closedWithoutDebtOpening.revision--;
+  assert.throws(
+    () =>
+      applyCommand(closedWithoutDebtOpening, {
+        id: debtOpening.id,
+        expectedRevision: closedWithoutDebtOpening.revision,
+        type: "finance-change",
+        payload: { kind: debtOpening.type, value: debtOpening.value },
       }),
     /month is closed/,
   );

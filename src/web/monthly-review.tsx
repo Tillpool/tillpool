@@ -28,8 +28,18 @@ export function MonthlyReviewPage({
   navigate: (route: Route) => void;
   route: Route;
 }) {
-  const [book, setBook] = useState(route.book ?? "household"),
-    [month, setMonth] = useState(route.from?.slice(0, 7) ?? today().slice(0, 7));
+  const routeBook = route.book ?? "household",
+    routeMonth = route.from ? route.from.slice(0, 7) : today().slice(0, 7);
+  const [selection, setSelection] = useState({
+    routeBook,
+    routeMonth,
+    book: routeBook,
+    month: routeMonth,
+  });
+  const book = selection.routeBook === routeBook ? selection.book : routeBook;
+  const month = selection.routeMonth === routeMonth ? selection.month : routeMonth;
+  const setBook = (value: string) => setSelection({ routeBook, routeMonth, book: value, month });
+  const setMonth = (value: string) => setSelection({ routeBook, routeMonth, book, month: value });
   const validBook = state.books.some((b) => b.id === book),
     validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month),
     previous = validMonth ? adjacentReviewMonth(month, -1) : undefined,

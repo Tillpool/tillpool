@@ -10,7 +10,7 @@ import {
   type SecretaryPreparation,
   type SecretaryPreparationResult,
 } from "../shared/secretary-preparations.js";
-import { routeHref } from "./routes.js";
+import { RouteLink } from "./route-link.js";
 import { budgetRolloverLabels } from "./budget-labels.js";
 
 export function secretaryPreparationFeedback(
@@ -186,20 +186,20 @@ export function SecretaryPreparedItems({
             </details>
           )}
         </div>
-        <a
+        <RouteLink
           className="secondary text-button"
-          href={routeHref({
+          route={{
             page: secretaryPreparationPage(prepared),
             secretaryMessage: message.id,
             secretaryDraft: String(index),
-          })}
+          }}
         >
           {saved
             ? "View saved result"
             : result.status === "stale"
               ? "Review changed details"
               : "Review prepared form"}
-        </a>
+        </RouteLink>
       </div>
     );
   });

@@ -2,6 +2,7 @@ import { createWorker, type Worker } from "tesseract.js";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { extractDocument, MAX_IMAGE_PIXELS, type ExtractionOptions } from "../shared/extraction.js";
+import { DomainError } from "../shared/validation.js";
 import type { DocumentRef } from "../shared/workspace.js";
 // PDF.js defaults assume a window/document. This adapter runs in an owner worker.
 class WorkerCanvasFactory {
@@ -108,9 +109,17 @@ self.onmessage = async (event: MessageEvent<{ ref: DocumentRef; blob: Blob; base
       progress: (progress) => self.postMessage({ progress }),
     });
     self.postMessage({ result });
-  } catch {
+  } catch (error) {
+    const known =
+      error instanceof DomainError ||
+      (error instanceof Error &&
+        /50 MB|reading limit|too large|exceeds|encrypted|password|unsupported/i.test(
+          error.message,
+        ));
     self.postMessage({
-      error: "Local document reading failed. Check the cached app files or try the server version.",
+      error: known
+        ? error.message
+        : "Local document reading failed. Check the cached app files or try the server version.",
     });
   }
 };

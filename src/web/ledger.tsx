@@ -6,7 +6,6 @@ import {
   accountBalance,
   bookPaymentBalance,
   money,
-  voidFor,
   type BookId,
   type State,
   type DateRange,
@@ -62,10 +61,13 @@ export function Overview({
       ? requestedBook
       : "all";
   const current = useMemo(() => todaySummary(state, asOf, book), [state, asOf, book]);
-  const range: DateRange =
-    route.from !== undefined || route.through !== undefined
-      ? { from: route.from || undefined, through: route.through || undefined }
-      : defaultRange(preferences, asOf);
+  const range: DateRange = useMemo(
+    () =>
+      route.from !== undefined || route.through !== undefined
+        ? { from: route.from || undefined, through: route.through || undefined }
+        : defaultRange(preferences, asOf),
+    [route.from, route.through, preferences, asOf],
+  );
   useEffect(() => {
     if (route.book !== book || route.from === undefined || route.through === undefined)
       changeRoute(
@@ -82,29 +84,52 @@ export function Overview({
     });
   const end = { through: range.through };
   const books = state.books.filter((b) => book === "all" || b.id === book);
-  const { income, expense } = financialTotals(state, range, book);
-  const rows = filterTransactions(state, transactionRecords(state), {
-    book,
-    ...range,
-    activity: "all",
-    sort: "saved-desc",
-  });
-  const openingDates = new Map(
-    paymentAccounts(state).map((a) => [a.id, openingFor(state, a).date]),
+  const { income, expense } = useMemo(
+    () => financialTotals(state, range, book),
+    [state, range, book],
   );
-  const predatesOpening = state.entries.some(
-    (e) =>
-      (book === "all" || e.bookId === book) &&
-      ["income", "purchase", "transfer", "repayment", "household", "portfolio", "finance"].includes(
-        e.kind,
-      ) &&
-      !voidFor(state, e.linkId) &&
-      e.postings.some((p) => (openingDates.get(p.accountId) ?? "") > e.date),
+  const rows = useMemo(
+    () =>
+      filterTransactions(state, transactionRecords(state), {
+        book,
+        ...range,
+        activity: "all",
+        sort: "saved-desc",
+      }),
+    [state, book, range],
   );
-  const recurringDue = workspaceData(state).recurring.filter(
-    (i) => i.status === "active" && i.nextDate <= asOf && (book === "all" || i.bookId === book),
-  ).length;
-  const overdueInvoices = invoiceReview(state, asOf, book === "all" ? "" : book).overdueCount;
+  const predatesOpening = useMemo(() => {
+    const openingDates = new Map(
+      paymentAccounts(state).map((a) => [a.id, openingFor(state, a).date]),
+    );
+    const voided = new Set(state.voids.map((v) => v.targetId));
+    return state.entries.some(
+      (e) =>
+        (book === "all" || e.bookId === book) &&
+        [
+          "income",
+          "purchase",
+          "transfer",
+          "repayment",
+          "household",
+          "portfolio",
+          "finance",
+        ].includes(e.kind) &&
+        !voided.has(e.linkId) &&
+        e.postings.some((p) => (openingDates.get(p.accountId) ?? "") > e.date),
+    );
+  }, [state, book]);
+  const recurringDue = useMemo(
+    () =>
+      workspaceData(state).recurring.filter(
+        (i) => i.status === "active" && i.nextDate <= asOf && (book === "all" || i.bookId === book),
+      ).length,
+    [state, asOf, book],
+  );
+  const overdueInvoices = useMemo(
+    () => invoiceReview(state, asOf, book === "all" ? "" : book).overdueCount,
+    [state, asOf, book],
+  );
   const transactionRoute: Route = {
     page: "transactions",
     book,
@@ -314,10 +339,7 @@ export function Overview({
             <RouteLink route={{ page: "transfer", book: dailyBook }} navigate={browse}>
               <Icon kind="transfer" size={17} /> Transfer money
             </RouteLink>
-            <RouteLink
-              route={{ page: "reconcile", account: dailyAccount, book: dailyBook }}
-              navigate={browse}
-            >
+            <RouteLink route={{ page: "reconcile", account: dailyAccount }} navigate={browse}>
               <Icon kind="reconcile" size={17} /> Reconcile an account
             </RouteLink>
             <RouteLink

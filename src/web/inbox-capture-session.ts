@@ -31,6 +31,13 @@ export class InboxCaptureSession {
     if (!draft.text.trim() && !draft.files.length)
       throw Error("Write a note or attach a document.");
     if (draft.files.length > 100) throw Error("Choose up to 100 files per item.");
+    if (
+      (draft.instructions.revisionMode === "apply" ||
+        draft.instructions.expenseAccountId ||
+        draft.instructions.incomeAccountId) &&
+      !draft.instructions.text.trim()
+    )
+      throw Error("Write Secretary instructions before enabling automatic filing or corrections.");
     // Validate the whole selection before starting an upload, including later files.
     for (const { file } of draft.files) {
       if (!file.size) throw Error(`“${file.name}” is empty. Remove it or choose another file.`);
@@ -48,6 +55,11 @@ export class InboxCaptureSession {
         }
         refs.push(document);
       }
+      const hasAnyInstructions =
+        draft.instructions.text.trim() ||
+        draft.instructions.targetIds.length > 0 ||
+        draft.instructions.expenseAccountId ||
+        draft.instructions.incomeAccountId;
       const item: IntakeItem = {
         id: crypto.randomUUID(),
         title:
@@ -62,9 +74,7 @@ export class InboxCaptureSession {
         status: "new",
         recordedAt: new Date().toISOString(),
         transactionIds: [],
-        ...(draft.instructions.text.trim() || draft.instructions.targetIds.length
-          ? { instructions: structuredClone(draft.instructions) }
-          : {}),
+        ...(hasAnyInstructions ? { instructions: structuredClone(draft.instructions) } : {}),
       };
       this.pending = {
         signature,

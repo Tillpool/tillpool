@@ -34,6 +34,7 @@ export function useEntryDraft<T extends Record<string, string>>(
     });
   }
   async function prepare() {
+    setStarted(true);
     // Persist retry identity before dispatch, so a lost response cannot create a second entry.
     const ok = await saved.update({
       fields,

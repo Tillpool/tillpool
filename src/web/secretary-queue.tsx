@@ -1,5 +1,5 @@
 import type { SecretaryQueuedTask, SecretaryTaskTiming } from "../shared/secretary-queue.js";
-import { routeHref } from "./routes.js";
+import { RouteLink } from "./route-link.js";
 import { useSecretary } from "./secretary-context.js";
 
 function timingLabel(timing: SecretaryTaskTiming) {
@@ -88,16 +88,15 @@ export function SecretaryQueue() {
                   )}
                   {job.lastRun.messageId && (
                     <p>
-                      <a
-                        className="text-button"
-                        href={routeHref({
+                      <RouteLink
+                        route={{
                           page: "inbox",
                           inboxTab: "messages",
                           secretaryMessage: job.lastRun.messageId,
-                        })}
+                        }}
                       >
                         Open review message
-                      </a>
+                      </RouteLink>
                     </p>
                   )}
                 </div>

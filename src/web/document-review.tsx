@@ -40,7 +40,7 @@ export interface DocumentReviewPanelProps {
   documents: Pick<DocumentStorage, "read" | "local">;
   busy: boolean;
   onPrepare: (proposal: DocumentProposal) => void;
-  onSaveDraft?: ((proposal: DocumentProposal) => void) | undefined;
+  onSaveDraft?: ((proposal: DocumentProposal) => Promise<boolean> | boolean | void) | undefined;
   initialDraftId?: string | undefined;
   onClose: () => void;
   onNext?: (() => void) | undefined;
@@ -95,15 +95,8 @@ export function DocumentReviewPanel(props: DocumentReviewPanelProps) {
     instructions,
     replies: props.item.replies,
     media: documents.map((d) => mediaRecord(props.state, d.id)),
-    draftVersion: props.item.draftControl?.version,
   });
-  return (
-    <ReviewDraft
-      key={JSON.stringify([source, props.initialDraftId])}
-      sourceKey={source}
-      {...props}
-    />
-  );
+  return <ReviewDraft key={source} sourceKey={source} {...props} />;
 }
 function initialReviewState(
   props: Pick<DocumentReviewPanelProps, "item" | "state" | "initialDraftId">,
@@ -163,6 +156,7 @@ function ReviewDraft({
   const controller = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => controller.current?.abort(), []);
   const [error, setError] = useState("");
+  const [saveNotice, setSaveNotice] = useState("");
   const availableDrafts = documentDrafts(item);
   const [activeDraftId, setActiveDraftId] = useState(() => seed.activeDraftId);
   const activeDraft = availableDrafts.find((d) => d.id === activeDraftId);
@@ -257,6 +251,15 @@ function ReviewDraft({
     setSelected(next.proposal.reviewedCandidates);
     setAcknowledged(false);
     setError("");
+    setSaveNotice("");
+  }
+  const [syncedInitialDraft, setSyncedInitialDraft] = useState(initialDraftId);
+  if (initialDraftId !== syncedInitialDraft) {
+    setSyncedInitialDraft(initialDraftId);
+    if (initialDraftId && initialDraftId !== activeDraftId) {
+      const match = availableDrafts.find((d) => d.id === initialDraftId);
+      if (match) loadDraft(match);
+    }
   }
   const businessIncome =
     draft.kind === "income" &&
@@ -270,6 +273,7 @@ function ReviewDraft({
     return candidate.field === "premium" ? "amount" : candidate.field;
   }
   function edit<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
+    setSaveNotice("");
     setDraft((d) => ({
       ...d,
       [key]: value,
@@ -518,10 +522,12 @@ function ReviewDraft({
       setError(e instanceof Error ? e.message : "Check the reviewed fields.");
     }
   }
-  function saveDraft() {
+  async function saveDraft() {
     if (draftChanged || activeDraft?.transactionId || disabled) return;
+    setError("");
+    setSaveNotice("");
     const draftId = activeDraftId || crypto.randomUUID();
-    onSaveDraft?.({
+    const savedProposal: DocumentProposal = {
       ...draft,
       draftId,
       ...(proposal?.questions?.length ? { questions: proposal.questions } : {}),
@@ -530,7 +536,13 @@ function ReviewDraft({
       documentIds: item.documents.map((d) => d.id),
       originalNotes: item.text,
       reviewedCandidates: selected,
-    });
+    };
+    const saved = await onSaveDraft?.(savedProposal);
+    if (saved !== false) {
+      setActiveDraftId(draftId);
+      setLoadedProposal(savedProposal);
+      setSaveNotice("Draft saved for later.");
+    }
   }
   return (
     <section
@@ -1051,6 +1063,7 @@ function ReviewDraft({
                 I checked the fields against the sources and reviewed possible duplicates.
               </label>
               {error && <p role="alert">{error}</p>}
+              {saveNotice && <p role="status">{saveNotice}</p>}
             </fieldset>
             <div className="document-review-draft-actions">
               {!activeDraft?.transactionId && (
@@ -1076,7 +1089,7 @@ function ReviewDraft({
                   className="secondary"
                   type="button"
                   disabled={disabled || !!activeDraft?.transactionId || draftChanged}
-                  onClick={saveDraft}
+                  onClick={() => void saveDraft()}
                 >
                   Save draft for later
                 </button>

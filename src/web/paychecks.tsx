@@ -238,7 +238,14 @@ export function PaychecksPanel({
                   required
                   value={draft.date}
                   onChange={(e) =>
-                    update({ ...draft, date: e.target.value, contributions: [], transactionId: "" })
+                    update({
+                      ...draft,
+                      date: e.target.value,
+                      ...(e.target.value.slice(0, 4) !== draft.date.slice(0, 4)
+                        ? { contributions: [] }
+                        : {}),
+                      transactionId: "",
+                    })
                   }
                 />
               </Field>
@@ -261,7 +268,13 @@ export function PaychecksPanel({
                     inputMode="decimal"
                     required
                     value={draft[key]}
-                    onChange={(e) => update({ ...draft, [key]: e.target.value, transactionId: "" })}
+                    onChange={(e) =>
+                      update({
+                        ...draft,
+                        [key]: e.target.value,
+                        ...(key === "net" ? { transactionId: "" } : {}),
+                      })
+                    }
                   />
                 </Field>
               ))}

@@ -6,7 +6,8 @@ import { TAX_REFERENCES } from "../shared/tax-references.js";
 import { taxRows, type TaxActivity } from "../shared/tax-finance.js";
 import { useSecretary } from "./secretary-context.js";
 import { Field, Icon, download } from "./ui.js";
-import { routeHref, type Route } from "./routes.js";
+import type { Route } from "./routes.js";
+import { RouteLink } from "./route-link.js";
 
 export function TaxReviewReport({ state, report }: { state: State; report: SecretaryTaskReport }) {
   const scope = report.request.taxReview;
@@ -72,7 +73,7 @@ export function TaxReviewReport({ state, report }: { state: State; report: Secre
                 </p>
                 <div className="tax-links">
                   {route && (
-                    <a href={routeHref(route)}>
+                    <RouteLink route={route}>
                       Open{" "}
                       {f.targetType === "media"
                         ? "Storage & media"
@@ -81,7 +82,7 @@ export function TaxReviewReport({ state, report }: { state: State; report: Secre
                           : f.targetType === "transaction"
                             ? "transaction"
                             : "tax records"}
-                    </a>
+                    </RouteLink>
                   )}
                   {f.referenceIds.map((id) => {
                     const ref = TAX_REFERENCES.find((r) => r.id === id);

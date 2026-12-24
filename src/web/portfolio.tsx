@@ -163,7 +163,7 @@ export function OwnershipPage(props: PortfolioPageProps) {
         Household access only. Outside co-owners are name records and receive no login or access.
         Ownership and tax labels are supplied by you.
       </p>
-      <Filter state={state} value={book} set={setBook} />
+      <Filter state={state} value={book} set={setBook} business />
       <Section title="Owners">
         <Details title="Add owner">
           <Form
@@ -730,20 +730,22 @@ export function SharedExpensesPage(props: PortfolioPageProps) {
         <Details title="Record shared expense">
           <ExpenseEditor key={key} props={props} w={w} done={() => setKey(uid())} />
         </Details>
-        {!data.expenses.length && (
-          <p>
-            No shared expenses yet. Choose a payer account and allocate the total across household
-            and business books.
-          </p>
-        )}
-        {data.expenses
-          .filter(
+        {(() => {
+          const visibleExpenses = data.expenses.filter(
             (e) =>
               !book ||
               e.allocations.some((a) => a.bookId === book) ||
               state.accounts.find((a) => a.id === e.fundingAccountId)?.bookId === book,
-          )
-          .map((e) => (
+          );
+          if (!visibleExpenses.length)
+            return (
+              <p>
+                {data.expenses.length
+                  ? "No shared expenses match the selected book."
+                  : "No shared expenses yet. Choose a payer account and allocate the total across household and business books."}
+              </p>
+            );
+          return visibleExpenses.map((e) => (
             <article className="portfolio-record" key={e.id}>
               <h3>
                 {e.payee} · {money(parseMoney(e.total))}
@@ -802,7 +804,8 @@ export function SharedExpensesPage(props: PortfolioPageProps) {
                   </p>
                 ))}
             </article>
-          ))}
+          ));
+        })()}
       </Section>
       {payment && (
         <Section title="Paired bank repayment">
@@ -1359,7 +1362,9 @@ export function ReceivablesPage(
                 <div className="two-col">
                   <Scalar
                     value={v}
-                    set={set}
+                    set={(next) =>
+                      set(next.bookId !== v.bookId ? { ...next, accountId: "" } : next)
+                    }
                     field="bookId"
                     label="Business"
                     options={bookOptions(state, true)}
@@ -1458,8 +1463,12 @@ export function ReceivablesPage(
             </tbody>
           </table>
         </div>
-        {!data.settlements.length && (
-          <p>No settlements recorded. Add one when you have a verified processor payout.</p>
+        {!data.settlements.some((s) => !book || s.bookId === book) && (
+          <p>
+            {data.settlements.length
+              ? "No settlements match the selected book."
+              : "No settlements recorded. Add one when you have a verified processor payout."}
+          </p>
         )}
       </Section>
     </Frame>
@@ -1492,15 +1501,25 @@ export function ForecastPage(props: PortfolioPageProps) {
     () => new Map(goalProgress(state, asOf).map((row) => [row.goal.id, row])),
     [state, asOf],
   );
-  const result = forecast(state, { asOf, days: Number(days), scenario, exclude });
-  const candidates = forecast(state, { asOf, days: Number(days), scenario });
-  const choices = [
-    ...new Map(
-      [...candidates.events, ...candidates.overdue]
-        .filter((e) => e.source !== "recorded")
-        .map((e) => [e.id, e]),
-    ).values(),
-  ];
+  const forecastDays = Number(days);
+  const result = useMemo(
+    () => forecast(state, { asOf, days: forecastDays, scenario, exclude }),
+    [state, asOf, forecastDays, scenario, exclude],
+  );
+  const candidates = useMemo(
+    () => forecast(state, { asOf, days: forecastDays, scenario }),
+    [state, asOf, forecastDays, scenario],
+  );
+  const choices = useMemo(
+    () => [
+      ...new Map(
+        [...candidates.events, ...candidates.overdue]
+          .filter((e) => e.source !== "recorded")
+          .map((e) => [e.id, e]),
+      ).values(),
+    ],
+    [candidates],
+  );
   return (
     <Frame page="forecast" title="Cash forecast & goals" writer={w}>
       <p className="quiet">
@@ -1709,8 +1728,12 @@ export function ForecastPage(props: PortfolioPageProps) {
               </li>
             ))}
         </ul>
-        {!result.overdue.length && (
-          <p>No included estimates due on or before the forecast start.</p>
+        {!result.overdue.some((e) => !book || e.bookId === book) && (
+          <p>
+            {result.overdue.length
+              ? "No overdue estimates match the selected book."
+              : "No included estimates due on or before the forecast start."}
+          </p>
         )}
       </Section>
       <Section title="Cash reserves & goals">

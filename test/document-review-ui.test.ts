@@ -24,7 +24,8 @@ type Element = { type: string | Component; key?: string; props: Props };
 type Component = (props: Props) => Element;
 const hookSlot = "__tillpoolReviewTestHooks";
 const hooks = `data:text/javascript,${encodeURIComponent(`
-  export { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
+  export { createElement, createContext } from ${JSON.stringify(import.meta.resolve("react"))};
+  export const useContext = () => undefined;
   export const useState = (...args) => globalThis.${hookSlot}.useState(...args);
   export const useRef = (...args) => globalThis.${hookSlot}.useRef(...args);
   export const useEffect = (...args) => globalThis.${hookSlot}.useEffect(...args);
@@ -58,6 +59,7 @@ const controls = `data:text/javascript,${encodeURIComponent(`
   export const useSecretary = () => globalThis.__tillpoolSecretaryTestController ?? {enabled: true};
   export const secretaryApi = (...args) => globalThis.__tillpoolSecretaryTestApi(...args);
   export const emptyInstructions = () => ({text: "", targetIds: [], revisionMode: "suggest"});
+  export const hasInstructions = (value) => !!(value && (value.text.trim() || value.targetIds.length > 0 || value.expenseAccountId || value.incomeAccountId));
   export const fileSize = (size) => String(size);
   export const download = () => {throw Error("Unexpected download");};
   export const today = () => "2026-10-19";
@@ -3303,6 +3305,7 @@ test("Secretary references identify exact transactions and distinguish full amou
     else delete globals.window;
   });
   const { SecretaryReferences } = await import(await uiModule("secretary-references.tsx"));
+  const { RouteLink } = await import(await uiModule("route-link.tsx"));
   const state = secretaryAdviceFixture(),
     before = structuredClone(state);
   const r = new Render(SecretaryReferences, {
@@ -3317,10 +3320,16 @@ test("Secretary references identify exact transactions and distinguish full amou
       throw Error("Unexpected inbox navigation");
     },
   });
-  const purchase = one(
-    r.tree,
-    (e) => e.type === "a" && text(e) === "View transaction: Synthetic hosting",
-  );
+  const purchase = new Render(
+    RouteLink,
+    one(
+      r.tree,
+      (e) =>
+        typeof e.type === "function" &&
+        e.type.name === "RouteLink" &&
+        text(e) === "View transaction: Synthetic hosting",
+    ).props,
+  ).tree;
   const route = new URL(purchase.props.href, "https://synthetic.example");
   assert.equal(route.searchParams.get("page"), "transactions");
   assert.equal(route.searchParams.get("record"), "purchase");
@@ -3333,7 +3342,13 @@ test("Secretary references identify exact transactions and distinguish full amou
   const refund = one(r.tree, (e) => e.type === "li" && text(e).includes("Expense refund"));
   assert.match(text(refund), /Full transaction amount: −\$10\.00/);
   assert.match(text(refund), /2026-10-06/);
-  const accounts = one(r.tree, (e) => e.type === "a" && text(e) === "Accounts");
+  const accounts = new Render(
+    RouteLink,
+    one(
+      r.tree,
+      (e) => typeof e.type === "function" && e.type.name === "RouteLink" && text(e) === "Accounts",
+    ).props,
+  ).tree;
   assert.equal(
     new URL(accounts.props.href, "https://synthetic.example").searchParams.get("page"),
     "accounts",
@@ -3404,7 +3419,11 @@ test("Secretary references reflect voids and source disposition while preserving
   r.refresh({ ...r.props, state, items: workspaceData(state).inbox });
   assert.match(text(r.tree), /Voided · Personal expense/);
   assert.match(text(r.tree), /In Trash · Review tests/);
-  assert.equal(elements(r.tree).filter((e) => e.type === "a").length, 1);
+  assert.equal(
+    elements(r.tree).filter((e) => typeof e.type === "function" && e.type.name === "RouteLink")
+      .length,
+    1,
+  );
   assert.deepEqual(state, before);
 });
 

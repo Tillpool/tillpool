@@ -1,6 +1,6 @@
 import { secretaryConversation, secretaryLaterReplies } from "../shared/secretary-conversations.js";
 import type { SecretaryMessage } from "../shared/secretary-messages.js";
-import { routeHref } from "./routes.js";
+import { RouteLink } from "./route-link.js";
 
 export function SecretaryConversation({
   messages,
@@ -21,12 +21,9 @@ export function SecretaryConversation({
             {later.length} later {later.length === 1 ? "message" : "messages"} in this conversation.
             Continue from the latest reply to keep its context.
           </p>
-          <a
-            className="text-button"
-            href={routeHref({ page: "inbox", inboxTab: "messages", secretaryMessage: latest.id })}
-          >
+          <RouteLink route={{ page: "inbox", inboxTab: "messages", secretaryMessage: latest.id }}>
             Open latest reply
-          </a>
+          </RouteLink>
         </div>
       )}
       <details>
@@ -43,16 +40,15 @@ export function SecretaryConversation({
               {message.id === selected.id ? (
                 <strong>{message.title} · Current message</strong>
               ) : (
-                <a
-                  className="text-button"
-                  href={routeHref({
+                <RouteLink
+                  route={{
                     page: "inbox",
                     inboxTab: "messages",
                     secretaryMessage: message.id,
-                  })}
+                  }}
                 >
                   {message.title}
-                </a>
+                </RouteLink>
               )}
               <p className="secretary-instruction-preview">
                 {message.origin.instructions.slice(0, 240)}

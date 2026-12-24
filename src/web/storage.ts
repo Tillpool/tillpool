@@ -31,21 +31,30 @@ function done(t: IDBTransaction): Promise<void> {
   });
 }
 export class BrowserStorage implements Storage {
-  private db: Promise<IDBDatabase>;
-  constructor() {
-    this.db = new Promise((resolve, reject) => {
+  private db?: Promise<IDBDatabase>;
+  private openDb() {
+    return (this.db ??= new Promise((resolve, reject) => {
       const r = indexedDB.open("tillpool-v1", 1);
       r.onupgradeneeded = () => {
         r.result.createObjectStore("datasets", { keyPath: "slotId" });
         r.result.createObjectStore("meta");
       };
       r.onsuccess = () => {
-        r.result.onversionchange = () => r.result.close();
+        r.result.onversionchange = () => {
+          this.db = undefined;
+          r.result.close();
+        };
         resolve(r.result);
       };
-      r.onerror = () => reject(r.error);
-      r.onblocked = () => reject(new Error("Close other Tillpool tabs to open local storage."));
-    });
+      r.onerror = () => {
+        this.db = undefined;
+        reject(r.error);
+      };
+      r.onblocked = () => {
+        this.db = undefined;
+        reject(new Error("Close other Tillpool tabs to open local storage."));
+      };
+    }));
   }
   async load(): Promise<Workspace | null> {
     const workspace = await this.readSnapshot(async (t) => {
@@ -58,7 +67,7 @@ export class BrowserStorage implements Storage {
     return workspace;
   }
   private async readSnapshot<T>(reader: (transaction: IDBTransaction) => Promise<T>): Promise<T> {
-    const db = await this.db,
+    const db = await this.openDb(),
       t = db.transaction(["datasets", "meta"], "readonly"),
       completion = done(t);
     try {
@@ -102,7 +111,7 @@ export class BrowserStorage implements Storage {
     expectedSlot: string | null,
     transform: (current: Workspace | null) => Workspace,
   ): Promise<Workspace> {
-    const db = await this.db,
+    const db = await this.openDb(),
       t = db.transaction(["datasets", "meta"], "readwrite"),
       completion = done(t);
     // All awaits below are IndexedDB requests: keep the transaction alive.
@@ -176,8 +185,16 @@ export class ServiceStorage implements Storage {
         "Could not reach the service. Keep your draft and retry; a saved retry will not post twice.",
       );
     }
-    if (response.status === 401)
-      throw new AuthenticationError("Unlock the service with its access key.");
+    if (response.status === 401) {
+      let message = "Unlock the service with its access key.";
+      try {
+        const parsed = (await response.json()) as { error?: unknown };
+        if (typeof parsed?.error === "string" && parsed.error.trim()) message = parsed.error;
+      } catch {
+        /* Fall back to generic unlock prompt on non-JSON 401. */
+      }
+      throw new AuthenticationError(message);
+    }
     let result: unknown;
     try {
       result = await response.json();

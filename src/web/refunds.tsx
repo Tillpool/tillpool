@@ -1,5 +1,5 @@
 import { useFinanceSubmit } from "./finance-submit.js";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { money, decimal, parseMoney, type State } from "../shared/domain.js";
 import { paymentAccounts } from "../shared/accounts.js";
 import {
@@ -26,19 +26,32 @@ export function RefundsPage({
   navigate: (route: Route) => void;
   route: Route;
 }) {
-  const sources = returnSources(state),
-    [search, setSearch] = useState("");
-  const [selected, setSelected] = useState(route.record ?? ""),
-    source = sources.find((s) => s.id === selected);
-  const active = !!source && !state.voids.some((v) => v.targetId === source.id),
+  const sources = useMemo(() => returnSources(state), [state]);
+  const sourceById = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
+  const voidedIds = useMemo(() => new Set(state.voids.map((v) => v.targetId)), [state.voids]);
+  const [search, setSearch] = useState("");
+  const routeSelected = route.record ?? "";
+  const [selection, setSelection] = useState({ routeSelected, value: routeSelected });
+  const selected = selection.routeSelected === routeSelected ? selection.value : routeSelected;
+  const setSelected = (value: string) => setSelection({ routeSelected, value });
+  const source = sourceById.get(selected);
+  const active = !!source && !voidedIds.has(source.id),
     remaining = source ? source.total - returnedAmount(state, source.id) : 0n;
-  const matches = sources
-    .filter(
-      (s) =>
-        !state.voids.some((v) => v.targetId === s.id) &&
-        `${s.label} ${s.date} ${s.id}`.toLowerCase().includes(search.toLowerCase()),
-    )
-    .sort((a, b) => b.date.localeCompare(a.date) || sources.indexOf(b) - sources.indexOf(a));
+  const matches = useMemo(() => {
+    const needle = search.toLowerCase();
+    const order = new Map(sources.map((s, i) => [s.id, i]));
+    return sources
+      .filter(
+        (s) =>
+          !voidedIds.has(s.id) && `${s.label} ${s.date} ${s.id}`.toLowerCase().includes(needle),
+      )
+      .sort((a, b) => b.date.localeCompare(a.date) || order.get(b.id)! - order.get(a.id)!);
+  }, [sources, voidedIds, search]);
+  const allRefunds = useMemo(() => refunds(state), [state]);
+  const visibleRefunds = useMemo(
+    () => allRefunds.filter((r) => !selected || r.targetId === selected).reverse(),
+    [allRefunds, selected],
+  );
   return (
     <div className="finance-page">
       <div className="page-heading">
@@ -143,46 +156,42 @@ export function RefundsPage({
           <h2>Return history</h2>
         </div>
         <div className="panel-body">
-          {refunds(state)
-            .filter((r) => !selected || r.targetId === selected)
-            .reverse()
-            .map((r) => {
-              const original = sources.find((s) => s.id === r.targetId)!,
-                voided = state.voids.some((v) => v.targetId === r.id);
-              return (
-                <article key={r.id} className="review-card">
-                  <h3>
-                    {r.date} · {original.label} · {money(parseMoney(r.amount))}
-                    {voided ? " · Voided" : ""}
-                  </h3>
-                  <p>{r.reason}</p>
-                  <p className="muted">Allocated return: {returnAllocationLabel(state, r)}</p>
-                  <RouteLink
-                    route={{ page: "transactions", record: r.id, activity: "all" }}
-                    navigate={navigate}
-                  >
-                    View return
-                  </RouteLink>
-                  {!voided &&
-                    original.shares
-                      .filter(
-                        (s) =>
-                          s.bookId !== original.payerBookId &&
-                          refundOwed(state, r.id, s.bookId) > 0n,
-                      )
-                      .map((s) => (
-                        <RefundShare
-                          key={s.bookId}
-                          {...{ state, busy, submit }}
-                          refundId={r.id}
-                          bookId={s.bookId}
-                          payerBookId={original.payerBookId}
-                        />
-                      ))}
-                </article>
-              );
-            })}
-          {!refunds(state).some((r) => !selected || r.targetId === selected) && (
+          {visibleRefunds.map((r) => {
+            const original = sourceById.get(r.targetId)!,
+              voided = voidedIds.has(r.id);
+            return (
+              <article key={r.id} className="review-card">
+                <h3>
+                  {r.date} · {original.label} · {money(parseMoney(r.amount))}
+                  {voided ? " · Voided" : ""}
+                </h3>
+                <p>{r.reason}</p>
+                <p className="muted">Allocated return: {returnAllocationLabel(state, r)}</p>
+                <RouteLink
+                  route={{ page: "transactions", record: r.id, activity: "all" }}
+                  navigate={navigate}
+                >
+                  View return
+                </RouteLink>
+                {!voided &&
+                  original.shares
+                    .filter(
+                      (s) =>
+                        s.bookId !== original.payerBookId && refundOwed(state, r.id, s.bookId) > 0n,
+                    )
+                    .map((s) => (
+                      <RefundShare
+                        key={s.bookId}
+                        {...{ state, busy, submit }}
+                        refundId={r.id}
+                        bookId={s.bookId}
+                        payerBookId={original.payerBookId}
+                      />
+                    ))}
+              </article>
+            );
+          })}
+          {!visibleRefunds.length && (
             <p className="empty-state">
               No returns recorded for {selected ? "this transaction" : "this workspace"}.
             </p>
@@ -298,7 +307,10 @@ function RefundShare({
 }) {
   const writer = useFinanceSubmit(state, submit);
   const owed = refundOwed(state, refundId, bookId),
-    [amount, setAmount] = useState(decimal(owed)),
+    owedText = decimal(owed),
+    [amountDraft, setAmountDraft] = useState({ base: owedText, value: owedText }),
+    amount = amountDraft.base === owedText ? amountDraft.value : owedText,
+    setAmount = (value: string) => setAmountDraft({ base: owedText, value }),
     [date, setDate] = useState(today()),
     [from, setFrom] = useState(paymentAccounts(state, payerBookId, "bank")[0]?.id ?? ""),
     [to, setTo] = useState(paymentAccounts(state, bookId, "bank")[0]?.id ?? "");

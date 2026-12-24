@@ -802,6 +802,7 @@ footer {
 }
 .alert {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   border: 1px solid #b8cbd7;
@@ -821,7 +822,7 @@ footer {
   border-color: #e1bfa7;
   color: #8d4a20;
 }
-.alert button {
+.alert > button:not(.primary):not(.secondary) {
   border: 0;
   background: transparent;
   color: inherit;
@@ -992,13 +993,15 @@ footer {
 @media (max-width: 600px) {
   .topbar {
     height: auto;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
     padding-top: 10px;
     padding-bottom: 10px;
   }
   .topbar > span {
+    flex: 1 1 140px;
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -1495,14 +1498,6 @@ input[type="radio"] {
   }
 }
 @media (max-width: 600px) {
-  .topbar {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-  }
-  .topbar > span {
-    flex: 1;
-  }
   .topbar > div {
     gap: 8px;
   }

@@ -91,9 +91,8 @@ export function SecretaryMessages({
     });
     return () => cancelAnimationFrame(frame);
   }, [messageId, selectedId, selectedMessageId]);
-  const selectedMessages = rows
-    .filter((row) => checked.includes(row.id))
-    .flatMap((row) => row.messages);
+  const selectedRows = visible.filter((row) => checked.includes(row.id));
+  const selectedMessages = selectedRows.flatMap((row) => row.messages);
   const batchTooLarge = selectedMessages.length > 50;
   const locked = busy || reviewing;
   function selectMessage(id: string) {
@@ -125,7 +124,8 @@ export function SecretaryMessages({
         revision++;
         saved++;
       }
-      setChecked([]);
+      const completedRowIds = new Set(selectedRows.map((row) => row.id));
+      setChecked((current) => current.filter((id) => !completedRowIds.has(id)));
       setReviewNotice(
         `${saved} message ${saved === 1 ? "status" : "statuses"} saved. Financial records are unchanged.`,
       );

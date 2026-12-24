@@ -117,8 +117,7 @@ function ShareDialog({ local, close }: { local: boolean; close: () => void }) {
                 hint="Use the same key you enter to unlock this workspace."
               >
                 <input
-                  type="text"
-                  className={showKey ? "" : "share-key-masked"}
+                  type={showKey ? "text" : "password"}
                   autoComplete="off"
                   autoCapitalize="off"
                   autoCorrect="off"

@@ -6,9 +6,9 @@
 }
 .media-metrics > div {
   padding: 1.2rem;
-  border: 1px solid var(--border, var(--line-strong));
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
-  background: var(--panel, #fff);
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -17,10 +17,11 @@
 .media-metrics strong {
   font-size: 1.7rem;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 .media-metrics small,
 .media-metrics span {
-  color: var(--muted, var(--muted));
+  color: var(--muted);
   font-size: 0.85rem;
 }
 .media-details,
@@ -133,6 +134,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   margin: 0.75rem 0;
+  overflow-wrap: anywhere;
 }
 .media-confirm h3 {
   margin: 0;
@@ -264,6 +266,7 @@
 }
 .media-review {
   scroll-margin-top: 1rem;
+  overflow-wrap: anywhere;
 }
 .media-review textarea {
   min-height: 220px;

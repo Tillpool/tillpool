@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { money } from "../shared/money.js";
 import { accountForecast, affordability, type ForecastOptions } from "../shared/forecast.js";
@@ -14,20 +14,24 @@ export function CashPlanning({
   options: ForecastOptions;
   bookFilter: string;
 }) {
-  const projection = accountForecast(state, options);
-  const suggestions = fundingSuggestions(state, options).filter(
-    (r) => !bookFilter || r.bookId === bookFilter,
+  const projection = useMemo(() => accountForecast(state, options), [state, options]);
+  const allSuggestions = useMemo(() => fundingSuggestions(state, options), [state, options]);
+  const suggestions = useMemo(
+    () => allSuggestions.filter((r) => !bookFilter || r.bookId === bookFilter),
+    [allSuggestions, bookFilter],
   );
   const [bookId, setBookId] = useState(state.books[0]?.id ?? "");
   const [accountId, setAccountId] = useState("");
   const [date, setDate] = useState(options.asOf);
+  const effectiveDate =
+    date < options.asOf ? options.asOf : date > projection.end ? projection.end : date;
   const [amount, setAmount] = useState("");
   const [reviewed, setReviewed] = useState(false);
   let preview: ReturnType<typeof affordability> | null = null,
     error = "";
   if (reviewed) {
     try {
-      preview = affordability(state, options, { bookId, accountId, date, amount });
+      preview = affordability(state, options, { bookId, accountId, date: effectiveDate, amount });
     } catch (e) {
       error = e instanceof Error ? e.message : "Review the purchase details.";
     }
@@ -203,7 +207,7 @@ export function CashPlanning({
                 required
                 min={options.asOf}
                 max={projection.end}
-                value={date}
+                value={effectiveDate}
                 onChange={(e) => setDate(e.target.value)}
               />
             </Field>

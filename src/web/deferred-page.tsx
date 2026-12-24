@@ -19,6 +19,7 @@ export function deferredPage<P extends object>(load: () => Promise<ComponentType
     const [view, setView] = useState(() => ({ component, failed: false }));
     const [attempt, setAttempt] = useState(0);
     useEffect(() => {
+      if (component) return;
       let active = true;
       void read().then(
         (loaded) => {

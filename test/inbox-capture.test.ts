@@ -160,3 +160,52 @@ test("file-only capture caps its automatic title and preserves explicit instruct
   instructions.text = "Changed after preparation";
   assert.equal(prepared.item.instructions!.text, "Keep this supporting document for review");
 });
+
+test("filing or auto-apply instructions require non-empty trimmed instructions and retain filing settings", async () => {
+  const session = new InboxCaptureSession();
+  await assert.rejects(
+    session.prepare(
+      draft({
+        instructions: {
+          text: "   ",
+          revisionMode: "suggest",
+          targetIds: [],
+          expenseAccountId: "household.bank",
+        },
+      }),
+      0,
+      noUpload,
+      ignore,
+    ),
+    /Secretary instructions/,
+  );
+  await assert.rejects(
+    session.prepare(
+      draft({
+        instructions: {
+          text: "\n\t",
+          revisionMode: "apply",
+          targetIds: ["tx-1"],
+        },
+      }),
+      0,
+      noUpload,
+      ignore,
+    ),
+    /Secretary instructions/,
+  );
+  const prepared = await session.prepare(
+    draft({
+      instructions: {
+        text: "File verified groceries",
+        revisionMode: "suggest",
+        targetIds: [],
+        expenseAccountId: "household.bank",
+      },
+    }),
+    0,
+    noUpload,
+    ignore,
+  );
+  assert.equal(prepared.item.instructions?.expenseAccountId, "household.bank");
+});

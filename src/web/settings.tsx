@@ -142,6 +142,15 @@ export function SettingsPage({
                         change("defaultBusiness", e.target.value as Preferences["defaultBusiness"])
                       }
                     >
+                      {state &&
+                        state.books.some((b) => b.kind === "business") &&
+                        !state.books.some(
+                          (b) => b.kind === "business" && b.id === preferences.defaultBusiness,
+                        ) && (
+                          <option value={preferences.defaultBusiness} disabled>
+                            Saved business (not in current workspace)
+                          </option>
+                        )}
                       {state?.books
                         .filter((b) => b.kind === "business")
                         .map((b) => (
@@ -150,7 +159,9 @@ export function SettingsPage({
                           </option>
                         ))}
                       {!state?.books.some((b) => b.kind === "business") && (
-                        <option value="business-a">Add a business in Workspace</option>
+                        <option value={preferences.defaultBusiness}>
+                          Add a business in Workspace
+                        </option>
                       )}
                     </select>
                   </Field>
@@ -162,6 +173,13 @@ export function SettingsPage({
                       }
                     >
                       <option value="all">All books</option>
+                      {state &&
+                        preferences.defaultBook !== "all" &&
+                        !state.books.some((b) => b.id === preferences.defaultBook) && (
+                          <option value={preferences.defaultBook} disabled>
+                            Saved book (not in current workspace)
+                          </option>
+                        )}
                       {state?.books.map((b) => (
                         <option key={b.id} value={b.id}>
                           {b.name}

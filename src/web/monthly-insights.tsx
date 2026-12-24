@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { State } from "../shared/domain.js";
 import { money } from "../shared/domain.js";
 import { monthlyInsights } from "../shared/monthly-insights.js";
@@ -15,7 +16,7 @@ export function MonthlyInsights({
   month: string;
   navigate: (route: Route) => void;
 }) {
-  const result = monthlyInsights(state, book, month);
+  const result = useMemo(() => monthlyInsights(state, book, month), [state, book, month]);
   return (
     <section className="panel">
       <div className="panel-heading">

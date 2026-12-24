@@ -42,7 +42,12 @@ interface Controller {
   error: string;
   message: string;
   clearFeedback: () => void;
-  action: (path: string, body: unknown, success: string) => Promise<boolean>;
+  action: (
+    path: string,
+    body: unknown,
+    success: string,
+    options?: { onError?: (message: string) => void },
+  ) => Promise<boolean>;
 }
 const Context = createContext<Controller>({
   enabled: false,
@@ -112,23 +117,34 @@ export function SecretaryProvider({
       clearTimeout(timer);
     };
   }, [slot, setConnectionError]);
-  async function action(path: string, body: unknown, success: string) {
+  async function action(
+    path: string,
+    body: unknown,
+    success: string,
+    options?: { onError?: (message: string) => void },
+  ) {
     if (!slot || running.current) return false;
     running.current = true;
     generation.current++;
     setBusy(true);
-    setError("");
-    setMessage("");
+    if (!options?.onError) {
+      setError("");
+      setMessage("");
+    }
     try {
       const status = await secretaryApi<SecretaryStatus>(path, body);
       if (latest.current.slot !== slot) return false;
       setResult({ slot, status });
       if (status.workspaceRevision !== latest.current.revision) latest.current.onRefresh();
       setConnectionError("");
-      setMessage(success);
+      if (!options?.onError) setMessage(success);
       return true;
     } catch (e) {
-      if (latest.current.slot === slot) setError((e as Error).message);
+      const text = (e as Error).message;
+      if (latest.current.slot === slot) {
+        if (options?.onError) options.onError(text);
+        else setError(text);
+      }
       return false;
     } finally {
       generation.current++;

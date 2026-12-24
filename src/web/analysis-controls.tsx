@@ -123,8 +123,10 @@ export function AnalysisControls({
         }
       } catch (e) {
         if (!controller.signal.aborted) {
-          setError((e as Error).message);
-          setJob(undefined);
+          const message = (e as Error).message;
+          setError(message);
+          if (/expired|unavailable|earlier source/i.test(message)) setJob(undefined);
+          else timer = setTimeout(() => void poll(), 3000);
         }
       }
     }

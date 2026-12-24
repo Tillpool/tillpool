@@ -3,6 +3,7 @@ import { defaultAgentSettings, type AgentSettings, type AgentStatus } from "../s
 import { analysisApi } from "./analysis-controls.js";
 import { Field } from "./ui.js";
 import { ModelSettings, useRunnerModels } from "./model-settings.js";
+import { RouteLink } from "./route-link.js";
 export function AnalysisSettings({
   desktop = false,
   unlocked,
@@ -69,8 +70,8 @@ export function AnalysisSettings({
         </p>
         {!unlocked ? (
           <p>
-            <a href="?page=inbox">Unlock the service</a> to configure host models and document
-            analysis.
+            <RouteLink route={{ page: "inbox" }}>Unlock the service</RouteLink> to configure host
+            models and document analysis.
           </p>
         ) : (
           <form

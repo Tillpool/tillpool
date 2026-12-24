@@ -142,6 +142,7 @@ function Editor<K extends Kind>({
   children,
   onChange,
   stale = false,
+  autoFocus = true,
 }: {
   kind: K;
   initial: WorkspaceValues[K];
@@ -153,15 +154,17 @@ function Editor<K extends Kind>({
   children?: ReactNode;
   onChange?: (value: WorkspaceValues[K]) => void;
   stale?: boolean;
+  autoFocus?: boolean;
 }) {
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
+    if (!autoFocus) return;
     form.current
       ?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
         "input, select, textarea",
       )
       ?.focus();
-  }, []);
+  }, [autoFocus]);
   const [value, setValue] = useState(initial);
   const [originalVersion] = useState(() => writer.version(kind, initial.id));
   const changed = stale || writer.version(kind, initial.id) !== originalVersion;
@@ -1201,6 +1204,7 @@ export function RecurringEditor({
         done={done}
         title="Recurring item"
         stale={stale}
+        autoFocus={false}
         fields={[
           { key: "name", label: "Name" },
           {

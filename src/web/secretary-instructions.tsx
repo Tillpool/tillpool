@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import type { IntakeItem } from "../shared/workspace.js";
 import { personName } from "../shared/workspace.js";
@@ -12,6 +12,14 @@ export const emptyInstructions = (): NonNullable<IntakeItem["instructions"]> => 
   revisionMode: "suggest",
   targetIds: [],
 });
+export const hasInstructions = (value?: IntakeItem["instructions"]) =>
+  !!(
+    value &&
+    (value.text.trim() ||
+      value.targetIds.length > 0 ||
+      value.expenseAccountId ||
+      value.incomeAccountId)
+  );
 export function SecretaryInstructions({
   state,
   value,
@@ -28,14 +36,17 @@ export function SecretaryInstructions({
   personId?: string;
 }) {
   const [search, setSearch] = useState("");
+  const container = useRef<HTMLDetailsElement>(null);
   const { enabled } = useSecretary();
   const targets = revisionTargets(state);
   if (!enabled) return null;
+  const requiresText =
+    value.revisionMode === "apply" || !!value.expenseAccountId || !!value.incomeAccountId;
   return (
-    <details className="secretary-instructions">
+    <details ref={container} className="secretary-instructions">
       <summary>
         Secretary instructions & permissions
-        {value.text.trim() || value.targetIds.length ? " · configured" : ""}
+        {hasInstructions(value) ? " · configured" : ""}
       </summary>
       <p>
         Write your directions here, separately from pasted document text. These instructions take
@@ -50,9 +61,10 @@ export function SecretaryInstructions({
           maxLength={10000}
           value={value.text}
           disabled={disabled}
-          required={
-            value.revisionMode === "apply" || !!value.expenseAccountId || !!value.incomeAccountId
-          }
+          required={requiresText}
+          onInvalid={() => {
+            if (container.current) container.current.open = true;
+          }}
           onChange={(e) => onChange({ ...value, text: e.target.value })}
         />
       </Field>

@@ -3,7 +3,8 @@ import { money, type State } from "../shared/domain.js";
 import { transactionRecords } from "../shared/transactions.js";
 import { SECRETARY_HELP_TOOLS, type SecretaryMessageLink } from "../shared/secretary-messages.js";
 import type { IntakeItem } from "../shared/workspace.js";
-import { PAGES, routeHref } from "./routes.js";
+import { PAGES } from "./routes.js";
+import { RouteLink } from "./route-link.js";
 
 /** Current source details help inspect an answer without rewriting its retained message. */
 export function SecretaryReferences({
@@ -36,12 +37,9 @@ export function SecretaryReferences({
               <li key={key}>
                 {record ? (
                   <>
-                    <a
-                      className="text-button"
-                      href={routeHref({ page: "transactions", record: record.id, activity: "all" })}
-                    >
+                    <RouteLink route={{ page: "transactions", record: record.id, activity: "all" }}>
                       View transaction: {record.description}
-                    </a>
+                    </RouteLink>
                     <p>
                       {record.voided ? "Voided · " : ""}
                       {record.label} · {record.date}
@@ -95,9 +93,7 @@ export function SecretaryReferences({
             <li key={key}>
               {tool ? (
                 <>
-                  <a className="text-button" href={routeHref({ page: tool.id })}>
-                    {tool.label}
-                  </a>
+                  <RouteLink route={{ page: tool.id }}>{tool.label}</RouteLink>
                   <p>{tool.description}</p>
                 </>
               ) : (

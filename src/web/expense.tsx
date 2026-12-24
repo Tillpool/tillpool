@@ -9,6 +9,7 @@ import {
 import type { PersonalExpenseCategory } from "../shared/household.js";
 import { useRef, useState, type FormEvent } from "react";
 import {
+  MAX_RECEIPT_BYTES,
   money,
   parseMoney,
   type BookId,
@@ -119,49 +120,52 @@ export function ExpenseForm({
   async function post(e: FormEvent) {
     e.preventDefault();
     setFileError("");
+    let command: Command;
     try {
-      const ok = await submit(async () => {
-        if (!pending.current) {
-          const requestId = await entryDraft.prepare();
-          const common = {
-            date: draft.date,
-            payee: draft.payee,
-            memo: draft.memo,
-            fundingAccountId: draft.fundingAccountId,
-            ...(file ? { receipt: await makeReceipt(file, crypto.randomUUID()) } : {}),
-          };
-          pending.current = household
-            ? {
-                id: requestId,
-                expectedRevision: state.revision,
-                type: "personal-expense",
-                payload: {
-                  ...common,
-                  amount: draft.total,
-                  category: draft.category as PersonalExpenseCategory,
-                },
-              }
-            : {
-                id: requestId,
-                expectedRevision: state.revision,
-                type: "purchase",
-                payload: {
-                  ...common,
-                  bookId: draft.bookId,
-                  total: draft.total,
-                  businessPercent: draft.businessPercent,
-                  category: draft.category as Category,
-                },
-              };
-        }
-        return { ...pending.current, expectedRevision: state.revision };
-      });
-      if (ok) {
-        await entryDraft.clear();
-        done();
+      if (file && file.size > MAX_RECEIPT_BYTES)
+        throw new Error("Receipt must be no larger than 2 MB.");
+      if (!pending.current) {
+        const requestId = await entryDraft.prepare();
+        const common = {
+          date: draft.date,
+          payee: draft.payee,
+          memo: draft.memo,
+          fundingAccountId: draft.fundingAccountId,
+          ...(file ? { receipt: await makeReceipt(file, crypto.randomUUID()) } : {}),
+        };
+        pending.current = household
+          ? {
+              id: requestId,
+              expectedRevision: state.revision,
+              type: "personal-expense",
+              payload: {
+                ...common,
+                amount: draft.total,
+                category: draft.category as PersonalExpenseCategory,
+              },
+            }
+          : {
+              id: requestId,
+              expectedRevision: state.revision,
+              type: "purchase",
+              payload: {
+                ...common,
+                bookId: draft.bookId,
+                total: draft.total,
+                businessPercent: draft.businessPercent,
+                category: draft.category as Category,
+              },
+            };
       }
+      command = { ...pending.current, expectedRevision: state.revision };
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "Unable to read receipt.");
+      return;
+    }
+    const ok = await submit(command);
+    if (ok) {
+      await entryDraft.clear();
+      done();
     }
   }
   const suggestion = merchantSuggestion(state, "expense", draft.bookId, draft.payee);
@@ -209,6 +213,46 @@ export function ExpenseForm({
           <button type="button" className="text-button" onClick={discard}>
             Dismiss saved draft
           </button>
+          {entryDraft.saved.warning && (
+            <div role="alert">
+              <p>{entryDraft.saved.warning}</p>
+              {entryDraft.saved.conflict ? (
+                <div className="heading-actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void entryDraft.saved.resolveConflict(true)}
+                  >
+                    Keep this tab's draft
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      void entryDraft.loadSaved().then((ok) => {
+                        if (ok) {
+                          pending.current = null;
+                          setFile(null);
+                          setFileError("");
+                          if (receiptInput.current) receiptInput.current.value = "";
+                        }
+                      })
+                    }
+                  >
+                    Load saved draft
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => void entryDraft.saved.retry()}
+                >
+                  Retry saving draft
+                </button>
+              )}
+            </div>
+          )}
         </section>
       ) : (
         <EntryDraftNotice

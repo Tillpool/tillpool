@@ -15,7 +15,11 @@ import {
 import { DocumentReviewPanel, type DocumentProposal } from "./document-review.js";
 import { intakeDraft, secretaryCanProcess } from "../shared/secretary.js";
 import { documentDrafts, revisionTargets } from "../shared/document-transactions.js";
-import { SecretaryInstructions, emptyInstructions } from "./secretary-instructions.js";
+import {
+  SecretaryInstructions,
+  emptyInstructions,
+  hasInstructions,
+} from "./secretary-instructions.js";
 import { ReviewRulesPanel } from "./review-rules.js";
 import { SecretaryPanel, queueSecretaryItem } from "./secretary.js";
 import { useSecretary } from "./secretary-context.js";
@@ -111,7 +115,8 @@ export function InboxPage({
     [statusMessage, setStatusMessage] = useState("");
   const capturePanel = useRef<HTMLDetailsElement>(null),
     library = useRef<HTMLElement>(null),
-    undoCommand = useRef<Command | null>(null);
+    undoCommand = useRef<Command | null>(null),
+    saveDraftPending = useRef<{ signature: string; command: Command } | null>(null);
   function openCapture() {
     onSectionChange?.(undefined);
     onReview("");
@@ -404,20 +409,34 @@ export function InboxPage({
             onSaveDraft={async (proposal) => {
               const drafts = documentDrafts(reviewItem);
               const entry = { id: proposal.draftId!, proposal, transactionId: "" };
-              const value = {
-                ...reviewItem,
-                draftControl: { version: crypto.randomUUID(), owner: "user" as const },
-                drafts: drafts.some((d) => d.id === entry.id)
-                  ? drafts.map((d) => (d.id === entry.id ? entry : d))
-                  : [...drafts, entry],
-              };
+              const signature = canonical([reviewItem.id, entry]);
+              if (saveDraftPending.current?.signature !== signature) {
+                const value = {
+                  ...reviewItem,
+                  draftControl: { version: crypto.randomUUID(), owner: "user" as const },
+                  drafts: drafts.some((d) => d.id === entry.id)
+                    ? drafts.map((d) => (d.id === entry.id ? entry : d))
+                    : [...drafts, entry],
+                };
+                saveDraftPending.current = {
+                  signature,
+                  command: {
+                    id: crypto.randomUUID(),
+                    expectedRevision: state.revision,
+                    type: "workspace-change",
+                    payload: { kind: "intake", value },
+                  },
+                };
+              }
               const ok = await submit({
-                id: crypto.randomUUID(),
+                ...saveDraftPending.current.command,
                 expectedRevision: state.revision,
-                type: "workspace-change",
-                payload: { kind: "intake", value },
               });
-              if (ok) setSelectedDraft({ itemId: reviewItem.id, draftId: proposal.draftId! });
+              if (ok) {
+                saveDraftPending.current = null;
+                setSelectedDraft({ itemId: reviewItem.id, draftId: proposal.draftId! });
+              }
+              return ok;
             }}
           />
         )}
@@ -1010,35 +1029,31 @@ function InboxItem({
             >
               {editing ? "Continue editing in Source" : "Edit instructions & permissions"}
             </button>
-            {!item.instructions?.text.trim() && !item.instructions?.targetIds.length && (
+            {!hasInstructions(item.instructions) && (
               <p className="quiet">No instructions have been added for this item.</p>
             )}
-            {item.instructions &&
-              (item.instructions.text.trim() ||
-                item.instructions.targetIds.length > 0 ||
-                item.instructions.expenseAccountId ||
-                item.instructions.incomeAccountId) && (
-                <div className="planning-note">
-                  <strong>Secretary instructions</strong>
-                  <p className="intake-text">{item.instructions.text}</p>
-                  <p className="quiet">
-                    {item.instructions.expenseAccountId
-                      ? "File verified expenses"
-                      : "Expenses need review"}{" "}
-                    ·{" "}
-                    {item.instructions.incomeAccountId
-                      ? item.instructions.incomeFeesAllowed
-                        ? "File income with processing fees"
-                        : "File income receipts without fees"
-                      : "Income needs review"}{" "}
-                    · {item.instructions.targetIds.length} selected existing transaction
-                    {item.instructions.targetIds.length === 1 ? "" : "s"} ·{" "}
-                    {item.instructions.revisionMode === "apply"
-                      ? "Verified revisions may be applied automatically"
-                      : "Revisions require your review"}
-                  </p>
-                </div>
-              )}
+            {item.instructions && hasInstructions(item.instructions) && (
+              <div className="planning-note">
+                <strong>Secretary instructions</strong>
+                <p className="intake-text">{item.instructions.text}</p>
+                <p className="quiet">
+                  {item.instructions.expenseAccountId
+                    ? "File verified expenses"
+                    : "Expenses need review"}{" "}
+                  ·{" "}
+                  {item.instructions.incomeAccountId
+                    ? item.instructions.incomeFeesAllowed
+                      ? "File income with processing fees"
+                      : "File income receipts without fees"
+                    : "Income needs review"}{" "}
+                  · {item.instructions.targetIds.length} selected existing transaction
+                  {item.instructions.targetIds.length === 1 ? "" : "s"} ·{" "}
+                  {item.instructions.revisionMode === "apply"
+                    ? "Verified revisions may be applied automatically"
+                    : "Revisions require your review"}
+                </p>
+              </div>
+            )}
           </div>
         )}
         <div hidden={tab !== "work"}>
@@ -1212,38 +1227,54 @@ function InboxItem({
                 className="secondary"
                 disabled={busy || editing || documentDrafts(item).length >= 50}
                 onClick={async () => {
-                  pendingRef.current = null;
-                  const draftId = crypto.randomUUID();
-                  const proposal = {
-                    ...intakeDraft(
-                      {
-                        ...item,
-                        drafts: undefined,
-                        preparation: undefined,
-                        review: undefined,
-                        text: "",
-                      },
-                      state,
-                    ),
-                    draftId,
-                    sourceItemId: item.id,
-                    originalNotes: item.text,
-                    documentIds: item.documents.map((d) => d.id),
-                    memo: "",
-                  };
-                  const value = {
-                    ...item,
-                    status: "new" as const,
-                    draftControl: { version: crypto.randomUUID(), owner: "user" as const },
-                    drafts: [...documentDrafts(item), { id: draftId, proposal, transactionId: "" }],
-                  };
-                  const ok = await submit({
-                    id: crypto.randomUUID(),
-                    expectedRevision: state.revision,
-                    type: "workspace-change",
-                    payload: { kind: "intake", value },
-                  });
-                  if (ok) onReview(value, draftId);
+                  const signature = canonical([item.id, documentDrafts(item).length, "add-draft"]);
+                  if (
+                    pendingRef.current?.type !== "workspace-change" ||
+                    pendingRef.current.payload.kind !== "intake" ||
+                    !pendingRef.current.id.startsWith(`add:${signature.slice(0, 16)}:`)
+                  ) {
+                    const draftId = crypto.randomUUID();
+                    const proposal = {
+                      ...intakeDraft(
+                        {
+                          ...item,
+                          drafts: undefined,
+                          preparation: undefined,
+                          review: undefined,
+                          text: "",
+                        },
+                        state,
+                      ),
+                      draftId,
+                      sourceItemId: item.id,
+                      originalNotes: item.text,
+                      documentIds: item.documents.map((d) => d.id),
+                      memo: "",
+                    };
+                    const value = {
+                      ...item,
+                      status: "new" as const,
+                      draftControl: { version: crypto.randomUUID(), owner: "user" as const },
+                      drafts: [
+                        ...documentDrafts(item),
+                        { id: draftId, proposal, transactionId: "" },
+                      ],
+                    };
+                    pendingRef.current = {
+                      id: `add:${signature.slice(0, 16)}:${crypto.randomUUID()}`,
+                      expectedRevision: state.revision,
+                      type: "workspace-change",
+                      payload: { kind: "intake", value },
+                    };
+                  }
+                  const command = pendingRef.current;
+                  const value = command.payload.value as IntakeItem;
+                  const draftId = documentDrafts(value).at(-1)!.id;
+                  const ok = await submit({ ...command, expectedRevision: state.revision });
+                  if (ok) {
+                    pendingRef.current = null;
+                    onReview(value, draftId);
+                  }
                 }}
               >
                 <Icon kind="plus" size={16} /> Add transaction

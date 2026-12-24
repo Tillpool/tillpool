@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { workspaceData } from "../shared/workspace.js";
 import type { DocumentReviewRule } from "../shared/document-review.js";
 import type { State, Command } from "../shared/domain.js";
+import { canonical } from "../shared/validation.js";
 import { Field, type Submission } from "./ui.js";
 export function ReviewRulesPanel({
   state,
@@ -16,31 +17,38 @@ export function ReviewRulesPanel({
   const [draft, setDraft] = useState<DocumentReviewRule | null>(null),
     [message, setMessage] = useState(""),
     [saving, setSaving] = useState(false);
-  const pending = useRef<Command | null>(null),
+  const pending = useRef<{ key: string; command: Command } | null>(null),
     lock = useRef(false);
-  async function save(rule: DocumentReviewRule) {
+  async function save(rule: DocumentReviewRule, fromDraft: boolean) {
     if (lock.current) return;
     lock.current = true;
     setSaving(true);
     setMessage("");
     try {
-      pending.current ??= {
-        id: crypto.randomUUID(),
-        expectedRevision: state.revision,
-        type: "workspace-change",
-        payload: {
-          kind: "review-rule",
-          value: {
-            ...rule,
-            match: rule.match.trim(),
-            payee: rule.payee.trim(),
-            category: rule.category.trim(),
-          },
-        },
+      const normalized: DocumentReviewRule = {
+        ...rule,
+        match: rule.match.trim(),
+        payee: rule.payee.trim(),
+        category: rule.category.trim(),
       };
-      if (await submit({ ...pending.current, expectedRevision: state.revision })) {
+      const key = canonical(normalized);
+      if (pending.current?.key !== key) {
+        pending.current = {
+          key,
+          command: {
+            id: crypto.randomUUID(),
+            expectedRevision: state.revision,
+            type: "workspace-change",
+            payload: {
+              kind: "review-rule",
+              value: normalized,
+            },
+          },
+        };
+      }
+      if (await submit({ ...pending.current.command, expectedRevision: state.revision })) {
         pending.current = null;
-        setDraft(null);
+        if (fromDraft) setDraft(null);
         setMessage("Review rule saved.");
       } else setMessage("Could not save. Your rule is kept for retry.");
     } catch (e) {
@@ -61,7 +69,7 @@ export function ReviewRulesPanel({
       </p>
       <button
         className="secondary"
-        disabled={disabled}
+        disabled={disabled || draft !== null}
         onClick={() => {
           pending.current = null;
           setDraft({
@@ -82,7 +90,7 @@ export function ReviewRulesPanel({
           className="planning-editor"
           onSubmit={(e) => {
             e.preventDefault();
-            void save(draft);
+            void save(draft, true);
           }}
         >
           <fieldset disabled={disabled}>
@@ -100,7 +108,6 @@ export function ReviewRulesPanel({
                     required={key === "match"}
                     value={draft[key]}
                     onChange={(e) => {
-                      pending.current = null;
                       setDraft({ ...draft, [key]: e.target.value });
                     }}
                   />
@@ -110,7 +117,6 @@ export function ReviewRulesPanel({
                 <select
                   value={draft.kind}
                   onChange={(e) => {
-                    pending.current = null;
                     setDraft({ ...draft, kind: e.target.value as DocumentReviewRule["kind"] });
                   }}
                 >
@@ -149,7 +155,7 @@ export function ReviewRulesPanel({
             <div className="planning-actions">
               <button
                 className="secondary small"
-                disabled={disabled}
+                disabled={disabled || draft !== null}
                 onClick={() => {
                   pending.current = null;
                   setDraft(r);
@@ -159,10 +165,9 @@ export function ReviewRulesPanel({
               </button>
               <button
                 className="secondary small"
-                disabled={disabled}
+                disabled={disabled || draft !== null}
                 onClick={() => {
-                  pending.current = null;
-                  void save({ ...r, enabled: !r.enabled });
+                  void save({ ...r, enabled: !r.enabled }, false);
                 }}
               >
                 {r.enabled ? "Disable" : "Enable"}

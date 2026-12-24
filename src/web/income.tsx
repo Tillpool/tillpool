@@ -99,19 +99,24 @@ export function IncomeForm({
   function change(key: keyof typeof draft, value: string) {
     if (key === "bookId") onBookChange(value);
     pending.current = null;
+    const nextCategory =
+      key === "bookId"
+        ? categoryNames(state, value === "household" ? "household-income" : "business-income")[0]!
+        : key === "category"
+          ? value
+          : draft.category;
     entryDraft.change({
       ...draft,
       [key]: value,
-      ...(key === "category" && value === "Take-home pay" && draft.recipient === "household"
+      ...(nextCategory === "Take-home pay" &&
+      (key === "category" || (key === "bookId" && value === "household")) &&
+      draft.recipient === "household"
         ? { recipient: "" as const }
         : {}),
       ...(key === "bookId"
         ? {
             destinationAccountId: `${value}.bank`,
-            category: categoryNames(
-              state,
-              value === "household" ? "household-income" : "business-income",
-            )[0]!,
+            category: nextCategory,
             fees: "0.00",
           }
         : {}),
@@ -130,54 +135,55 @@ export function IncomeForm({
   async function post(e: FormEvent) {
     e.preventDefault();
     setFileError("");
+    let command: Command;
     try {
-      const ok = await submit(async () => {
-        if (file && file.size > MAX_RECEIPT_BYTES)
-          throw new Error("Evidence must be no larger than 2 MB.");
-        if (!pending.current) {
-          const requestId = await entryDraft.prepare();
-          const common = {
-            date: draft.date,
-            payer: draft.payer,
-            memo: draft.memo,
-            reference: draft.reference,
-            destinationAccountId: draft.destinationAccountId,
-            ...(file ? { receipt: await makeReceipt(file, crypto.randomUUID()) } : {}),
-          };
-          pending.current = household
-            ? {
-                id: requestId,
-                expectedRevision: state.revision,
-                type: "household-income",
-                payload: {
-                  ...common,
-                  amount: draft.gross,
-                  category: draft.category as HouseholdIncomeCategory,
-                  recipient: draft.recipient as BookId,
-                },
-              }
-            : {
-                id: requestId,
-                expectedRevision: state.revision,
-                type: "income",
-                payload: {
-                  ...common,
-                  bookId: draft.bookId,
-                  gross: draft.gross,
-                  fees: draft.fees,
-                  category: draft.category as IncomeCategory,
-                  channel: draft.channel,
-                },
-              };
-        }
-        return { ...pending.current, expectedRevision: state.revision };
-      });
-      if (ok) {
-        await entryDraft.clear();
-        done();
+      if (file && file.size > MAX_RECEIPT_BYTES)
+        throw new Error("Evidence must be no larger than 2 MB.");
+      if (!pending.current) {
+        const requestId = await entryDraft.prepare();
+        const common = {
+          date: draft.date,
+          payer: draft.payer,
+          memo: draft.memo,
+          reference: draft.reference,
+          destinationAccountId: draft.destinationAccountId,
+          ...(file ? { receipt: await makeReceipt(file, crypto.randomUUID()) } : {}),
+        };
+        pending.current = household
+          ? {
+              id: requestId,
+              expectedRevision: state.revision,
+              type: "household-income",
+              payload: {
+                ...common,
+                amount: draft.gross,
+                category: draft.category as HouseholdIncomeCategory,
+                recipient: draft.recipient as BookId,
+              },
+            }
+          : {
+              id: requestId,
+              expectedRevision: state.revision,
+              type: "income",
+              payload: {
+                ...common,
+                bookId: draft.bookId,
+                gross: draft.gross,
+                fees: draft.fees,
+                category: draft.category as IncomeCategory,
+                channel: draft.channel,
+              },
+            };
       }
+      command = { ...pending.current, expectedRevision: state.revision };
     } catch (error) {
       setFileError(error instanceof Error ? error.message : "Unable to read evidence.");
+      return;
+    }
+    const ok = await submit(command);
+    if (ok) {
+      await entryDraft.clear();
+      done();
     }
   }
   const suggestion = merchantSuggestion(state, "income", draft.bookId, draft.payer);
@@ -242,6 +248,46 @@ export function IncomeForm({
           <button type="button" className="text-button" onClick={discard}>
             Dismiss saved draft
           </button>
+          {entryDraft.saved.warning && (
+            <div role="alert">
+              <p>{entryDraft.saved.warning}</p>
+              {entryDraft.saved.conflict ? (
+                <div className="heading-actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void entryDraft.saved.resolveConflict(true)}
+                  >
+                    Keep this tab's draft
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      void entryDraft.loadSaved().then((ok) => {
+                        if (ok) {
+                          pending.current = null;
+                          setFile(null);
+                          setFileError("");
+                          if (evidenceInput.current) evidenceInput.current.value = "";
+                        }
+                      })
+                    }
+                  >
+                    Load saved draft
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => void entryDraft.saved.retry()}
+                >
+                  Retry saving draft
+                </button>
+              )}
+            </div>
+          )}
         </section>
       ) : (
         <EntryDraftNotice

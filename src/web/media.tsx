@@ -476,6 +476,8 @@ export function MediaPage({
           onSubmit={(e) => {
             e.preventDefault();
             setConfirm(undefined);
+            setError("");
+            setNotice("");
             void (async () => {
               setBusy(true);
               try {
@@ -663,7 +665,7 @@ export function MediaPage({
           <div className="media-bulk">
             <button
               className="secondary"
-              disabled={blocked || !chosen.length}
+              disabled={blocked || !chosen.length || (documents.local && chosen.length > 1)}
               onClick={() => void perform("protect")}
             >
               <Icon kind="shield" />
@@ -671,7 +673,7 @@ export function MediaPage({
             </button>
             <button
               className="secondary"
-              disabled={blocked || !chosen.length}
+              disabled={blocked || !chosen.length || (documents.local && chosen.length > 1)}
               onClick={() => setConfirm("unprotect")}
             >
               Remove protection
@@ -680,7 +682,7 @@ export function MediaPage({
               <>
                 <button
                   className="secondary"
-                  disabled={blocked || !chosen.length}
+                  disabled={blocked || !chosen.length || (documents.local && chosen.length > 1)}
                   onClick={() => void perform("restore")}
                 >
                   Restore originals
@@ -698,7 +700,7 @@ export function MediaPage({
               <>
                 <button
                   className="secondary"
-                  disabled={blocked || !chosen.length}
+                  disabled={blocked || !chosen.length || (documents.local && chosen.length > 1)}
                   onClick={() => void perform("ocr")}
                 >
                   <Icon kind="scan" />
@@ -721,6 +723,11 @@ export function MediaPage({
                 </button>
               </>
             )}
+            {documents.local && chosen.length > 1 && (
+              <p className="quiet">
+                Select one document at a time for local protection and reading.
+              </p>
+            )}
           </div>
         )}
         {confirm && (
@@ -742,6 +749,15 @@ export function MediaPage({
                 <div className="media-preset">
                   <Field label="Preset">
                     <select
+                      value={
+                        dimension === 2048 && quality === 80
+                          ? "readable"
+                          : dimension === 1280 && quality === 65
+                            ? "small"
+                            : dimension === 4096 && quality === 90
+                              ? "detail"
+                              : "custom"
+                      }
                       onChange={(e) => {
                         if (e.target.value === "readable") {
                           setDimension(2048);
@@ -749,7 +765,7 @@ export function MediaPage({
                         } else if (e.target.value === "small") {
                           setDimension(1280);
                           setQuality(65);
-                        } else {
+                        } else if (e.target.value === "detail") {
                           setDimension(4096);
                           setQuality(90);
                         }
@@ -758,6 +774,9 @@ export function MediaPage({
                       <option value="readable">Readable documents</option>
                       <option value="small">Small copies</option>
                       <option value="detail">More detail</option>
+                      <option value="custom" disabled>
+                        Custom settings
+                      </option>
                     </select>
                   </Field>
                   <Field label="Maximum dimension">
@@ -1052,7 +1071,7 @@ export function MediaPage({
             <button
               className="secondary"
               onClick={() =>
-                void documents.download(review.document).catch((e) => setError(e.message))
+                void documents.download(review.document).catch((e) => setReviewError(e.message))
               }
             >
               Download original to compare

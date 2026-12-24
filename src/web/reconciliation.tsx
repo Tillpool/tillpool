@@ -1,5 +1,5 @@
 import { rowStatus, importDecisions } from "../shared/imports.js";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   accountBalance,
   money,
@@ -36,8 +36,9 @@ export function ReconciliationPage({
   route: Route;
   navigate: (route: Route) => void;
 }) {
-  const accounts = paymentAccounts(state);
+  const accounts = useMemo(() => paymentAccounts(state), [state]);
   const accountId = route.account ?? "household.bank";
+  const validAccount = accounts.some((account) => account.id === accountId);
   const [through, setThrough] = useState(route.through || today()),
     [ending, setEnding] = useState(initial?.endingBalance ?? "");
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initial?.entryIds ?? [])),
@@ -45,7 +46,47 @@ export function ReconciliationPage({
     [pendingId, setPendingId] = useState<string | null>(null),
     [detailsId, setDetailsId] = useState<string | null>(null);
   const pending = useRef<Command | null>(null);
-  if (!accounts.some((account) => account.id === accountId))
+  const statementData = useMemo(() => {
+    if (!validAccount)
+      return {
+        entries: [] as ReturnType<typeof statementEntries>,
+        bookBalance: null as bigint | null,
+      };
+    try {
+      return {
+        entries: statementEntries(state, accountId, through),
+        bookBalance: accountBalance(state, accountId, { through }),
+      };
+    } catch {
+      return {
+        entries: [] as ReturnType<typeof statementEntries>,
+        bookBalance: null as bigint | null,
+      };
+    }
+  }, [state, validAccount, accountId, through]);
+  const pendingImports = useMemo(() => {
+    if (!validAccount) return 0;
+    const importReviews = importDecisions(state);
+    return state.imports
+      .filter((b) => b.accountId === accountId)
+      .reduce(
+        (count, b) =>
+          count +
+          b.rows.filter(
+            (r) =>
+              (!r.date || r.date <= through) &&
+              ["pending", "rejected", "conflict", "duplicate"].includes(
+                rowStatus(state, b, r, importReviews).kind,
+              ),
+          ).length,
+        0,
+      );
+  }, [state, validAccount, accountId, through]);
+  const active = useMemo(
+    () => (validAccount ? activeReconciliations(state, accountId) : []),
+    [state, validAccount, accountId],
+  );
+  if (!validAccount)
     return (
       <>
         <div className="page-heading">
@@ -76,14 +117,7 @@ export function ReconciliationPage({
     );
   const a = paymentAccount(state, accountId),
     start = statementStart(state, a);
-  let entries: ReturnType<typeof statementEntries> = [],
-    bookBalance: bigint | null = null;
-  try {
-    entries = statementEntries(state, accountId, through);
-    bookBalance = accountBalance(state, accountId, { through });
-  } catch {
-    /* Incomplete date. */
-  }
+  const { entries, bookBalance } = statementData;
   const chosen = entries.filter((e) => selected.has(e.id)),
     cleared = BigInt(start.cents) + chosen.reduce((sum, e) => sum + paymentMovement(a, e), 0n);
   const uncleared = entries
@@ -126,23 +160,7 @@ export function ReconciliationPage({
       setEnding("");
     }
   }
-  const importReviews = importDecisions(state);
-  const pendingImports = state.imports
-    .filter((b) => b.accountId === accountId)
-    .reduce(
-      (count, b) =>
-        count +
-        b.rows.filter(
-          (r) =>
-            (!r.date || r.date <= through) &&
-            ["pending", "rejected", "conflict", "duplicate"].includes(
-              rowStatus(state, b, r, importReviews).kind,
-            ),
-        ).length,
-      0,
-    );
-  const active = activeReconciliations(state, a.id),
-    latest = active.at(-1);
+  const latest = active.at(-1);
   return (
     <>
       <div className="page-heading">

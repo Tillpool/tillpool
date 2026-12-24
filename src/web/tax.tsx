@@ -382,6 +382,16 @@ function TaxEditor({
     : [];
   const selected = records.find((r) => r.id === draft.transactionId);
   function source(transactionId: string, requestedBook?: string) {
+    if (!transactionId) {
+      setDraft((d) => ({
+        ...d,
+        transactionId: "",
+        sourceBookId: "",
+        sourceFingerprint: "",
+        status: d.status === "excluded" ? "excluded" : "draft",
+      }));
+      return;
+    }
     const record = transactionRecords(state).find((r) => r.id === transactionId);
     const book =
       requestedBook ??

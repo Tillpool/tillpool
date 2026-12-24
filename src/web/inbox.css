@@ -847,9 +847,11 @@
 }
 @media (max-width: 600px) {
   .inbox-detail-nav {
-    grid-template-columns: 0.9fr 0.9fr 1.3fr 0.9fr;
+    display: flex;
+    flex-wrap: wrap;
   }
   .inbox-detail-nav button {
+    flex: 1 1 auto;
     white-space: nowrap;
   }
   .inbox-detail-nav button span {

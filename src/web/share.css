@@ -87,9 +87,6 @@
   color: var(--sand-ink);
   font-size: 12px;
 }
-.share-key-masked {
-  -webkit-text-security: disc;
-}
 .share-access-actions {
   display: flex;
   flex-wrap: wrap;

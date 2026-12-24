@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import type { Workspace } from "../shared/domain.js";
+import { fragmentRoutes } from "../shared/route-location.js";
 import { DATA_EDITIONS, transferSummary, type DataEdition } from "../shared/data-transfer.js";
 import { createOwnershipArchive } from "../shared/ownership-archive.js";
 import { DocumentStorage, fileSize } from "./documents.js";
@@ -51,8 +52,26 @@ export function DataTransferGuide({
           originals together.
         </p>
         <div className="transfer-shortcuts">
-          <a href="#save-complete-copy">Save a complete copy</a>
-          <a href="#restore-complete-copy">Restore a copy</a>
+          {(
+            [
+              ["save-complete-copy", "Save a complete copy"],
+              ["restore-complete-copy", "Restore a copy"],
+            ] as const
+          ).map(([targetId, label]) => (
+            <a
+              key={targetId}
+              href={`#${targetId}`}
+              onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                if (!fragmentRoutes) return;
+                event.preventDefault();
+                const section = document.getElementById(targetId);
+                section?.scrollIntoView();
+                section?.focus?.({ preventScroll: true });
+              }}
+            >
+              {label}
+            </a>
+          ))}
         </div>
         <details className="transfer-instructions">
           <summary>Steps for moving your workspace</summary>

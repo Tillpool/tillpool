@@ -1,5 +1,5 @@
 import { categoryNames, workspaceData } from "../shared/workspace.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   decimal,
   money,
@@ -48,11 +48,10 @@ export function ImportEditor({
     panel.current?.focus({ preventScroll: true });
   }, []);
   const account = state.accounts.find((a) => a.id === batch.accountId)!;
-  const candidates = candidateEntries(
-    state,
-    batch,
-    row,
-    queuedMatchDecisions(state, batch, row, queued),
+  const hasBusiness = state.books.some((b) => b.kind === "business");
+  const candidates = useMemo(
+    () => candidateEntries(state, batch, row, queuedMatchDecisions(state, batch, row, queued)),
+    [state, batch, row, queued],
   );
   const [choice, setChoice] = useState(
       conflict || row.error ? "skip" : candidates.length ? "match" : "",
@@ -64,7 +63,7 @@ export function ImportEditor({
     choice === "match" && !!selectedCandidate && selectedCandidate.date > row.date;
   const [book, setBook] = useState<BookId>(
     account.bookId === "household"
-      ? (state.books.find((b) => b.kind === "business")?.id ?? "household")
+      ? (state.books.find((b) => b.kind === "business")?.id ?? "")
       : account.bookId,
   );
   const [category, setCategory] = useState<string>(categoryNames(state, "business-expense")[0]!),
@@ -87,7 +86,10 @@ export function ImportEditor({
   const [payee, setPayee] = useState(row.description);
   const manual = useRef(new Set<string>());
   const targetBook = choice === "purchase" ? book : account.bookId;
-  const suggestions = importRuleSuggestions(state, batch, row, choice, targetBook);
+  const suggestions = useMemo(
+    () => importRuleSuggestions(state, batch, row, choice, targetBook),
+    [state, batch, row, choice, targetBook],
+  );
   const [ruleMessage, setRuleMessage] = useState("");
   const [error, setError] = useState("");
   const n = BigInt(row.cents),
@@ -116,7 +118,7 @@ export function ImportEditor({
                         label:
                           account.bookId === "household" ? "Personal expense" : "Business expense",
                       },
-                      ...(account.bookId === "household"
+                      ...(account.bookId === "household" && hasBusiness
                         ? [{ value: "purchase", label: "Business expense paid by household" }]
                         : []),
                     ]
@@ -136,16 +138,14 @@ export function ImportEditor({
                 (account.paymentType === "card" && !positive)
                   ? [{ value: "card-payment", label: "Credit card payment" }]
                   : []),
-                ...((account.bookId === "household" &&
-                  !positive &&
-                  account.paymentType === "bank") ||
-                (account.bookId !== "household" && positive && account.paymentType === "bank")
+                ...(hasBusiness &&
+                ((account.bookId === "household" && !positive && account.paymentType === "bank") ||
+                  (account.bookId !== "household" && positive && account.paymentType === "bank"))
                   ? [{ value: "owner-funding", label: "Owner funding" }]
                   : []),
-                ...((account.bookId === "household" &&
-                  positive &&
-                  account.paymentType === "bank") ||
-                (account.bookId !== "household" && !positive && account.paymentType === "bank")
+                ...(hasBusiness &&
+                ((account.bookId === "household" && positive && account.paymentType === "bank") ||
+                  (account.bookId !== "household" && !positive && account.paymentType === "bank"))
                   ? [{ value: "owner-withdrawal", label: "Business withdrawal" }]
                   : []),
                 ...((account.bookId === "household" && !outgoing) ||
@@ -175,10 +175,14 @@ export function ImportEditor({
         a.paymentType === "bank" &&
         (account.bookId === "household" ? a.bookId !== "household" : a.bookId === "household"),
     );
-  const purchaseChoices = state.purchases.filter(
-    (p) =>
-      purchaseOutstanding(state, p) > 0n &&
-      (account.bookId === "household" || p.bookId === account.bookId),
+  const purchaseChoices = useMemo(
+    () =>
+      state.purchases.filter(
+        (p) =>
+          purchaseOutstanding(state, p) > 0n &&
+          (account.bookId === "household" || p.bookId === account.bookId),
+      ),
+    [state, account.bookId],
   );
   if (choice === "repayment") {
     const p = purchaseChoices.find((p) => p.id === purchaseId);
@@ -198,12 +202,15 @@ export function ImportEditor({
     }
     const common = { date: row.date, memo };
     let posting: ImportPosting;
-    if (choice === "purchase")
+    if (choice === "purchase") {
+      const target = account.bookId === "household" ? book : account.bookId;
+      if (!state.books.some((b) => b.kind === "business" && b.id === target))
+        throw new Error("Choose a business.");
       posting = {
         type: "purchase",
         payload: {
           ...common,
-          bookId: account.bookId === "household" ? book : account.bookId,
+          bookId: target,
           payee,
           category: category as string,
           total: amount,
@@ -211,7 +218,7 @@ export function ImportEditor({
           fundingAccountId: account.id,
         },
       };
-    else if (choice === "personal-expense")
+    } else if (choice === "personal-expense")
       posting = {
         type: "personal-expense",
         payload: {
@@ -341,30 +348,34 @@ export function ImportEditor({
           pending.
         </p>
         {choice === "match" && (
-          <Field
-            label="Existing movement"
-            hint="Exact amount, within seven days. The record date must be on or before this statement row."
-          >
-            <select required value={entryId} onChange={(e) => setEntryId(e.target.value)}>
-              <option value="">Choose a movement</option>
-              {candidates.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.date} · {e.memo} · {entryTypeLabel(state, e)}
-                  {e.date > row.date ? " · Later record date — correction required" : ""}
-                </option>
-              ))}
-            </select>
+          <>
+            <Field
+              label="Existing movement"
+              hint="Exact amount, within seven days. The record date must be on or before this statement row."
+            >
+              <select required value={entryId} onChange={(e) => setEntryId(e.target.value)}>
+                <option value="">Choose a movement</option>
+                {candidates.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.date} · {e.memo} · {entryTypeLabel(state, e)}
+                    {e.date > row.date ? " · Later record date — correction required" : ""}
+                  </option>
+                ))}
+              </select>
+            </Field>
             {candidates.some((e) => e.date > row.date) && (
-              <small className={futureMatch ? "inline-error" : undefined}>
+              <p className={futureMatch ? "inline-error" : "quiet"}>
                 Later-dated movements cannot be linked: they can fall outside the statement and
                 prevent reconciliation. Correct the record date in the ledger or choose another
                 movement, then review this row again. Linking never changes the record date.
-              </small>
+              </p>
             )}
             {!candidates.length && (
-              <small>No unlinked matching movements. Classify the row or leave it for later.</small>
+              <p className="quiet">
+                No unlinked matching movements. Classify the row or leave it for later.
+              </p>
             )}
-          </Field>
+          </>
         )}
         {suggestions.length > 0 && (
           <section aria-label="Bank row rule suggestions">
@@ -425,7 +436,10 @@ export function ImportEditor({
         {choice === "purchase" && (
           <>
             <Field label="Business">
-              <select value={book} onChange={(e) => setBook(e.target.value as BookId)}>
+              <select required value={book} onChange={(e) => setBook(e.target.value as BookId)}>
+                <option value="" disabled>
+                  Choose a business
+                </option>
                 {state.books
                   .filter(
                     (b) =>

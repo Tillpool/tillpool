@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { State } from "../shared/domain.js";
 import type { FinanceCommand } from "../shared/finance-types.js";
 import { decimal, money, parseMoney } from "../shared/money.js";
@@ -906,12 +906,14 @@ function Occurrence({
   template,
   due,
   link,
+  current,
 }: {
   props: Props;
   writer: Writer;
   template: RecurringPayment;
   due: string;
   link?: RecurringLink;
+  current?: ReturnType<typeof recurringMatches>[number];
 }) {
   const { state, busy, navigate } = props;
   const fingerprint = canonical([
@@ -922,7 +924,6 @@ function Occurrence({
   const [selected, setSelected] = useState("");
   const [baseline, setBaseline] = useState(fingerprint);
   const [newId] = useState(uid);
-  const current = recurringMatches(state).find((m) => m.id === link?.id);
   const candidates = recurringCandidates(state, template, due, link?.id);
   const stale =
     selected !== "" && (baseline !== fingerprint || !candidates.some((c) => c.id === selected));
@@ -1066,7 +1067,8 @@ export function RecurringTrackingPage(props: Props) {
   const editorVisible = editor?.context?.book === book && editor?.context?.from === context.from;
   const templates = workspaceData(state).recurring.filter((t) => t.bookId === book);
   const links = planningRows(state, "recurring-link"),
-    metadata = planningRows(state, "recurring-metadata");
+    metadata = planningRows(state, "recurring-metadata"),
+    matchesById = useMemo(() => new Map(recurringMatches(state).map((m) => [m.id, m])), [state]);
   return (
     <div className="planning-page planning-finance-page">
       <div className="page-heading">
@@ -1221,16 +1223,20 @@ export function RecurringTrackingPage(props: Props) {
                   "Source / matching",
                 ]}
               >
-                {dates.map((due) => (
-                  <Occurrence
-                    key={`${t.id}:${due}`}
-                    props={props}
-                    writer={writer}
-                    template={t}
-                    due={due}
-                    link={existing.find((l) => l.dueDate === due)}
-                  />
-                ))}
+                {dates.map((due) => {
+                  const link = existing.find((l) => l.dueDate === due);
+                  return (
+                    <Occurrence
+                      key={`${t.id}:${due}`}
+                      props={props}
+                      writer={writer}
+                      template={t}
+                      due={due}
+                      link={link}
+                      current={link ? matchesById.get(link.id) : undefined}
+                    />
+                  );
+                })}
               </Table>
             )}
           </section>

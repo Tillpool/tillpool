@@ -30,10 +30,18 @@ export function AccountsPage({
   const [create, setCreate] = useState(false),
     [edit, setEdit] = useState<{ accountId: string; type: "rename" | "opening" } | null>(null);
   const editor = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (create || edit) {
+    const open = create || !!edit;
+    if (open) {
+      wasOpen.current = true;
       editor.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-      editor.current?.focus({ preventScroll: true });
+      if (editor.current && !editor.current.contains(document.activeElement))
+        editor.current.focus({ preventScroll: true });
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      trigger.current?.focus();
     }
   }, [create, edit]);
   return (
@@ -53,7 +61,8 @@ export function AccountsPage({
           <button
             className="primary"
             disabled={busy}
-            onClick={() => {
+            onClick={(e) => {
+              trigger.current = e.currentTarget;
               setCreate(true);
               setEdit(null);
             }}
@@ -176,7 +185,8 @@ export function AccountsPage({
                         <button
                           className="secondary small"
                           disabled={busy}
-                          onClick={() => {
+                          onClick={(e) => {
+                            trigger.current = e.currentTarget;
                             setCreate(false);
                             setEdit({ accountId: a.id, type: "rename" });
                           }}
@@ -186,7 +196,8 @@ export function AccountsPage({
                         <button
                           className="secondary small"
                           disabled={busy}
-                          onClick={() => {
+                          onClick={(e) => {
+                            trigger.current = e.currentTarget;
                             setCreate(false);
                             setEdit({ accountId: a.id, type: "opening" });
                           }}

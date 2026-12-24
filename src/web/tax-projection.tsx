@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { taxRows, type TaxYear } from "../shared/tax-finance.js";
+import { workspaceData } from "../shared/workspace.js";
 import { decimal, money, parseSignedMoney } from "../shared/money.js";
 import { PROJECTION_RULES } from "../shared/tax-projection-rules.js";
 import {
@@ -41,6 +42,7 @@ export function TaxProjectionPanel({
   const result = useMemo(() => taxProjection(state, year.id, openedAt), [state, year.id, openedAt]);
   const review = projectionReviews(state).find((r) => r.yearId === year.id);
   const activities = taxRows(state, "tax-activity").filter((a) => a.yearId === year.id);
+  const people = workspaceData(state).people;
   const editing = !!draft;
   useEffect(() => {
     if (editing) returningFocus.current = true;
@@ -51,6 +53,7 @@ export function TaxProjectionPanel({
   }, [editing, busy]);
   useEffect(() => {
     onEditingChange(editing);
+    return () => onEditingChange(false);
   }, [editing, onEditingChange]);
   useEffect(() => {
     if (editing) heading.current?.focus();
@@ -286,7 +289,7 @@ export function TaxProjectionPanel({
               The saved projection review changed. Cancel and reopen it before saving.
             </p>
           )}
-          <div className="form-actions">
+          <div className="planning-actions">
             <button className="primary" disabled={busy || changedContext || changedRecord}>
               Save projection review
             </button>
@@ -355,8 +358,9 @@ export function TaxProjectionPanel({
                 <p>{PROJECTION_RULES.rounding}</p>
                 {result.missouriMembers.map((m) => (
                   <p key={m.personId}>
-                    Missouri member {m.personId}: {m.percent}% of taxable income ·{" "}
-                    {money(m.taxableCents)} taxable · {money(m.taxCents)} tax.
+                    Missouri member {people.find((p) => p.id === m.personId)?.name ?? m.personId}:{" "}
+                    {m.percent}% of taxable income · {money(m.taxableCents)} taxable ·{" "}
+                    {money(m.taxCents)} tax.
                   </p>
                 ))}
               </details>

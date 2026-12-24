@@ -111,6 +111,9 @@ export function Navigation({
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !busy) {
+        const activeDialog =
+          typeof document !== "undefined" ? document.querySelector?.("dialog[open]") : null;
+        if (activeDialog && activeDialog !== dialog.current) return;
         event.preventDefault();
         openFinder();
       }

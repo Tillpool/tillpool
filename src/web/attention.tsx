@@ -28,7 +28,12 @@ function sourceRoute(item: AttentionItem | CalendarItem): Route {
     case "reconcile":
       return { page: "reconcile", account: item.sourceId, through: item.date };
     default:
-      return { page: "recurring-tracking", book: item.bookId, from: `${item.date.slice(0, 7)}-01` };
+      return {
+        page: "recurring-tracking",
+        book: item.bookId,
+        from: `${item.date.slice(0, 7)}-01`,
+        record: item.sourceId,
+      };
   }
 }
 export function AttentionPage({

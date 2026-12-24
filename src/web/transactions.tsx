@@ -55,16 +55,19 @@ export function TransactionsPage({
 }) {
   const [search, setSearch] = useState("");
   const records = useMemo(() => transactionRecords(state), [state]);
-  const rows = filterTransactions(state, records, { ...route, search });
-  const effects = transactionEffects(state, rows, route),
-    totals = transactionEffectTotals(effects),
-    selectedAccount = state.accounts.find((a) => a.id === route.account),
+  const rows = useMemo(
+    () => filterTransactions(state, records, { ...route, search }),
+    [state, records, route, search],
+  );
+  const effects = useMemo(() => transactionEffects(state, rows, route), [state, rows, route]);
+  const totals = useMemo(() => transactionEffectTotals(effects), [effects]);
+  const activeCount = useMemo(() => rows.filter((r) => !r.voided).length, [rows]);
+  const selectedAccount = state.accounts.find((a) => a.id === route.account),
     accountRole = selectedAccount ? paymentType(selectedAccount) : undefined,
     bookName =
       !route.book || route.book === "all"
         ? "all books"
-        : (state.books.find((b) => b.id === route.book)?.name ?? "an unavailable book"),
-    activeCount = rows.filter((r) => !r.voided).length;
+        : (state.books.find((b) => b.id === route.book)?.name ?? "an unavailable book");
   const linkedRecord = route.record
     ? records.find((record) => record.id === route.record)
     : undefined;
@@ -93,20 +96,26 @@ export function TransactionsPage({
     setLimit(50);
     navigate({ page: "transactions" });
   };
-  const relatedAccounts = new Set(
-    records.filter((r) => r.bookIds.includes(route.book ?? "")).flatMap((r) => r.accountIds),
+  const accounts = useMemo(() => {
+    const relatedAccounts = new Set(
+      records.filter((r) => r.bookIds.includes(route.book ?? "")).flatMap((r) => r.accountIds),
+    );
+    return paymentAccounts(state).filter(
+      (a) =>
+        !route.book || route.book === "all" || a.bookId === route.book || relatedAccounts.has(a.id),
+    );
+  }, [state, records, route.book]);
+  const categories = useMemo(
+    () =>
+      [
+        ...new Set(
+          records
+            .filter((r) => !route.book || route.book === "all" || r.bookIds.includes(route.book))
+            .flatMap((r) => transactionCategories(r, route.book)),
+        ),
+      ].sort(),
+    [records, route.book],
   );
-  const accounts = paymentAccounts(state).filter(
-    (a) =>
-      !route.book || route.book === "all" || a.bookId === route.book || relatedAccounts.has(a.id),
-  );
-  const categories = [
-    ...new Set(
-      records
-        .filter((r) => !route.book || route.book === "all" || r.bookIds.includes(route.book))
-        .flatMap((r) => transactionCategories(r, route.book)),
-    ),
-  ].sort();
   const appliedFilters: { name: string; label: string; clear: Partial<Route> }[] = [];
   if (route.account)
     appliedFilters.push({
@@ -787,6 +796,11 @@ function TransactionDetails({
     income?.receiptIds ??
     state.householdTransactions.find((t) => t.id === r.id)?.receiptIds ??
     [];
+  const template = useMemo(() => entryTemplate(state, r.id), [state, r.id]);
+  const canReturn = useMemo(
+    () => !r.voided && returnSources(state).some((s) => s.id === r.id),
+    [state, r.id, r.voided],
+  );
   return (
     <div className="transaction-browser-detail">
       <div>
@@ -805,12 +819,12 @@ function TransactionDetails({
             <Icon kind="link" size={16} /> Open transaction link
           </RouteLink>
         </p>
-        {entryTemplate(state, r.id) && (
+        {template && (
           <p>
             <RouteLink
               route={{
                 page: r.type === "income" ? "income" : "expense",
-                book: entryTemplate(state, r.id)!.bookId,
+                book: template.bookId,
                 repeat: r.id,
               }}
               navigate={navigate}
@@ -819,12 +833,12 @@ function TransactionDetails({
             </RouteLink>
           </p>
         )}
-        {r.voided && entryTemplate(state, r.id) && (
+        {r.voided && template && (
           <p>
             <RouteLink
               route={{
                 page: r.type === "income" ? "income" : "expense",
-                book: entryTemplate(state, r.id)!.bookId,
+                book: template.bookId,
                 replaceEntry: r.id,
               }}
               navigate={navigate}
@@ -882,7 +896,7 @@ function TransactionDetails({
             {money(income.netCents)}
           </p>
         )}
-        {!r.voided && returnSources(state).some((s) => s.id === r.id) && (
+        {canReturn && (
           <p>
             <RouteLink route={{ page: "refunds", record: r.id }} navigate={navigate}>
               <Icon kind="return" size={16} /> Record a refund or return

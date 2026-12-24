@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { decimal, money, parseMoney } from "../shared/money.js";
 import { paymentAccounts } from "../shared/accounts.js";
@@ -481,10 +481,13 @@ export function BusinessReportsPage(props: BusinessFinancePageProps) {
   const book = route.book ?? "all";
   const bookValid = book === "all" || businesses.some((b) => b.id === book);
   const section = route.businessSection ?? "performance";
-  const range =
-    route.from !== undefined || route.through !== undefined
-      ? { from: route.from || undefined, through: route.through || undefined }
-      : presetRange("Year to date", today());
+  const range = useMemo(
+    () =>
+      route.from !== undefined || route.through !== undefined
+        ? { from: route.from || undefined, through: route.through || undefined }
+        : presetRange("Year to date", today()),
+    [route.from, route.through],
+  );
   const context: Route = {
     page: "business-reports",
     book,
@@ -492,9 +495,15 @@ export function BusinessReportsPage(props: BusinessFinancePageProps) {
     through: range.through ?? "",
     businessSection: route.businessSection,
   };
-  const reports = businessReports(state, range).filter((r) => book === "all" || r.bookId === book);
-  const statements = ownerStatements(state, range).filter(
-    (r) => book === "all" || r.bookId === book,
+  const allReports = useMemo(() => businessReports(state, range), [state, range]);
+  const reports = useMemo(
+    () => allReports.filter((r) => book === "all" || r.bookId === book),
+    [allReports, book],
+  );
+  const allStatements = useMemo(() => ownerStatements(state, range), [state, range]);
+  const statements = useMemo(
+    () => allStatements.filter((r) => book === "all" || r.bookId === book),
+    [allStatements, book],
   );
   const portfolio = portfolioData(state),
     data = businessFinanceData(state);
@@ -961,11 +970,19 @@ export function BusinessReportsPage(props: BusinessFinancePageProps) {
   );
 }
 export function YearEndPage({ state, busy, navigate, route }: BusinessFinancePageProps) {
-  const [year, setYear] = useState(
-      route.from ? String(Number(route.from.slice(0, 4))) : today().slice(0, 4),
-    ),
-    [book, setBook] = useState(route.book ?? "all"),
-    [working, setWorking] = useState(false),
+  const routeYear = route.from ? String(Number(route.from.slice(0, 4))) : today().slice(0, 4),
+    routeBook = route.book ?? "all";
+  const [selection, setSelection] = useState({
+    routeYear,
+    routeBook,
+    year: routeYear,
+    book: routeBook,
+  });
+  const year = selection.routeYear === routeYear ? selection.year : routeYear;
+  const book = selection.routeBook === routeBook ? selection.book : routeBook;
+  const setYear = (value: string) => setSelection({ routeYear, routeBook, year: value, book });
+  const setBook = (value: string) => setSelection({ routeYear, routeBook, year, book: value });
+  const [working, setWorking] = useState(false),
     [message, setMessage] = useState("");
   const unavailable = book !== "all" && !state.books.some((b) => b.id === book);
   const lock = useRef(false),

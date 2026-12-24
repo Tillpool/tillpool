@@ -1,4 +1,3 @@
-import { routeHref } from "./routes.js";
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import { useState, type ReactNode } from "react";
@@ -463,9 +462,9 @@ export function InboxOverview({
         </button>
       </div>
       {!!unread && (
-        <a className="text-button" href={routeHref({ page: "inbox", inboxTab: "messages" })}>
+        <RouteLink route={{ page: "inbox", inboxTab: "messages" }}>
           {unread} unread Secretary {unread === 1 ? "message" : "messages"} →
-        </a>
+        </RouteLink>
       )}
       {children}
       {enabled && (

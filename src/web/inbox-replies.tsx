@@ -17,7 +17,7 @@ export function InboxReplies({
   disabled: boolean;
   view?: "all" | "compose" | "history";
 }) {
-  const { enabled, status, busy, error, message, action, clearFeedback } = useSecretary();
+  const { enabled, status, busy, action } = useSecretary();
   const key = inboxReplyKey(item);
   const drafts = documentDrafts(item).filter((d) => !d.transactionId);
   const [value, setValue] = useState({
@@ -25,6 +25,9 @@ export function InboxReplies({
     draftId: drafts.length === 1 ? drafts[0]!.id : "",
     source: key,
   });
+  const [open, setOpen] = useState(false);
+  const [replyError, setReplyError] = useState("");
+  const [replyMessage, setReplyMessage] = useState("");
   const [attempted, setAttempted] = useState(false);
   const [hasPending, setHasPending] = useState(false);
   const pending = useRef<InboxReplyRequest | undefined>(undefined);
@@ -44,7 +47,8 @@ export function InboxReplies({
     pending.current = undefined;
     setHasPending(false);
     setAttempted(false);
-    clearFeedback();
+    setReplyError("");
+    setReplyMessage("");
     setValue((v) => ({ ...v, ...(!v.text.trim() ? { source: key } : {}), ...next }));
   }
   async function submit() {
@@ -58,14 +62,15 @@ export function InboxReplies({
     };
     setHasPending(true);
     setAttempted(true);
-    const saved = await action(
-      "reply",
-      pending.current,
-      "Reply saved. The item is queued for the next enabled Secretary session.",
-    );
+    setReplyError("");
+    setReplyMessage("");
+    const saved = await action("reply", pending.current, "", {
+      onError: (msg) => setReplyError(msg),
+    });
     if (saved) {
       pending.current = undefined;
       setHasPending(false);
+      setReplyMessage("Reply saved. The item is queued for the next enabled Secretary session.");
       setValue((v) => ({ ...v, text: "" }));
     }
   }
@@ -93,7 +98,11 @@ export function InboxReplies({
         </details>
       )}
       {view !== "history" && canReply && (
-        <details className="inbox-reply-panel" open={!!value.text || attempted || undefined}>
+        <details
+          className="inbox-reply-panel"
+          open={open}
+          onToggle={(e) => setOpen(e.currentTarget.open)}
+        >
           <summary>Reply to the Secretary</summary>
           <p>
             Answer questions or add confirmed transaction details. Your reply stays with this item
@@ -156,7 +165,8 @@ export function InboxReplies({
                     pending.current = undefined;
                     setHasPending(false);
                     setAttempted(false);
-                    clearFeedback();
+                    setReplyError("");
+                    setReplyMessage("");
                     setValue((v) => ({
                       ...v,
                       source: key,
@@ -174,12 +184,12 @@ export function InboxReplies({
                 finishes.
               </p>
             )}
-            {attempted && error && (
+            {replyError && (
               <p className="alert error" role="alert">
-                {error}
+                {replyError}
               </p>
             )}
-            {attempted && message && <p role="status">{message}</p>}
+            {replyMessage && <p role="status">{replyMessage}</p>}
             <div className="inbox-actions">
               <button
                 className="primary"

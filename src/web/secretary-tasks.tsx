@@ -30,7 +30,7 @@ import type {
 } from "../shared/secretary-tasks.js";
 import { Field, Icon, download } from "./ui.js";
 import { secretaryApi, useSecretary } from "./secretary-context.js";
-import { routeHref } from "./routes.js";
+import { RouteLink } from "./route-link.js";
 import { TaxReviewReport } from "./tax-secretary.js";
 import { SecretaryFeedback } from "./secretary-controls.js";
 
@@ -134,16 +134,11 @@ function TaskSourceLink({
       Open inbox item
     </button>
   ) : action === "void" ? (
-    <a
-      className="text-button"
-      href={routeHref({ page: "transactions", record: targetId, activity: "all" })}
-    >
+    <RouteLink route={{ page: "transactions", record: targetId, activity: "all" }}>
       View transaction
-    </a>
+    </RouteLink>
   ) : (
-    <a className="text-button" href={routeHref({ page: "media" })}>
-      View media
-    </a>
+    <RouteLink route={{ page: "media" }}>View media</RouteLink>
   );
 }
 export function SecretaryTasks({
@@ -238,28 +233,34 @@ export function SecretaryTasks({
     };
   }, [followUp, onView, request, draft]);
   const [reportFilter, setReportFilter] = useState("all");
+  const suggestSeq = useRef(0);
   async function suggest() {
+    const seq = ++suggestSeq.current;
+    const base = request;
     setGenerating(true);
     setSuggestion("");
     try {
       const result = await secretaryApi<PermissionAgentResult<PermissionGeneration>>(
         "permissions",
-        request,
+        base,
       );
+      if (suggestSeq.current !== seq) return;
       setRequest(
-        withTaskPermissions({ ...request, permissionMode: "manual" }, result.decision.permissions),
+        withTaskPermissions({ ...base, permissionMode: "manual" }, result.decision.permissions),
       );
       setChoice("manual");
       setSuggestion(
         `${result.decision.summary} · ${result.runner}. Review these choices before running.`,
       );
     } catch (error) {
-      setSuggestion((error as Error).message);
+      if (suggestSeq.current === seq) setSuggestion((error as Error).message);
     } finally {
-      setGenerating(false);
+      if (suggestSeq.current === seq) setGenerating(false);
     }
   }
   function editTask(change: Partial<SecretaryTaskRequest>) {
+    suggestSeq.current++;
+    setGenerating(false);
     setSuggestion("");
     const next = { ...request, ...change, followUpOf: undefined };
     if (!("previewRevision" in change)) delete next.previewRevision;
@@ -898,9 +899,10 @@ export function SecretaryTasks({
           <button
             type="button"
             className="text-button"
-            disabled={!draft.ready || busy || submitting}
+            disabled={!draft.ready || busy || submitting || generating}
             onClick={() => {
-              if (submittingRef.current) return;
+              if (submittingRef.current || generating) return;
+              suggestSeq.current++;
               void draft.update(emptySecretaryTaskDraft());
               setSuggestion("");
             }}
@@ -997,16 +999,15 @@ export function SecretaryTasks({
               </button>
             )}
             {r.messageId && (
-              <a
-                className="text-button"
-                href={routeHref({
+              <RouteLink
+                route={{
                   page: "inbox",
                   inboxTab: "messages",
                   secretaryMessage: r.messageId,
-                })}
+                }}
               >
                 Read saved message
-              </a>
+              </RouteLink>
             )}
             {r.feedbackWarning && <p className="planning-note">{r.feedbackWarning}</p>}
             {r.feedbackError && (

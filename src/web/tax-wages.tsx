@@ -50,6 +50,7 @@ export function TaxWagesPanel({
   const draftId = draft?.value.id;
   useEffect(() => {
     onEditingChange(editing);
+    return () => onEditingChange(false);
   }, [editing, onEditingChange]);
   useEffect(() => {
     if (draftId) {
@@ -239,7 +240,12 @@ export function TaxWagesPanel({
                 required
                 maxLength={140}
                 value={draft.value.employer}
-                onChange={(e) => update({ employer: e.target.value, status: "draft" })}
+                onChange={(e) =>
+                  update({
+                    employer: e.target.value,
+                    status: draft.value.status === "excluded" ? "excluded" : "draft",
+                  })
+                }
               />
             </Field>
             <Field label="Statement reference">
@@ -247,7 +253,12 @@ export function TaxWagesPanel({
                 required
                 maxLength={140}
                 value={draft.value.statementReference}
-                onChange={(e) => update({ statementReference: e.target.value, status: "draft" })}
+                onChange={(e) =>
+                  update({
+                    statementReference: e.target.value,
+                    status: draft.value.status === "excluded" ? "excluded" : "draft",
+                  })
+                }
               />
             </Field>
             <Field label="Statement type">
@@ -256,7 +267,7 @@ export function TaxWagesPanel({
                 onChange={(e) =>
                   update({
                     statementKind: e.target.value as TaxWage["statementKind"],
-                    status: "draft",
+                    status: draft.value.status === "excluded" ? "excluded" : "draft",
                   })
                 }
               >

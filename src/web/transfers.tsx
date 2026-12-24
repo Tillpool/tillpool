@@ -392,6 +392,11 @@ export function TransferForm({
                 onChange={(e) => change("amount", e.target.value)}
               />
             </Field>
+            {draft.amount.trim() && (amount === null || amount <= 0n) && (
+              <p className="inline-error" role="alert">
+                Enter a positive dollar amount (for example, 25.00).
+              </p>
+            )}
             <Field label="Transfer note">
               <textarea
                 maxLength={500}

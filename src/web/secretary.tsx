@@ -1,4 +1,4 @@
-import { routeHref } from "./routes.js";
+import { RouteLink } from "./route-link.js";
 import { useEffect, useRef, useState } from "react";
 import { secretaryCanProcess, type SecretaryReport } from "../shared/secretary.js";
 import { workspaceData } from "../shared/workspace.js";
@@ -145,9 +145,11 @@ export function SecretaryPanel({
                 <summary>How processing works</summary>
                 <p className="quiet">
                   Uses notes, OCR, and document templates before asking your{" "}
-                  <a href="?page=settings&settingsSection=automation">configured host agent</a>. New
-                  entries stay for review unless this item permits filing. Authorized expenses and
-                  corrections retain their history.
+                  <RouteLink route={{ page: "settings", settingsSection: "automation" }}>
+                    configured host agent
+                  </RouteLink>
+                  . New entries stay for review unless this item permits filing. Authorized expenses
+                  and corrections retain their history.
                 </p>
               </details>
             </div>
@@ -373,16 +375,15 @@ export function SecretaryPanel({
           </p>
           <p>{report.summary}</p>
           {report.messageId && (
-            <a
-              className="text-button"
-              href={routeHref({
+            <RouteLink
+              route={{
                 page: "inbox",
                 inboxTab: "messages",
                 secretaryMessage: report.messageId,
-              })}
+              }}
             >
               Read saved message
-            </a>
+            </RouteLink>
           )}
           {report.feedbackWarning && <p className="planning-note">{report.feedbackWarning}</p>}
           {report.feedbackError && (

@@ -2,6 +2,7 @@ import "./finance.css";
 import { intakeDraft } from "../shared/secretary.js";
 import { Navigation } from "./navigation.js";
 import { PAGES, consumeAccessKey, type Page, type Route } from "./routes.js";
+import { RouteNavigationProvider } from "./route-link.js";
 import { useBrowserRoute } from "./routing.js";
 import { SharePage } from "./share.js";
 import { SecretaryProvider } from "./secretary-context.js";
@@ -113,7 +114,7 @@ const SettingsPage = deferredPage(() =>
 );
 
 // Remove a shared key from this history entry before rendering or making API calls.
-let incomingAccessKey = consumeAccessKey(new URL(window.location.href), window.history);
+const incomingAccessKey = consumeAccessKey(new URL(window.location.href), window.history);
 const desktop = import.meta.env.MODE === "desktop";
 const local = !desktop && import.meta.env.MODE !== "service";
 const edition = desktop ? "desktop" : local ? "browser" : "service";
@@ -122,15 +123,19 @@ const preferenceStore = () => window.localStorage;
 function App({
   storage,
   documents,
+  initialAccessKey,
 }: {
   storage: BrowserStorage | ServiceStorage;
   documents: DocumentStorage;
+  initialAccessKey: string | null;
 }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null),
     [loading, setLoading] = useState(true),
     [locked, setLocked] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const running = useRef(false);
+  const loadSeq = useRef(0);
+  const initialKey = useRef<string | null>(initialAccessKey);
   const [preferenceState, setPreferenceState] = useState(() =>
     loadPreferences(preferenceStore, preferencesKey),
   );
@@ -224,8 +229,9 @@ function App({
     }
   }
   async function refresh(success?: string) {
+    const seq = ++loadSeq.current;
     const result = await run(() => storage.load());
-    if (result !== undefined) {
+    if (result !== undefined && loadSeq.current === seq) {
       if (workspace && result && result.slotId !== workspace.slotId)
         setNotice(
           "The active workspace changed. Entry forms were reset to keep the workspaces separate.",
@@ -235,20 +241,26 @@ function App({
       setLocked(false);
       setLoadFailed(false);
     }
-    setLoading(false);
+    if (loadSeq.current === seq) setLoading(false);
   }
   useEffect(() => {
-    const key = incomingAccessKey;
-    incomingAccessKey = null;
+    let cancelled = false;
+    const seq = ++loadSeq.current;
+    const key = initialKey.current ?? null;
     void (async () => {
-      if (!local && key !== null) await (storage as ServiceStorage).login(key);
+      if (!local && key !== null) {
+        initialKey.current = null;
+        await (storage as ServiceStorage).login(key);
+      }
       return storage.load();
     })()
       .then((result) => {
+        if (cancelled || loadSeq.current !== seq) return;
         setWorkspace(result);
         setLocked(false);
       })
       .catch((e) => {
+        if (cancelled || loadSeq.current !== seq) return;
         if (e instanceof AuthenticationError) setLocked(true);
         else setLoadFailed(true);
         if (key !== null && e instanceof AuthenticationError)
@@ -258,20 +270,28 @@ function App({
         else if (!(e instanceof AuthenticationError))
           setError(e instanceof Error ? e.message : "Unable to open storage.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled && loadSeq.current === seq) setLoading(false);
+      });
     function fragmentChanged() {
-      const key = consumeAccessKey(new URL(window.location.href), window.history);
-      if (local || key === null) return;
+      const fragmentKey = consumeAccessKey(new URL(window.location.href), window.history);
+      if (local || fragmentKey === null) return;
+      const fragmentSeq = ++loadSeq.current;
       void run(async () => {
-        await (storage as ServiceStorage).login(key);
+        await (storage as ServiceStorage).login(fragmentKey);
         const result = await storage.load();
+        if (loadSeq.current !== fragmentSeq) return;
         setWorkspace(result);
         setLocked(false);
         setLoadFailed(false);
+        setLoading(false);
       }, "Service unlocked.");
     }
     window.addEventListener("hashchange", fragmentChanged);
-    return () => window.removeEventListener("hashchange", fragmentChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("hashchange", fragmentChanged);
+    };
   }, [storage]);
   useEffect(() => {
     const title =
@@ -397,667 +417,695 @@ function App({
     );
   }
   const content = (
-    <div className={`app-shell table-spacing-${preferences.tableSpacing}`}>
-      <Navigation
-        page={page}
-        busy={busy}
-        local={local}
-        navigate={navigate}
-        state={workspace?.state}
-        browse={(value) => {
-          setEntryContext({});
-          changeRoute(value);
-        }}
-      />
-      <main id="main-content" tabIndex={-1}>
-        <header className="topbar">
-          <span title={workspace?.state.name}>
-            {workspace?.state.name ?? "Household & small business"}
-          </span>
-          <div>
-            {!desktop && <SharePage local={local} busy={busy} />}
-            <button
-              className="pill storage-mode"
-              disabled={busy}
-              onClick={() => {
-                openPage("settings");
-                setRepayment(null);
-                setCorrection(null);
-              }}
-              title="Open storage settings"
-            >
-              {desktop ? "Desktop" : local ? "Browser-only" : "Self-hosted"}
-            </button>
-            {workspace && (
+    <RouteNavigationProvider
+      navigate={(value) => {
+        setEntryContext({});
+        setRepayment(null);
+        setCorrection(null);
+        changeRoute(value);
+      }}
+    >
+      <div className={`app-shell table-spacing-${preferences.tableSpacing}`}>
+        <Navigation
+          page={page}
+          busy={busy}
+          local={local}
+          navigate={navigate}
+          state={workspace?.state}
+          browse={(value) => {
+            setEntryContext({});
+            setRepayment(null);
+            setCorrection(null);
+            changeRoute(value);
+          }}
+        />
+        <main id="main-content" tabIndex={-1}>
+          <header className="topbar">
+            <span title={workspace?.state.name}>
+              {workspace?.state.name ?? "Household & small business"}
+            </span>
+            <div>
+              {!desktop && <SharePage local={local} busy={busy} />}
               <button
-                className="icon-button"
-                title="Refresh records"
-                aria-label="Refresh records"
-                onClick={() => void refresh()}
+                className="pill storage-mode"
                 disabled={busy}
+                onClick={() => {
+                  openPage("settings");
+                  setRepayment(null);
+                  setCorrection(null);
+                }}
+                title="Open storage settings"
               >
-                <Icon kind="refresh" />
+                {desktop ? "Desktop" : local ? "Browser-only" : "Self-hosted"}
               </button>
+              {workspace && (
+                <button
+                  className="icon-button"
+                  title="Refresh records"
+                  aria-label="Refresh records"
+                  onClick={() => void refresh()}
+                  disabled={busy}
+                >
+                  <Icon kind="refresh" />
+                </button>
+              )}
+              {!local && !desktop && !locked && !loading && (
+                <button
+                  className="text-button lock-workspace"
+                  aria-label="Lock"
+                  title="Lock workspace"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await (storage as ServiceStorage).logout();
+                      setLocked(true);
+                      setWorkspace(null);
+                      setRepayment(null);
+                      setCorrection(null);
+                    })
+                  }
+                >
+                  <Icon kind="lock" /> <span>Lock</span>
+                </button>
+              )}
+            </div>
+          </header>
+          <div className="content" key={workspace?.slotId ?? "no-workspace"}>
+            {error && (
+              <div className="alert error" role="alert">
+                {error}
+                <button onClick={() => setError("")} aria-label="Dismiss error">
+                  ×
+                </button>
+              </div>
             )}
-            {!local && !desktop && !locked && !loading && (
-              <button
-                className="text-button lock-workspace"
-                aria-label="Lock"
-                title="Lock workspace"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    await (storage as ServiceStorage).logout();
-                    setLocked(true);
-                    setWorkspace(null);
-                    setRepayment(null);
-                    setCorrection(null);
-                  })
-                }
-              >
-                <Icon kind="lock" /> <span>Lock</span>
-              </button>
-            )}
-          </div>
-        </header>
-        <div className="content" key={workspace?.slotId ?? "no-workspace"}>
-          {error && (
-            <div className="alert error" role="alert">
-              {error}
-              <button onClick={() => setError("")} aria-label="Dismiss error">
-                ×
-              </button>
-            </div>
-          )}
-          {savedEntry && workspace && (
-            <EntrySaveFeedback
-              key={`saved:${savedEntry}`}
-              visit={visit}
-              state={workspace.state}
-              id={savedEntry}
-              busy={busy}
-              navigate={(value) => {
-                setEntryContext({});
-                changeRoute(value);
-              }}
-              correct={setCorrection}
-              dismiss={() => setSavedEntry(null)}
-            />
-          )}
-          {notice && (
-            <div className="alert success" role="status">
-              <Icon kind="check" />
-              {notice}
-              <button onClick={() => setNotice("")} aria-label="Dismiss notice">
-                ×
-              </button>
-            </div>
-          )}
-          {update && page !== "settings" && (
-            <div className="alert">
-              A new app version is ready. Updating reloads the app.
-              <button disabled={busy} onClick={applyUpdate}>
-                Update app
-              </button>
-            </div>
-          )}
-          {loading ? (
-            <div className="empty">Opening your workspace…</div>
-          ) : page === "settings" ? (
-            <>
-              <SettingsPage
-                desktop={desktop}
-                local={local}
-                section={route.settingsSection}
-                navigate={(value) => changeRoute(value, { update: true })}
-                serviceUnlocked={!locked}
-                state={workspace?.state ?? null}
-                preferences={preferences}
-                preferenceWarning={preferenceState.warning}
-                changePreferences={changePreferences}
-                reset={reset}
-                backup={() => openPage("backup")}
+            {savedEntry && workspace && (
+              <EntrySaveFeedback
+                key={`saved:${savedEntry}`}
+                visit={visit}
+                state={workspace.state}
+                id={savedEntry}
                 busy={busy}
-                run={run}
-                offline={offline}
-                update={!!update}
-                checkUpdates={checkUpdates}
-                activateUpdate={applyUpdate}
+                navigate={(value) => {
+                  setEntryContext({});
+                  changeRoute(value);
+                }}
+                correct={setCorrection}
+                dismiss={() => setSavedEntry(null)}
               />
-              {workspace && !locked && (
-                <>
-                  <section hidden={!!route.settingsSection} className="settings-workspace-link">
-                    <p>Household members, businesses and categories are managed in Workspace.</p>
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => openPage("configuration")}
-                    >
-                      Open workspace settings
-                    </button>
-                  </section>
-                  <div hidden={route.settingsSection !== "storage"}>
-                    <section className="panel">
-                      <h2>Storage & media</h2>
-                      <p>
-                        View document usage, optimize copies and review originals awaiting deletion.
-                      </p>
-                      <button className="secondary" onClick={() => openPage("media")}>
-                        Manage storage & media
+            )}
+            {notice && (
+              <div className="alert success" role="status">
+                <Icon kind="check" />
+                {notice}
+                <button onClick={() => setNotice("")} aria-label="Dismiss notice">
+                  ×
+                </button>
+              </div>
+            )}
+            {update && page !== "settings" && (
+              <div className="alert">
+                A new app version is ready. Updating reloads the app.
+                <button disabled={busy} onClick={applyUpdate}>
+                  Update app
+                </button>
+              </div>
+            )}
+            {loading ? (
+              <div className="empty">Opening your workspace…</div>
+            ) : page === "settings" ? (
+              <>
+                <SettingsPage
+                  desktop={desktop}
+                  local={local}
+                  section={route.settingsSection}
+                  navigate={(value) => changeRoute(value, { update: true })}
+                  serviceUnlocked={!locked}
+                  state={workspace?.state ?? null}
+                  preferences={preferences}
+                  preferenceWarning={preferenceState.warning}
+                  changePreferences={changePreferences}
+                  reset={reset}
+                  backup={() => openPage("backup")}
+                  busy={busy}
+                  run={run}
+                  offline={offline}
+                  update={!!update}
+                  checkUpdates={checkUpdates}
+                  activateUpdate={applyUpdate}
+                />
+                {workspace && !locked && (
+                  <>
+                    <section hidden={!!route.settingsSection} className="settings-workspace-link">
+                      <p>Household members, businesses and categories are managed in Workspace.</p>
+                      <button
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => openPage("configuration")}
+                      >
+                        Open workspace settings
                       </button>
                     </section>
-                    <DocumentStoragePanel documents={documents} busy={busy} run={run} />
-                  </div>
-                </>
-              )}
-            </>
-          ) : locked && !workspace ? (
-            <Login
-              busy={busy}
-              submit={async (key) => {
-                const ok = await run(async () => {
-                  await (storage as ServiceStorage).login(key);
-                  return true;
-                });
-                if (ok) await refresh();
-              }}
-            />
-          ) : loadFailed && !workspace ? (
-            <section className="panel narrow" aria-labelledby="storage-failure-title">
-              <h1 id="storage-failure-title">Unable to open records</h1>
-              <p>
-                Storage could not be read. Retry opening your workspace. Your existing records have
-                not been replaced.
-              </p>
-              <button
-                className="primary"
-                onClick={() => {
-                  if (local) location.reload();
-                  else void refresh();
+                    <div hidden={route.settingsSection !== "storage"}>
+                      <section className="panel">
+                        <h2>Storage & media</h2>
+                        <p>
+                          View document usage, optimize copies and review originals awaiting
+                          deletion.
+                        </p>
+                        <button className="secondary" onClick={() => openPage("media")}>
+                          Manage storage & media
+                        </button>
+                      </section>
+                      <DocumentStoragePanel documents={documents} busy={busy} run={run} />
+                    </div>
+                  </>
+                )}
+              </>
+            ) : locked && !workspace ? (
+              <Login
+                busy={busy}
+                submit={async (key) => {
+                  const ok = await run(async () => {
+                    await (storage as ServiceStorage).login(key);
+                    return true;
+                  });
+                  if (ok) await refresh();
                 }}
-                disabled={busy}
-              >
-                Retry opening records
-              </button>
-            </section>
-          ) : !workspace ? (
-            page === "backup" ? (
+              />
+            ) : loadFailed && !workspace ? (
+              <section className="panel narrow" aria-labelledby="storage-failure-title">
+                <h1 id="storage-failure-title">Unable to open records</h1>
+                <p>
+                  Storage could not be read. Retry opening your workspace. Your existing records
+                  have not been replaced.
+                </p>
+                <button
+                  className="primary"
+                  onClick={() => {
+                    if (local) location.reload();
+                    else void refresh();
+                  }}
+                  disabled={busy}
+                >
+                  Retry opening records
+                </button>
+              </section>
+            ) : !workspace ? (
+              page === "backup" ? (
+                <BackupPage
+                  edition={edition}
+                  workspace={null}
+                  busy={busy}
+                  run={run}
+                  restored={setWorkspace}
+                  storage={storage}
+                  documents={documents}
+                />
+              ) : (
+                <SetupForm
+                  busy={busy}
+                  submit={async (setup) => {
+                    const result = await run(() => storage.create(setup), "Workspace created.");
+                    if (result) {
+                      setWorkspace(result);
+                      window.scrollTo(0, 0);
+                    }
+                  }}
+                />
+              )
+            ) : [
+                "transfer",
+                "recurring",
+                "refunds",
+                "shared",
+                "receivables",
+                "budgets",
+                "employment",
+                "transactions",
+                "imports",
+                "reconcile",
+              ].includes(page) && route.secretaryMessage ? (
+              <SecretaryPreparedForm
+                key={`${workspace.slotId}:${route.secretaryMessage}:${route.secretaryDraft ?? "missing"}`}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                route={route}
+                defaultBusiness={preferences.defaultBusiness}
+                navigate={(value) => changeRoute(value)}
+              />
+            ) : page === "overview" ? (
+              <Overview
+                key={workspace.slotId}
+                preferences={preferences}
+                route={route}
+                changeRoute={(value, replace) => changeRoute(value, { replace, update: true })}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                documents={documents}
+                record={(book) => {
+                  setEntryContext({});
+                  openPage("expense", book);
+                }}
+                recordIncome={(book) => {
+                  setEntryContext({});
+                  openPage("income", book);
+                }}
+                browse={(value) => changeRoute(value)}
+              />
+            ) : page === "attention" ? (
+              <AttentionPage
+                key={`${workspace.slotId}:${visit}`}
+                state={workspace.state}
+                route={route}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "media" ? (
+              <MediaPage
+                key={workspace.slotId}
+                workspace={workspace}
+                documents={documents}
+                submit={execute}
+                refresh={refresh}
+              />
+            ) : page === "transactions" ? (
+              <TransactionsPage
+                key={`${workspace.slotId}:${visit}`}
+                state={workspace.state}
+                route={route}
+                navigate={(value) => {
+                  if (value.page === "income" || value.page === "expense") setEntryContext({});
+                  changeRoute(value, { update: value.page === page });
+                }}
+                correct={setCorrection}
+                repay={setRepayment}
+              />
+            ) : page === "refunds" ? (
+              <RefundsPage
+                key={`${workspace.slotId}:${visit}`}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+                route={route}
+              />
+            ) : page === "monthly-review" ? (
+              <MonthlyReviewPage
+                key={`${workspace.slotId}:${visit}`}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "business-reports" ? (
+              <BusinessReportsPage
+                key={workspace.slotId}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "year-end" ? (
+              <YearEndPage
+                key={`${workspace.slotId}:${visit}`}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "budgets" ? (
+              <BudgetPage
+                key={workspace.slotId}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "recurring-tracking" ? (
+              <RecurringTrackingPage
+                key={workspace.slotId}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "wealth" ? (
+              <WealthPage
+                key={workspace.slotId}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "taxes" ? (
+              <TaxPage
+                key={`${workspace.slotId}:${visit}`}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "forecast" ? (
+              <ForecastPage state={workspace.state} busy={busy} submit={execute} />
+            ) : page === "shared" ? (
+              <SharedExpensesPage
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                correct={setCorrection}
+              />
+            ) : page === "ownership" ? (
+              <OwnershipPage
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                correct={setCorrection}
+              />
+            ) : page === "receivables" ? (
+              <ReceivablesPage
+                route={route}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                correct={setCorrection}
+              />
+            ) : (page === "income" || page === "expense") &&
+              route.book &&
+              !workspace.state.books.some((b) => b.id === route.book) ? (
+              <EntryBookChooser
+                state={workspace.state}
+                route={route}
+                navigate={(value) => changeRoute(value)}
+                cancel={() => openPage("overview")}
+              />
+            ) : (page === "income" || page === "expense") &&
+              (route.repeat || route.replaceEntry) &&
+              (() => {
+                const template = entryTemplate(
+                  workspace.state,
+                  route.replaceEntry ?? route.repeat!,
+                );
+                return (
+                  !template ||
+                  template.kind !== page ||
+                  (route.replaceEntry && !template.voided) ||
+                  (!!route.book && route.book !== template.bookId)
+                );
+              })() ? (
+              <section className="panel">
+                <h2>Entry source unavailable</h2>
+                <p role="alert">
+                  Choose an ordinary income or expense in Transactions. A corrected replacement
+                  requires the original to be voided first.
+                </p>
+                <button
+                  className="secondary"
+                  onClick={() => changeRoute({ page: "transactions", activity: "all" })}
+                >
+                  View transactions
+                </button>
+              </section>
+            ) : page === "income" || page === "expense" ? (
+              <EntryForm
+                draftScope={
+                  !entryContext.recurring && !entryContext.intake && !entryContext.review
+                    ? entryDraftScope(edition, workspace.slotId)
+                    : undefined
+                }
+                repeat={
+                  route.replaceEntry || route.repeat
+                    ? entryTemplate(workspace.state, route.replaceEntry ?? route.repeat!)
+                    : undefined
+                }
+                correction={!!route.replaceEntry}
+                browse={(value) => changeRoute(value)}
+                key={`${visit}-${entryContext.recurring?.id ?? entryContext.intake?.id ?? "new"}`}
+                initialBook={activeEntryBook}
+                onBookChange={(book) =>
+                  changeRoute({ ...route, book }, { replace: true, update: true })
+                }
+                reviewed={entryContext.review}
+                preset={entryContext.recurring}
+                source={entryContext.intake}
+                state={workspace.state}
+                busy={busy}
+                submit={executeEntry}
+                done={finishEntry}
+              />
+            ) : page === "transfer" ? (
+              <TransferForm
+                key={`${workspace.slotId}:${visit}`}
+                defaultBusiness={preferences.defaultBusiness}
+                route={route}
+                navigate={(value, replace) => changeRoute(value, { replace, update: replace })}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                done={() => openPage("overview")}
+              />
+            ) : page === "accounts" ? (
+              <AccountsPage
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                browse={(value) => changeRoute(value)}
+              />
+            ) : page === "imports" ? (
+              <DataPage
+                workspaceKey={entryDraftScope(edition, workspace.slotId)}
+                key={workspace.slotId}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                run={run}
+                inbox={() => openPage("inbox")}
+                view={route.view ?? "start"}
+                accountId={route.account}
+                batchId={route.record}
+                onAccountChange={(account) =>
+                  changeRoute(
+                    { page: "imports", view: "bank", account: account || undefined },
+                    { update: true },
+                  )
+                }
+                browse={(value) => changeRoute(value)}
+                onView={(view) =>
+                  changeRoute(
+                    { page: "imports", ...(view === "start" ? {} : { view }) },
+                    { update: true },
+                  )
+                }
+              />
+            ) : page === "inbox" ? (
+              <InboxPage
+                navigate={(value) => changeRoute(value)}
+                workspaceKey={entryDraftScope(edition, workspace.slotId)}
+                key={workspace.slotId}
+                reviewId={route.item ?? ""}
+                messageId={route.secretaryMessage}
+                onMessageChange={(secretaryMessage) =>
+                  changeRoute(
+                    { ...route, secretaryMessage, inboxTab: "messages" },
+                    { update: true },
+                  )
+                }
+                section={route.inboxTab}
+                detail={route.inboxDetail}
+                onDetailChange={(inboxDetail) =>
+                  changeRoute({ ...route, inboxDetail }, { update: true })
+                }
+                onSectionChange={(inboxTab) =>
+                  changeRoute({ ...route, inboxTab, secretaryMessage: undefined }, { update: true })
+                }
+                view={route.status ?? "new"}
+                bookFilter={route.book ?? ""}
+                onViewChange={(status, book) =>
+                  changeRoute(
+                    {
+                      page: "inbox",
+                      ...(route.item ? { item: route.item } : {}),
+                      ...(status === "new" ? {} : { status }),
+                      ...(book ? { book } : {}),
+                    },
+                    { update: true },
+                  )
+                }
+                onReview={(item) =>
+                  changeRoute(
+                    {
+                      ...route,
+                      page: "inbox",
+                      inboxTab: undefined,
+                      secretaryMessage: undefined,
+                      inboxDetail: undefined,
+                      ...(item ? { item } : { item: undefined }),
+                    },
+                    { update: true },
+                  )
+                }
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                documents={documents}
+                run={run}
+                onReviewed={(item, proposal) => {
+                  if (proposal.revision) {
+                    const key = `revision:${item.id}:${proposal.draftId ?? ""}:${JSON.stringify(proposal.revision)}`;
+                    let wrapped = inboxLinks.current.get(key);
+                    if (!wrapped) {
+                      wrapped = {
+                        id: crypto.randomUUID(),
+                        expectedRevision: workspace.state.revision,
+                        type: "document-entry",
+                        payload: {
+                          itemId: item.id,
+                          source: intakeSource(item),
+                          draftId: proposal.draftId ?? crypto.randomUUID(),
+                          recordedAt: new Date().toISOString(),
+                          actor: "user",
+                          proposal,
+                        },
+                      };
+                      inboxLinks.current.set(key, wrapped);
+                    }
+                    void execute({ ...wrapped, expectedRevision: workspace.state.revision }).then(
+                      (ok) => {
+                        if (ok) inboxLinks.current.delete(key);
+                      },
+                    );
+                    return;
+                  }
+                  setEntryContext({
+                    intake: item,
+                    review: proposal,
+                    returnTo: { ...route, inboxDetail: undefined },
+                  });
+                  openPage(proposal.kind === "income" ? "income" : "expense", proposal.bookId);
+                }}
+                onRecord={(item) => {
+                  const draft = intakeDraft(item, workspace.state);
+                  setEntryContext({ intake: item, returnTo: route });
+                  openPage(
+                    draft.kind === "income" ? "income" : "expense",
+                    draft.bookId || "household",
+                  );
+                }}
+              />
+            ) : page === "configuration" ? (
+              <ConfigurationPage state={workspace.state} busy={busy} submit={execute} />
+            ) : page === "employment" ? (
+              <EmploymentPage
+                key={workspace.slotId}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                route={route}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "recurring" ? (
+              <RecurringPage
+                route={route}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                onRecord={(r) => {
+                  setEntryContext({ recurring: r });
+                  openPage(r.kind === "income" ? "income" : "expense", r.bookId);
+                }}
+              />
+            ) : page === "reconcile" ? (
+              <ReconciliationPage
+                key={`${workspace.slotId}:${visit}:${route.account ?? "household.bank"}`}
+                route={route}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                openImports={(account) => changeRoute({ page: "imports", view: "bank", account })}
+              />
+            ) : (
               <BackupPage
                 edition={edition}
-                workspace={null}
+                workspace={workspace}
                 busy={busy}
                 run={run}
                 restored={setWorkspace}
                 storage={storage}
                 documents={documents}
               />
-            ) : (
-              <SetupForm
+            )}
+            {locked && workspace && (
+              <UnlockDialog
                 busy={busy}
-                submit={async (setup) => {
-                  const result = await run(() => storage.create(setup), "Workspace created.");
-                  if (result) {
-                    setWorkspace(result);
-                    window.scrollTo(0, 0);
+                error={error}
+                cancel={() => setLocked(false)}
+                submit={async (key) => {
+                  const ok = await run(async () => {
+                    await (storage as ServiceStorage).login(key);
+                    return true;
+                  });
+                  if (ok) {
+                    await refresh("Service unlocked. Review your draft before saving.");
                   }
                 }}
               />
-            )
-          ) : [
-              "transfer",
-              "recurring",
-              "refunds",
-              "shared",
-              "receivables",
-              "budgets",
-              "employment",
-              "transactions",
-              "imports",
-              "reconcile",
-            ].includes(page) && route.secretaryMessage ? (
-            <SecretaryPreparedForm
-              key={`${workspace.slotId}:${route.secretaryMessage}:${route.secretaryDraft ?? "missing"}`}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              route={route}
-              defaultBusiness={preferences.defaultBusiness}
-              navigate={(value) => changeRoute(value)}
-            />
-          ) : page === "overview" ? (
-            <Overview
-              key={workspace.slotId}
-              preferences={preferences}
-              route={route}
-              changeRoute={(value, replace) => changeRoute(value, { replace, update: true })}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              documents={documents}
-              record={(book) => {
-                setEntryContext({});
-                openPage("expense", book);
-              }}
-              recordIncome={(book) => {
-                setEntryContext({});
-                openPage("income", book);
-              }}
-              browse={(value) => changeRoute(value)}
-            />
-          ) : page === "attention" ? (
-            <AttentionPage
-              key={`${workspace.slotId}:${visit}`}
-              state={workspace.state}
-              route={route}
-              navigate={(value) => changeRoute(value)}
-            />
-          ) : page === "media" ? (
-            <MediaPage
-              key={workspace.slotId}
-              workspace={workspace}
-              documents={documents}
-              submit={execute}
-              refresh={refresh}
-            />
-          ) : page === "transactions" ? (
-            <TransactionsPage
-              key={`${workspace.slotId}:${visit}`}
-              state={workspace.state}
-              route={route}
-              navigate={(value) => {
-                if (value.page === "income" || value.page === "expense") setEntryContext({});
-                changeRoute(value, { update: value.page === page });
-              }}
-              correct={setCorrection}
-              repay={setRepayment}
-            />
-          ) : page === "refunds" ? (
-            <RefundsPage
-              key={`${workspace.slotId}:${visit}`}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              navigate={(value) => changeRoute(value)}
-              route={route}
-            />
-          ) : page === "monthly-review" ? (
-            <MonthlyReviewPage
-              key={`${workspace.slotId}:${visit}`}
-              route={route}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              navigate={(value) => changeRoute(value)}
-            />
-          ) : page === "business-reports" ? (
-            <BusinessReportsPage
-              key={workspace.slotId}
-              route={route}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              navigate={(value) => changeRoute(value, { update: value.page === page })}
-            />
-          ) : page === "year-end" ? (
-            <YearEndPage
-              key={`${workspace.slotId}:${visit}`}
-              route={route}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              navigate={(value) => changeRoute(value, { update: value.page === page })}
-            />
-          ) : page === "budgets" ? (
-            <BudgetPage
-              key={workspace.slotId}
-              route={route}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              navigate={(value) => changeRoute(value, { update: value.page === page })}
-            />
-          ) : page === "recurring-tracking" ? (
-            <RecurringTrackingPage
-              key={workspace.slotId}
-              route={route}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              navigate={(value) => changeRoute(value, { update: value.page === page })}
-            />
-          ) : page === "wealth" ? (
-            <WealthPage
-              key={workspace.slotId}
-              route={route}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              navigate={(value) => changeRoute(value, { update: value.page === page })}
-            />
-          ) : page === "taxes" ? (
-            <TaxPage
-              key={`${workspace.slotId}:${visit}`}
-              route={route}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              navigate={(value) => changeRoute(value, { update: value.page === page })}
-            />
-          ) : page === "forecast" ? (
-            <ForecastPage state={workspace.state} busy={busy} submit={execute} />
-          ) : page === "shared" ? (
-            <SharedExpensesPage
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              correct={setCorrection}
-            />
-          ) : page === "ownership" ? (
-            <OwnershipPage
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              correct={setCorrection}
-            />
-          ) : page === "receivables" ? (
-            <ReceivablesPage
-              route={route}
-              navigate={(value) => changeRoute(value, { update: true })}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              correct={setCorrection}
-            />
-          ) : (page === "income" || page === "expense") &&
-            route.book &&
-            !workspace.state.books.some((b) => b.id === route.book) ? (
-            <EntryBookChooser
-              state={workspace.state}
-              route={route}
-              navigate={(value) => changeRoute(value)}
-              cancel={() => openPage("overview")}
-            />
-          ) : (page === "income" || page === "expense") &&
-            (route.repeat || route.replaceEntry) &&
-            (() => {
-              const template = entryTemplate(workspace.state, route.replaceEntry ?? route.repeat!);
-              return (
-                !template ||
-                template.kind !== page ||
-                (route.replaceEntry && !template.voided) ||
-                (!!route.book && route.book !== template.bookId)
-              );
-            })() ? (
-            <section className="panel">
-              <h2>Entry source unavailable</h2>
-              <p role="alert">
-                Choose an ordinary income or expense in Transactions. A corrected replacement
-                requires the original to be voided first.
-              </p>
-              <button
-                className="secondary"
-                onClick={() => changeRoute({ page: "transactions", activity: "all" })}
-              >
-                View transactions
-              </button>
-            </section>
-          ) : page === "income" || page === "expense" ? (
-            <EntryForm
-              draftScope={
-                !entryContext.recurring && !entryContext.intake && !entryContext.review
-                  ? entryDraftScope(edition, workspace.slotId)
-                  : undefined
-              }
-              repeat={
-                route.replaceEntry || route.repeat
-                  ? entryTemplate(workspace.state, route.replaceEntry ?? route.repeat!)
-                  : undefined
-              }
-              correction={!!route.replaceEntry}
-              browse={(value) => changeRoute(value)}
-              key={`${visit}-${entryContext.recurring?.id ?? entryContext.intake?.id ?? "new"}`}
-              initialBook={activeEntryBook}
-              onBookChange={(book) =>
-                changeRoute({ ...route, book }, { replace: true, update: true })
-              }
-              reviewed={entryContext.review}
-              preset={entryContext.recurring}
-              source={entryContext.intake}
-              state={workspace.state}
-              busy={busy}
-              submit={executeEntry}
-              done={finishEntry}
-            />
-          ) : page === "transfer" ? (
-            <TransferForm
-              key={`${workspace.slotId}:${visit}`}
-              defaultBusiness={preferences.defaultBusiness}
-              route={route}
-              navigate={(value, replace) => changeRoute(value, { replace, update: replace })}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              done={() => openPage("overview")}
-            />
-          ) : page === "accounts" ? (
-            <AccountsPage
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              browse={(value) => changeRoute(value)}
-            />
-          ) : page === "imports" ? (
-            <DataPage
-              workspaceKey={entryDraftScope(edition, workspace.slotId)}
-              key={workspace.slotId}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              run={run}
-              inbox={() => openPage("inbox")}
-              view={route.view ?? "start"}
-              accountId={route.account}
-              batchId={route.record}
-              onAccountChange={(account) =>
-                changeRoute(
-                  { page: "imports", view: "bank", account: account || undefined },
-                  { update: true },
-                )
-              }
-              browse={(value) => changeRoute(value)}
-              onView={(view) =>
-                changeRoute(
-                  { page: "imports", ...(view === "start" ? {} : { view }) },
-                  { update: true },
-                )
-              }
-            />
-          ) : page === "inbox" ? (
-            <InboxPage
-              navigate={(value) => changeRoute(value)}
-              workspaceKey={entryDraftScope(edition, workspace.slotId)}
-              key={workspace.slotId}
-              reviewId={route.item ?? ""}
-              messageId={route.secretaryMessage}
-              onMessageChange={(secretaryMessage) =>
-                changeRoute({ ...route, secretaryMessage, inboxTab: "messages" }, { update: true })
-              }
-              section={route.inboxTab}
-              detail={route.inboxDetail}
-              onDetailChange={(inboxDetail) =>
-                changeRoute({ ...route, inboxDetail }, { update: true })
-              }
-              onSectionChange={(inboxTab) =>
-                changeRoute({ ...route, inboxTab, secretaryMessage: undefined }, { update: true })
-              }
-              view={route.status ?? "new"}
-              bookFilter={route.book ?? ""}
-              onViewChange={(status, book) =>
-                changeRoute(
-                  {
-                    page: "inbox",
-                    ...(route.item ? { item: route.item } : {}),
-                    ...(status === "new" ? {} : { status }),
-                    ...(book ? { book } : {}),
-                  },
-                  { update: true },
-                )
-              }
-              onReview={(item) =>
-                changeRoute(
-                  {
-                    ...route,
-                    page: "inbox",
-                    inboxTab: undefined,
-                    secretaryMessage: undefined,
-                    inboxDetail: undefined,
-                    ...(item ? { item } : { item: undefined }),
-                  },
-                  { update: true },
-                )
-              }
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              documents={documents}
-              run={run}
-              onReviewed={(item, proposal) => {
-                if (proposal.revision) {
-                  void execute({
-                    id: crypto.randomUUID(),
-                    expectedRevision: workspace.state.revision,
-                    type: "document-entry",
-                    payload: {
-                      itemId: item.id,
-                      source: intakeSource(item),
-                      draftId: proposal.draftId ?? crypto.randomUUID(),
-                      recordedAt: new Date().toISOString(),
-                      actor: "user",
-                      proposal,
-                    },
-                  });
-                  return;
-                }
-                setEntryContext({
-                  intake: item,
-                  review: proposal,
-                  returnTo: { ...route, inboxDetail: undefined },
-                });
-                openPage(proposal.kind === "income" ? "income" : "expense", proposal.bookId);
-              }}
-              onRecord={(item) => {
-                const draft = intakeDraft(item, workspace.state);
-                setEntryContext({ intake: item, returnTo: route });
-                openPage(
-                  draft.kind === "income" ? "income" : "expense",
-                  draft.bookId || "household",
-                );
-              }}
-            />
-          ) : page === "configuration" ? (
-            <ConfigurationPage state={workspace.state} busy={busy} submit={execute} />
-          ) : page === "employment" ? (
-            <EmploymentPage
-              key={workspace.slotId}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              route={route}
-              navigate={(value) => changeRoute(value, { update: value.page === page })}
-            />
-          ) : page === "recurring" ? (
-            <RecurringPage
-              route={route}
-              navigate={(value) => changeRoute(value, { update: true })}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              onRecord={(r) => {
-                setEntryContext({ recurring: r });
-                openPage(r.kind === "income" ? "income" : "expense", r.bookId);
-              }}
-            />
-          ) : page === "reconcile" ? (
-            <ReconciliationPage
-              key={`${workspace.slotId}:${visit}:${route.account ?? "household.bank"}`}
-              route={route}
-              navigate={(value) => changeRoute(value, { update: true })}
-              state={workspace.state}
-              busy={busy}
-              submit={execute}
-              openImports={(account) => changeRoute({ page: "imports", view: "bank", account })}
-            />
-          ) : (
-            <BackupPage
-              edition={edition}
-              workspace={workspace}
-              busy={busy}
-              run={run}
-              restored={setWorkspace}
-              storage={storage}
-              documents={documents}
-            />
-          )}
-          {locked && workspace && (
-            <UnlockDialog
-              busy={busy}
-              error={error}
-              cancel={() => setLocked(false)}
-              submit={async (key) => {
-                const ok = await run(async () => {
-                  await (storage as ServiceStorage).login(key);
-                  return true;
-                });
-                if (ok) {
-                  await refresh("Service unlocked. Review your draft before saving.");
-                }
-              }}
-            />
-          )}
-          {correction && workspace && (
-            <VoidDialog
-              key={correction}
-              state={workspace.state}
-              targetId={correction}
-              busy={busy}
-              error={error}
-              refresh={refresh}
-              navigate={(route) => {
-                setCorrection(null);
-                setEntryContext({});
-                changeRoute(route);
-              }}
-              cancel={() => setCorrection(null)}
-              submit={async (cmd) => {
-                const ok = await execute(cmd);
-                if (ok) setCorrection(null);
-                return ok;
-              }}
-            />
-          )}
-          {repayment && workspace && (
-            <RepaymentForm
-              key={repayment.id}
-              purchase={workspace.state.purchases.find((p) => p.id === repayment.id) ?? repayment}
-              state={workspace.state}
-              busy={busy}
-              error={error}
-              refresh={refresh}
-              cancel={() => setRepayment(null)}
-              submit={async (cmd) => {
-                const ok = await execute(cmd);
-                if (ok) setRepayment(null);
-                return ok;
-              }}
-            />
-          )}
-          <footer>
-            <span>{workspace ? `Revision ${workspace.state.revision}` : "USD"}</span>
-            <span>Household & business records</span>
-          </footer>
-        </div>
-      </main>
-    </div>
+            )}
+            {correction && workspace && (
+              <VoidDialog
+                key={correction}
+                state={workspace.state}
+                targetId={correction}
+                busy={busy}
+                error={error}
+                refresh={refresh}
+                navigate={(route) => {
+                  setCorrection(null);
+                  setEntryContext({});
+                  changeRoute(route);
+                }}
+                cancel={() => setCorrection(null)}
+                submit={async (cmd) => {
+                  const ok = await execute(cmd);
+                  if (ok) setCorrection(null);
+                  return ok;
+                }}
+              />
+            )}
+            {repayment && workspace && (
+              <RepaymentForm
+                key={repayment.id}
+                purchase={workspace.state.purchases.find((p) => p.id === repayment.id) ?? repayment}
+                state={workspace.state}
+                busy={busy}
+                error={error}
+                refresh={refresh}
+                cancel={() => setRepayment(null)}
+                submit={async (cmd) => {
+                  const ok = await execute(cmd);
+                  if (ok) setRepayment(null);
+                  return ok;
+                }}
+              />
+            )}
+            <footer>
+              <span>{workspace ? `Revision ${workspace.state.revision}` : "USD"}</span>
+              <span>Household & business records</span>
+            </footer>
+          </div>
+        </main>
+      </div>
+    </RouteNavigationProvider>
   );
   return (
     <SecretaryProvider
@@ -1078,7 +1126,11 @@ if (window.top !== window.self) {
   const storage = local ? new BrowserStorage() : new ServiceStorage();
   root.render(
     <React.StrictMode>
-      <App storage={storage} documents={new DocumentStorage(local)} />
+      <App
+        storage={storage}
+        documents={new DocumentStorage(local)}
+        initialAccessKey={incomingAccessKey}
+      />
     </React.StrictMode>,
   );
 }

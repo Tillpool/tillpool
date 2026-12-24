@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { money, type State, type Command } from "../shared/domain.js";
 import { checksum } from "../shared/backup.js";
 import {
@@ -51,11 +51,11 @@ export function ImportsPage({
   onAccountChange: (accountId: string) => void;
   browse: (route: Route) => void;
 }) {
-  const accounts = paymentAccounts(state),
-    unavailable = !!accountId && !accounts.some((account) => account.id === accountId),
-    files = state.imports.filter((file) => !accountId || file.accountId === accountId),
-    counts = unresolvedImportCounts(state),
-    needsReview = (file: ImportBatch) => (counts.get(file.id) ?? 0) > 0;
+  const accounts = paymentAccounts(state);
+  const unavailable = !!accountId && !accounts.some((account) => account.id === accountId);
+  const files = state.imports.filter((file) => !accountId || file.accountId === accountId);
+  const counts = useMemo(() => unresolvedImportCounts(state), [state]);
+  const needsReview = (file: ImportBatch) => (counts.get(file.id) ?? 0) > 0;
   const [upload, setUpload] = useState(!batchId && files.length === 0),
     [selected, setSelected] = useState<{
       id: string;
@@ -198,15 +198,7 @@ export function ImportsPage({
                       <small>{accountLabel(state, b.accountId)}</small>
                     </th>
                     <td>{b.rows.length}</td>
-                    <td>
-                      {
-                        b.rows.filter((r) =>
-                          ["pending", "conflict", "rejected", "duplicate"].includes(
-                            rowStatus(state, b, r).kind,
-                          ),
-                        ).length
-                      }
-                    </td>
+                    <td>{counts.get(b.id) ?? 0}</td>
                     <td className="date-cell">{b.recordedAt.slice(0, 10)}</td>
                     <td>
                       <button
@@ -259,6 +251,7 @@ function ImportUpload({
   const [accountId, setAccountId] = useState(initialAccountId || "household.bank"),
     [source, setSource] = useState(""),
     [name, setName] = useState("bank.csv"),
+    [delimiter, setDelimiter] = useState<CsvMapping["delimiter"]>(","),
     [mapping, setMapping] = useState<CsvMapping | null>(null),
     [problem, setProblem] = useState("");
   const pending = useRef<Extract<Command, { type: "import-file" }> | null>(null);
@@ -272,11 +265,12 @@ function ImportUpload({
       return;
     }
     try {
-      const delimiter = detectDelimiter(value);
-      const table = parseCsv(value, delimiter),
+      const detected = detectDelimiter(value);
+      setDelimiter(detected);
+      const table = parseCsv(value, detected),
         headers = table[0]!;
-      const last = reusableImportMappings(state, account, headers, delimiter)[0];
-      const next = last ? { ...last.mapping } : inferMapping(headers, delimiter);
+      const last = reusableImportMappings(state, account, headers, detected)[0];
+      const next = last ? { ...last.mapping } : inferMapping(headers, detected);
       if (!last && table[1]?.[next.dateColumn]?.includes("/")) next.dateFormat = "mdy";
       setMapping(next);
     } catch (e) {
@@ -403,15 +397,16 @@ function ImportUpload({
         {source && (
           <Field label="Column delimiter">
             <select
-              value={mapping?.delimiter ?? ","}
+              value={delimiter}
               onChange={(e) => {
                 pending.current = null;
                 setProblem("");
+                const nextDelimiter = e.target.value as CsvMapping["delimiter"];
+                setDelimiter(nextDelimiter);
                 try {
-                  const delimiter = e.target.value as CsvMapping["delimiter"];
-                  const headers = parseCsv(source, delimiter)[0]!;
+                  const headers = parseCsv(source, nextDelimiter)[0]!;
                   setMapping({
-                    ...inferMapping(headers, delimiter),
+                    ...inferMapping(headers, nextDelimiter),
                     dateFormat: mapping?.dateFormat ?? "iso",
                   });
                 } catch (err) {
@@ -629,8 +624,9 @@ function ImportReview({
   const page = Math.max(0, Math.floor(memory.count / 25) - 1);
   const setPage = (value: number) => memory.setCount((Math.max(0, value) + 1) * 25);
   useReviewPosition(workspaceKey, `import:${batch.id}:${filter}:${page}`);
-  const pending = useRef<Extract<Command, { type: "import-review" }> | null>(null);
-  const rowTrigger = useRef<HTMLButtonElement | null>(null);
+  const commitPending = useRef<Extract<Command, { type: "import-review" }> | null>(null);
+  const reopenPending = useRef<Extract<Command, { type: "import-review" }> | null>(null);
+  const returnRowIndex = useRef<number | null>(null);
   const reopenPanel = useRef<HTMLFormElement>(null);
   const rowControls = useRef(new Map<number, HTMLButtonElement>());
   const [focusRow, setFocusRow] = useState<{ index: number } | null>(null);
@@ -650,13 +646,23 @@ function ImportReview({
     reopenPanel.current?.focus({ preventScroll: true });
   }, [reopen]);
   function returnToRow() {
-    requestAnimationFrame(() => rowTrigger.current?.focus());
+    const index = returnRowIndex.current;
+    if (index === null) return;
+    requestAnimationFrame(() => rowControls.current.get(index)?.focus());
   }
-  const decisions = importDecisions(state);
-  const statuses = batch.rows.map((r) => ({
-    row: r,
-    status: rowStatus(state, batch, r, decisions),
-  }));
+  const decisions = useMemo(() => importDecisions(state), [state]);
+  const statuses = useMemo(
+    () =>
+      batch.rows.map((r) => ({
+        row: r,
+        status: rowStatus(state, batch, r, decisions),
+      })),
+    [state, batch, decisions],
+  );
+  const statusByIndex = useMemo(
+    () => new Map(statuses.map(({ row: r, status }) => [r.index, status])),
+    [statuses],
+  );
   const visible = statuses.filter(
     ({ status }) =>
       filter === "all" || ["pending", "conflict", "rejected", "duplicate"].includes(status.kind),
@@ -775,10 +781,14 @@ function ImportReview({
                 <td>
                   {drafts[r.index] ? (
                     <button
+                      ref={(control) => {
+                        if (control) rowControls.current.set(r.index, control);
+                        else rowControls.current.delete(r.index);
+                      }}
                       className="text-button"
                       disabled={busy || editor !== null || reopen !== null}
                       onClick={() => {
-                        pending.current = null;
+                        commitPending.current = null;
                         setDrafts(
                           Object.fromEntries(
                             Object.entries(drafts).filter(([key]) => Number(key) !== r.index),
@@ -796,8 +806,8 @@ function ImportReview({
                       }}
                       className="secondary small"
                       disabled={busy || draftCount >= 50 || editor !== null || reopen !== null}
-                      onClick={(e) => {
-                        rowTrigger.current = e.currentTarget;
+                      onClick={() => {
+                        returnRowIndex.current = r.index;
                         setLastRow(r.index);
                         setEditor(r.index);
                       }}
@@ -806,11 +816,15 @@ function ImportReview({
                     </button>
                   ) : ["linked", "posted", "skipped"].includes(status.kind) ? (
                     <button
+                      ref={(control) => {
+                        if (control) rowControls.current.set(r.index, control);
+                        else rowControls.current.delete(r.index);
+                      }}
                       className="text-button"
                       disabled={busy || editor !== null || reopen !== null}
-                      onClick={(e) => {
-                        rowTrigger.current = e.currentTarget;
-                        pending.current = null;
+                      onClick={() => {
+                        returnRowIndex.current = r.index;
+                        reopenPending.current = null;
                         setReopen(r.index);
                         setReason("");
                       }}
@@ -855,9 +869,9 @@ function ImportReview({
             setEditor(null);
             returnToRow();
           }}
-          conflict={["conflict", "duplicate"].includes(rowStatus(state, batch, row).kind)}
+          conflict={["conflict", "duplicate"].includes(statusByIndex.get(row.index)?.kind ?? "")}
           prepared={(a) => {
-            pending.current = null;
+            commitPending.current = null;
             setDrafts({ ...drafts, [a.rowIndex]: a });
             setEditor(null);
             returnToRow();
@@ -873,7 +887,7 @@ function ImportReview({
           onSubmit={(e) => {
             e.preventDefault();
             void (async () => {
-              pending.current ??= {
+              reopenPending.current ??= {
                 id: crypto.randomUUID(),
                 expectedRevision: state.revision,
                 type: "import-review",
@@ -883,8 +897,8 @@ function ImportReview({
                   recordedAt: new Date().toISOString(),
                 },
               };
-              if (await submit({ ...pending.current, expectedRevision: state.revision })) {
-                pending.current = null;
+              if (await submit({ ...reopenPending.current, expectedRevision: state.revision })) {
+                reopenPending.current = null;
                 setReopen(null);
                 returnToRow();
               }
@@ -903,7 +917,7 @@ function ImportReview({
                 maxLength={500}
                 value={reason}
                 onChange={(e) => {
-                  pending.current = null;
+                  reopenPending.current = null;
                   setReason(e.target.value);
                 }}
               />
@@ -913,7 +927,7 @@ function ImportReview({
                 type="button"
                 className="text-button"
                 onClick={() => {
-                  pending.current = null;
+                  reopenPending.current = null;
                   setReopen(null);
                   returnToRow();
                 }}
@@ -937,7 +951,7 @@ function ImportReview({
             disabled={busy || reopen !== null || editor !== null}
             onClick={() =>
               void (async () => {
-                pending.current ??= {
+                commitPending.current ??= {
                   id: crypto.randomUUID(),
                   expectedRevision: state.revision,
                   type: "import-review",
@@ -947,8 +961,8 @@ function ImportReview({
                     recordedAt: new Date().toISOString(),
                   },
                 };
-                if (await submit({ ...pending.current, expectedRevision: state.revision })) {
-                  pending.current = null;
+                if (await submit({ ...commitPending.current, expectedRevision: state.revision })) {
+                  commitPending.current = null;
                   setDrafts({});
                   setEditor(null);
                 }
@@ -961,7 +975,7 @@ function ImportReview({
             className="text-button"
             disabled={busy || reopen !== null || editor !== null}
             onClick={() => {
-              pending.current = null;
+              commitPending.current = null;
               setDrafts({});
               setEditor(null);
             }}

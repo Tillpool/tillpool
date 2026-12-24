@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { validateRange, type DateRange } from "../shared/domain.js";
 import { PERIOD_PRESETS, presetRange } from "./preferences.js";
-import { Field, today } from "./ui.js";
+import { Field } from "./ui.js";
+import { useToday } from "./use-today.js";
 import "./period-filter.css";
 
 export function periodLabel(range: DateRange) {
@@ -16,26 +17,30 @@ export function PeriodFilter({
   range: DateRange;
   setRange: (range: DateRange) => void;
 }) {
+  const currentDay = useToday();
   const matched = PERIOD_PRESETS.find((preset) => {
-    const dates = presetRange(preset, today());
+    const dates = presetRange(preset, currentDay);
     return (
       (range.from ?? "") === (dates.from ?? "") && (range.through ?? "") === (dates.through ?? "")
     );
   });
   const [custom, setCustom] = useState(!matched);
+  const showCustom = custom || !matched;
   const [draft, setDraft] = useState({ from: range.from ?? "", through: range.through ?? "" });
   const [error, setError] = useState("");
   return (
     <>
       <Field label="Period">
         <select
-          value={custom ? "custom" : matched}
+          value={showCustom ? "custom" : matched}
           onChange={(e) => {
             setError("");
-            if (e.target.value === "custom") setCustom(true);
-            else {
+            if (e.target.value === "custom") {
+              setDraft({ from: range.from ?? "", through: range.through ?? "" });
+              setCustom(true);
+            } else {
               setCustom(false);
-              setRange(presetRange(e.target.value as (typeof PERIOD_PRESETS)[number], today()));
+              setRange(presetRange(e.target.value as (typeof PERIOD_PRESETS)[number], currentDay));
             }
           }}
         >
@@ -45,7 +50,7 @@ export function PeriodFilter({
           <option value="custom">Custom dates</option>
         </select>
       </Field>
-      {custom && (
+      {showCustom && (
         <form
           className="period-custom-dates"
           onSubmit={(e) => {

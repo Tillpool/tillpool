@@ -60,11 +60,20 @@ function openDatabase() {
       r.result.createObjectStore("meta");
     };
     r.onsuccess = () => {
-      r.result.onversionchange = () => r.result.close();
+      r.result.onversionchange = () => {
+        database = undefined;
+        r.result.close();
+      };
       resolve(r.result);
     };
-    r.onerror = () => reject(r.error);
-    r.onblocked = () => reject(new Error("Close other tabs to open document storage."));
+    r.onerror = () => {
+      database = undefined;
+      reject(r.error);
+    };
+    r.onblocked = () => {
+      database = undefined;
+      reject(new Error("Close other tabs to open document storage."));
+    };
   }));
 }
 async function get<T>(store: string, key: string): Promise<T | undefined> {
@@ -148,20 +157,25 @@ async function setDirectory(directory: DirectoryHandle) {
   });
 }
 async function api(path: string, value?: unknown, bytes?: Blob): Promise<unknown> {
-  const response = await fetch(`/api/${path}`, {
-    credentials: "same-origin",
-    cache: "no-store",
-    ...(value === undefined && !bytes
-      ? {}
-      : {
-          method: "POST",
-          headers: {
-            "X-Tillpool-Request": "1",
-            "Content-Type": bytes ? "application/octet-stream" : "application/json",
-          },
-          body: bytes ?? JSON.stringify(value),
-        }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`/api/${path}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+      ...(value === undefined && !bytes
+        ? {}
+        : {
+            method: "POST",
+            headers: {
+              "X-Tillpool-Request": "1",
+              "Content-Type": bytes ? "application/octet-stream" : "application/json",
+            },
+            body: bytes ?? JSON.stringify(value),
+          }),
+    });
+  } catch {
+    throw new Error("Could not reach the document service. Keep your files selected and retry.");
+  }
   if (response.status === 401)
     throw new AuthenticationError("Unlock the service to use document storage.");
   let result: unknown;
@@ -451,10 +465,17 @@ export class DocumentStorage {
   }
   async read(ref: DocumentRef): Promise<Blob> {
     if (!this.local) {
-      const response = await fetch(`/api/documents/${encodeURIComponent(ref.id)}`, {
-        credentials: "same-origin",
-        cache: "no-store",
-      });
+      let response: Response;
+      try {
+        response = await fetch(`/api/documents/${encodeURIComponent(ref.id)}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+      } catch {
+        throw new Error("Could not reach the document service. Check your connection and retry.");
+      }
+      if (response.status === 401)
+        throw new AuthenticationError("Unlock the service to open documents.");
       if (!response.ok)
         throw new Error(
           "Document is unavailable in this service. Restore its original document storage directory.",

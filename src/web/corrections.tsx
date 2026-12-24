@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TRANSFER_LABELS, money, voidFor, type State, type Command } from "../shared/domain.js";
 import { transactionRecords } from "../shared/transactions.js";
 import { activeReconciliations } from "../shared/reconciliation.js";
@@ -76,7 +76,10 @@ export function VoidDialog({
           : "Shared expense repayment"
     : undefined;
   const linked = state.purchases.find((p) => p.id === repayment?.purchaseId);
-  const record = transactionRecords(state).find((record) => record.id === targetId);
+  const record = useMemo(
+    () => transactionRecords(state).find((record) => record.id === targetId),
+    [state, targetId],
+  );
   const originals = state.entries.filter((entry) => entry.linkId === targetId);
   const statements = activeReconciliations(state).filter((statement) =>
     originals.some(

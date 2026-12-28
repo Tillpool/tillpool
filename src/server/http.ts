@@ -493,7 +493,11 @@ export function appServer(
       res.end();
       return;
     }
-    const root = await (resolvedWebRoot ??= realpath(resolve(webRoot)));
+    // Keep the root once resolved, but retry if a request arrived before the web build existed.
+    const root = await (resolvedWebRoot ??= realpath(resolve(webRoot)).catch((error: unknown) => {
+      resolvedWebRoot = undefined;
+      throw error;
+    }));
     let file = resolve(root, `.${path.endsWith("/") ? `${path}index.html` : path}`);
     if (!file.startsWith(`${root}${sep}`)) {
       res.writeHead(403);

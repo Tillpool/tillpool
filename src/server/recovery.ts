@@ -5,7 +5,6 @@ import {
   chmod,
   lstat,
   mkdir,
-  mkdtemp,
   open,
   readFile,
   readdir,
@@ -19,6 +18,7 @@ import type { Storage } from "../shared/storage.js";
 import type { DocumentRef } from "../shared/workspace.js";
 import { canonical, check } from "../shared/validation.js";
 import { DocumentStore } from "./documents.js";
+import { createWorkingDirectory } from "./working-directories.js";
 import {
   exportRecovery,
   prepareRecovery,
@@ -230,7 +230,7 @@ export class RecoveryService {
   /** Private temporary files retain verified bytes without publishing an active catalog. */
   async prepare(source: AsyncIterable<Uint8Array>, passphrase: string): Promise<PreparedRecovery> {
     await this.ready;
-    const directory = await mkdtemp(join(this.dataDirectory, "recovery-stage-"));
+    const directory = await createWorkingDirectory(this.dataDirectory, "recovery-stage");
     const staged: { doc: DocumentRef; path: string }[] = [];
     const handles = new Set<Awaited<ReturnType<typeof open>>>();
     let sequence = 0;

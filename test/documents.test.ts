@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, rmdir, readFile, writeFile } from "node:fs/promises";
+import { buffer } from "node:stream/consumers";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -59,6 +60,35 @@ test("large document chunks resume, retry exactly, verify, survive restart and r
     assert.equal(size, bytes.length);
     await assert.rejects(restored.start({ ...doc, name: "different.pdf" }), /another file/);
     await assert.rejects(restored.cancel(doc.id), /retained/);
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
+});
+test("a failed permanent deletion keeps the original available", async () => {
+  const path = await mkdtemp(join(tmpdir(), "tillpool-docs-failed-purge-"));
+  try {
+    const root = join(path, "docs"),
+      store = new DocumentStore(join(path, "config.json"), root),
+      bytes = new Uint8Array([4, 5, 6]),
+      doc = document(bytes);
+    await store.start(doc);
+    await store.append(doc.id, 0, bytes);
+    await store.finish(doc.id);
+    // A directory in place of the original makes removal fail after the checks have passed.
+    const original = join(root, `${doc.id}.blob`);
+    await assert.rejects(
+      store.purge(doc, async (remove) => {
+        await rename(original, `${original}.held`);
+        await mkdir(original);
+        return remove();
+      }),
+    );
+    await rmdir(original);
+    await rename(`${original}.held`, original);
+    const { stream } = await store.download(doc.id);
+    assert.deepEqual(new Uint8Array(await buffer(stream)), bytes);
+    assert.equal(await store.purge(doc, async (remove) => remove()), doc.size);
+    await assert.rejects(store.download(doc.id), /permanently deleted/);
   } finally {
     await rm(path, { recursive: true, force: true });
   }

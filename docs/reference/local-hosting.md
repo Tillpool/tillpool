@@ -92,6 +92,11 @@ synthetic records. See [complete recovery](recovery-bundles.md),
 [storage configuration](workspace-and-documents.md#file-locations-and-recovery)
 and [format boundaries](current-format.md).
 
+Give each service its own data directory on its host. During startup the service
+clears temporary reading, media and recovery copies whose recorded process is
+gone. Folders from releases that did not record their process ID require a
+manual check with the service stopped.
+
 PDF/OCR engines and English data are bundled; no Python/system OCR installation
 is needed. Optional video optimization requires a compatible host `ffmpeg`.
 Optional host agents need their own installation/provider setup and are disabled

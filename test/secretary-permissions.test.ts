@@ -1057,6 +1057,16 @@ test("automatic permission denial stops follow-ups and the deletion ceiling cann
     }
   }
 });
+test("permission suggestions run through the host analysis service", async () => {
+  const f = await fixture({}, "codex");
+  try {
+    const suggested = await f.service.suggestPermissions(request);
+    assert.deepEqual(suggested.decision.permissions, ["trash"]);
+    assert.equal(f.analysis!.isBusy(), false);
+  } finally {
+    await f.close();
+  }
+});
 test("an instruction session reserves the runner between stages and releases queued analysis afterward", async () => {
   const f = await fixture({}, "codex");
   try {

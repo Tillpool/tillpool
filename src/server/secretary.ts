@@ -568,7 +568,7 @@ export class SecretaryService {
           "Enable AI Secretary in Settings first.",
         );
         secretaryTaskContext(w.state, request);
-        const generated = await generatePermissions(request);
+        const generated = await generatePermissions.call(this.analysis, request);
         const current = await this.workspace();
         check(
           !this.closed && current.slotId === w.slotId,

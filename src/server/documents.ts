@@ -1,6 +1,6 @@
 import { checkPrivateDirectory } from "./private-directory.js";
 import { createHash } from "node:crypto";
-import { constants, createReadStream, unlinkSync, writeFileSync } from "node:fs";
+import { constants, createReadStream, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import {
   mkdir,
   readFile,
@@ -374,7 +374,12 @@ export class DocumentStore {
         // The caller must hold its workspace transaction through this synchronous removal.
         // Record a durable deletion marker alongside metadata so cancel()/start() cannot erase or reuse this ID.
         writeFileSync(this.file(doc.id, "deleted"), "", { flag: "w", mode: 0o600 });
-        unlinkSync(path);
+        try {
+          unlinkSync(path);
+        } catch (error) {
+          rmSync(this.file(doc.id, "deleted"), { force: true });
+          throw error;
+        }
         return doc.size;
       });
     });

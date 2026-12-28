@@ -8,10 +8,11 @@ import {
   renameSync,
   mkdirSync,
 } from "node:fs";
-import { mkdtemp, rm, stat, readdir } from "node:fs/promises";
+import { rm, stat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { launchJob } from "./job-process.js";
+import { createWorkingDirectory } from "./working-directories.js";
 import { pipeline } from "node:stream/promises";
 import type { Storage } from "../shared/storage.js";
 import type { Workspace } from "../shared/domain.js";
@@ -672,7 +673,7 @@ export class MediaService {
       (request.operation === "optimize" && video) || ref.size <= MAX_ANALYSIS_BYTES,
       "Image/OCR processing accepts up to 50 MB per original.",
     );
-    const directory = await mkdtemp(join(this.data, "media-work-"));
+    const directory = await createWorkingDirectory(this.data, "media-work");
     try {
       await this.documents.verify(ref);
       const { stream } = await this.documents.download(ref.id);

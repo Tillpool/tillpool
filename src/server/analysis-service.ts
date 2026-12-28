@@ -10,10 +10,11 @@ import type { State } from "../shared/domain.js";
 import { DatabaseSync } from "node:sqlite";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, rm, writeFile, rename } from "node:fs/promises";
+import { rm, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { launchJob } from "./job-process.js";
+import { createWorkingDirectory } from "./working-directories.js";
 import { pipeline } from "node:stream/promises";
 import { DomainError } from "../shared/domain.js";
 import type { Storage } from "../shared/storage.js";
@@ -644,9 +645,7 @@ export class AnalysisService {
     };
     this.jobs.set(job.id, stored);
     this.persist(stored);
-    this.activePump ??= this.pump().finally(() => {
-      this.activePump = undefined;
-    });
+    void this.pump();
     return job;
   }
   async cancel(id: string) {
@@ -699,7 +698,7 @@ export class AnalysisService {
         "This original was deliberately deleted; review retained text in Storage & media.",
       );
     }
-    const directory = await mkdtemp(join(this.dataDirectory, "reading-work-"));
+    const directory = await createWorkingDirectory(this.dataDirectory, "reading-work");
     try {
       signal.throwIfAborted();
       await this.documents.verify(ref);

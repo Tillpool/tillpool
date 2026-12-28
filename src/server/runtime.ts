@@ -11,6 +11,7 @@ import { RecoveryService } from "./recovery.js";
 import { SecretaryService } from "./secretary.js";
 import { SQLiteStore } from "./store.js";
 import type { Sessions } from "./sessions.js";
+import { removeInterruptedWorkingDirectories } from "./working-directories.js";
 
 export async function resolveServiceHost(host: string) {
   const address = host === "localhost" ? (await dns.lookup(host)).address : host;
@@ -101,6 +102,7 @@ export async function startService(options: {
     const address = server.address();
     if (!address || typeof address === "string")
       throw new Error("Local service did not acquire a port.");
+    await removeInterruptedWorkingDirectories(data);
     return { server, port: address.port, close };
   } catch (error) {
     await close();

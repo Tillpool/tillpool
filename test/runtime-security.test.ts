@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import dns from "node:dns/promises";
+import { once } from "node:events";
 import { test } from "node:test";
 import { link, mkdir, symlink, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -188,4 +190,35 @@ test("runtime rejects linked private files before opening the ledger", async (t)
     assert.deepEqual(await readdir(data), ["recovery-config.json"]);
   }
   assert.equal(await readFile(published, "utf8"), "Synthetic public fixture");
+});
+
+test("startup removes working copies left by an interrupted service and nothing else", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-runtime-leftovers-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const data = join(root, "private");
+  const webRoot = join(root, "public");
+  await Promise.all([mkdir(data), mkdir(webRoot)]);
+  const owner = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  const [status] = await once(owner, "exit");
+  assert.equal(status, 0);
+  const leftovers = ["reading-work", "media-work", "recovery-stage"].map(
+    (name) => `${name}-${owner.pid}-aB3dE6`,
+  );
+  const kept = ["reading-work-aB3dE6", "media-work-notes", `media-work-${process.pid}-aB3dE6`];
+  for (const name of [...leftovers, ...kept]) {
+    await mkdir(join(data, name));
+    await writeFile(join(data, name, "source"), "Synthetic private original");
+  }
+  const unrelatedFile = `media-work-${owner.pid}-file12`;
+  await writeFile(join(data, unrelatedFile), "Synthetic file");
+  const options = { data, webRoot, accessKey: "synthetic-key", sessions: new MemorySessions() };
+  const runtime = await startService(options);
+  try {
+    const names = await readdir(data);
+    for (const name of leftovers) assert(!names.includes(name), `${name} was kept`);
+    for (const name of [...kept, unrelatedFile])
+      assert(names.includes(name), `${name} was removed`);
+  } finally {
+    await runtime.close();
+  }
 });

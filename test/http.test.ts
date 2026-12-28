@@ -436,3 +436,32 @@ test("HTTP server handles multi-hop X-Forwarded-Proto and scopes immutable cachi
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a missing web build does not leave the static server stuck after the build completes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-http-rebuilt-"));
+  const web = join(root, "current");
+  const store = new SQLiteStore(":memory:");
+  const server = appServer(store, "a".repeat(32), web);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const page = async () => {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`);
+    return { status: response.status, text: await response.text() };
+  };
+  try {
+    assert.equal((await page()).status, 500);
+    await mkdir(web);
+    await writeFile(join(web, "index.html"), "First build");
+    assert.deepEqual(await page(), { status: 200, text: "First build" });
+    await writeFile(join(web, "index.html"), "Second build");
+    assert.deepEqual(await page(), { status: 200, text: "Second build" });
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    await once(server, "close");
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

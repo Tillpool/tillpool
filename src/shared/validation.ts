@@ -77,6 +77,7 @@ export function dayNumber(date: string): number {
 }
 
 const canonicalOrder = new Intl.Collator("en-US");
+const canonicalKeyCache = new Map<string, { keys: string[]; tokens: string[] }>();
 export function canonical(value: unknown): string {
   if (value === null) return "null";
   const type = typeof value;
@@ -95,7 +96,34 @@ export function canonical(value: unknown): string {
     const keys = Object.keys(obj);
     const len = keys.length;
     if (len === 0) return "{}";
-    if (len > 1) keys.sort(canonicalOrder.compare);
+    if (len === 1) {
+      const k0 = keys[0]!;
+      return `{${JSON.stringify(k0)}:${canonical(obj[k0])}}`;
+    }
+    let sig = keys[0]!;
+    let cacheable = !sig.includes("\0");
+    for (let i = 1; i < len && cacheable; i++) {
+      const k = keys[i]!;
+      if (k.includes("\0")) cacheable = false;
+      else sig += `\0${k}`;
+    }
+    if (cacheable) {
+      let cached = canonicalKeyCache.get(sig);
+      if (cached === undefined) {
+        keys.sort(canonicalOrder.compare);
+        const tokens = new Array<string>(len);
+        tokens[0] = `{${JSON.stringify(keys[0])}:`;
+        for (let i = 1; i < len; i++) tokens[i] = `,${JSON.stringify(keys[i])}:`;
+        cached = { keys, tokens };
+        if (canonicalKeyCache.size >= 512) canonicalKeyCache.clear();
+        canonicalKeyCache.set(sig, cached);
+      }
+      const { keys: sorted, tokens } = cached;
+      let out = tokens[0]! + canonical(obj[sorted[0]!]);
+      for (let i = 1; i < len; i++) out += tokens[i]! + canonical(obj[sorted[i]!]);
+      return `${out}}`;
+    }
+    keys.sort(canonicalOrder.compare);
     let out = `{${JSON.stringify(keys[0])}:${canonical(obj[keys[0]!])}`;
     for (let i = 1; i < len; i++) {
       const k = keys[i]!;

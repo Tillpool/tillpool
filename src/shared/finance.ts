@@ -2,14 +2,16 @@ import { module as supportForecast } from "./support-plan.js";
 import { module as householdPlan } from "./household-plan.js";
 import { module as returns } from "./returns-finance.js";
 import { module as closing, requireOpenPeriod } from "./period-close.js";
-import type { Account, Entry, State } from "./domain.js";
-import type { FinanceEvent, FinanceModule } from "./finance-types.js";
+import type { Account, Book, Entry, State } from "./domain.js";
+import type { FinanceEvent, FinanceModule, FinanceValidationContext } from "./finance-types.js";
 import { module as planning } from "./planning-finance.js";
-import { module as business } from "./business-finance.js";
+import { module as business } from "./business-loans.js";
 import { module as wealth } from "./wealth-finance.js";
 import { module as projections } from "./tax-projection.js";
 import { module as wages } from "./tax-wages.js";
 import { module as tax } from "./tax-finance.js";
+import { transactionRecords, type TransactionRecord } from "./transactions.js";
+import { workspaceData, type IntakeItem, type WorkspaceData } from "./workspace.js";
 import { canonical, check, id, object } from "./validation.js";
 
 let cachedModules: FinanceModule[] | undefined;
@@ -75,17 +77,30 @@ export function applyFinance(state: State, operationId: string, payload: Record<
     if (!state.accounts.some((a) => a.id === account.id)) state.accounts.push(account);
   state.entries.push(...module.entries(state, event));
 }
-function validateEvent(state: State, event: FinanceEvent, module: FinanceModule) {
+function validateEvent(
+  state: State,
+  event: FinanceEvent,
+  module: FinanceModule,
+  ctx?: FinanceValidationContext,
+) {
   object(event);
   id(event.id);
   object(event.value);
-  check(
-    !state.financeEvents.some((e) => e.type !== event.type && e.value.id === event.value.id),
-    "This record ID is already in use by another financial workflow.",
-  );
+  if (ctx) {
+    const existingType = ctx.recordTypes.get(String(event.value.id));
+    check(
+      existingType === undefined || existingType === event.type,
+      "This record ID is already in use by another financial workflow.",
+    );
+  } else {
+    check(
+      !state.financeEvents.some((e) => e.type !== event.type && e.value.id === event.value.id),
+      "This record ID is already in use by another financial workflow.",
+    );
+  }
   if (module.financialKinds.includes(event.type))
     check(event.value.id === event.id, "Financial record identity must match its operation.");
-  module.validate(state, event);
+  module.validate(state, event, ctx);
 }
 /** Reconstruct source visibility at each operation, including void and configuration history. */
 export function financePrefix(
@@ -239,6 +254,65 @@ export function validateFinance(state: State): Entry[] {
   const portfolioByOp = byId(state.portfolioEvents);
   const workspaceByOp = byId(state.workspaceChanges);
 
+  const recordTypes = new Map<string, string>();
+  const latestByKind = new Map<string, Map<string, Record<string, unknown>>>();
+  const latestVersionByKey = new Map<string, string>();
+  const operationOrder = new Map<string, number>();
+  const ctxEntriesByLink = new Map<string, Entry[]>();
+  for (const e of prefix.entries) {
+    if (e.kind === "void") continue;
+    let list = ctxEntriesByLink.get(e.linkId);
+    if (!list) {
+      list = [];
+      ctxEntriesByLink.set(e.linkId, list);
+    }
+    list.push(e);
+  }
+  const voidedTargets = new Set<string>();
+  const intakeIds = new Set<string>();
+  const latestIntakeById = new Map<string, IntakeItem>();
+  const intakeFingerprints = new Map<string, string>();
+  const accountsById = new Map<string, Account>();
+  for (const a of prefix.accounts) accountsById.set(a.id, a);
+  const booksById = new Map<string, Book>();
+  for (const b of prefix.books) booksById.set(b.id, b);
+  const sourceFingerprints = new Map<string, string>();
+  const moduleData = new Map<string, unknown>();
+  let txDirty = true;
+  let cachedTxRecords = new Map<string, TransactionRecord>();
+  let wsDirty = true;
+  let cachedWsData: WorkspaceData | undefined;
+  const ctx: FinanceValidationContext = {
+    recordTypes,
+    latestByKind,
+    latestVersionByKey,
+    operationOrder,
+    entriesByLink: ctxEntriesByLink,
+    voidedTargets,
+    intakeIds,
+    latestIntakeById,
+    intakeFingerprints,
+    accountsById,
+    booksById,
+    sourceFingerprints,
+    moduleData,
+    getTransactionRecords() {
+      if (txDirty) {
+        cachedTxRecords = new Map(transactionRecords(prefix).map((r) => [r.id, r]));
+        sourceFingerprints.clear();
+        txDirty = false;
+      }
+      return cachedTxRecords;
+    },
+    getWorkspaceData() {
+      if (wsDirty || !cachedWsData) {
+        cachedWsData = workspaceData(prefix);
+        wsDirty = false;
+      }
+      return cachedWsData;
+    },
+  };
+
   let replayIndex = 0;
   let previous = -1;
   for (const event of state.financeEvents) {
@@ -250,18 +324,38 @@ export function validateFinance(state: State): Entry[] {
       const op = state.operations[replayIndex]!;
       const opId = op.id;
       prefix.operations.push(op);
+      operationOrder.set(opId, replayIndex);
       const purchase = purchasesByOp.get(opId);
-      if (purchase) prefix.purchases.push(purchase);
+      if (purchase) {
+        prefix.purchases.push(purchase);
+        txDirty = true;
+      }
       const repayment = repaymentsByOp.get(opId);
-      if (repayment) prefix.repayments.push(repayment);
+      if (repayment) {
+        prefix.repayments.push(repayment);
+        txDirty = true;
+      }
       const income = incomesByOp.get(opId);
-      if (income) prefix.incomes.push(income);
+      if (income) {
+        prefix.incomes.push(income);
+        txDirty = true;
+      }
       const hh = householdByOp.get(opId);
-      if (hh) prefix.householdTransactions.push(hh);
+      if (hh) {
+        prefix.householdTransactions.push(hh);
+        txDirty = true;
+      }
       const transfer = transfersByOp.get(opId);
-      if (transfer) prefix.transfers.push(transfer);
+      if (transfer) {
+        prefix.transfers.push(transfer);
+        txDirty = true;
+      }
       const v = voidsByOp.get(opId);
-      if (v) prefix.voids.push(v);
+      if (v) {
+        prefix.voids.push(v);
+        voidedTargets.add(v.targetId);
+        txDirty = true;
+      }
       const imp = importsByOp.get(opId);
       if (imp) prefix.imports.push(imp);
       const res = resolutionsByOp.get(opId);
@@ -274,7 +368,9 @@ export function validateFinance(state: State): Entry[] {
           const idx = accountIndexById.get(ac.accountId);
           if (idx !== undefined) {
             const cur = prefix.accounts[idx]!;
-            prefix.accounts[idx] = cur.name === ac.name ? cur : { ...cur, name: ac.name };
+            const next = cur.name === ac.name ? cur : { ...cur, name: ac.name };
+            prefix.accounts[idx] = next;
+            accountsById.set(next.id, next);
           }
         }
       }
@@ -283,32 +379,78 @@ export function validateFinance(state: State): Entry[] {
       const reop = reopensByOp.get(opId);
       if (reop) prefix.reconciliationReopens.push(reop);
       const pe = portfolioByOp.get(opId);
-      if (pe) prefix.portfolioEvents.push(pe);
+      if (pe) {
+        prefix.portfolioEvents.push(pe);
+        txDirty = true;
+      }
       const wc = workspaceByOp.get(opId);
-      if (wc) prefix.workspaceChanges.push(wc);
+      if (wc) {
+        prefix.workspaceChanges.push(wc);
+        wsDirty = true;
+        if (wc.type === "intake") {
+          intakeIds.add(wc.value.id);
+          latestIntakeById.set(wc.value.id, wc.value);
+          intakeFingerprints.delete(wc.value.id);
+        }
+      }
       const addedBooks = booksByCreationOp.get(replayIndex);
-      if (addedBooks) prefix.books.push(...addedBooks);
+      if (addedBooks) {
+        for (const b of addedBooks) {
+          prefix.books.push(b);
+          booksById.set(b.id, b);
+        }
+      }
       const addedAccounts = accountsByReadyOp.get(replayIndex);
       if (addedAccounts) {
         for (const a of addedAccounts) {
           const expectedName = historicalNames.get(a.id) ?? a.baseName ?? a.name;
+          const next = expectedName === a.name ? a : { ...a, name: expectedName };
           accountIndexById.set(a.id, prefix.accounts.length);
-          prefix.accounts.push(expectedName === a.name ? a : { ...a, name: expectedName });
+          prefix.accounts.push(next);
+          accountsById.set(next.id, next);
         }
       }
       const addedEntries = entriesByLink.get(opId);
-      if (addedEntries) prefix.entries.push(...addedEntries);
+      if (addedEntries) {
+        for (const e of addedEntries) {
+          prefix.entries.push(e);
+          if (e.kind !== "void") {
+            let list = ctxEntriesByLink.get(e.linkId);
+            if (!list) {
+              list = [];
+              ctxEntriesByLink.set(e.linkId, list);
+            }
+            list.push(e);
+          }
+        }
+        txDirty = true;
+      }
       replayIndex++;
     }
     prefix.revision = index + 1;
     const module = handler(event);
-    validateEvent(prefix, event, module);
+    validateEvent(prefix, event, module, ctx);
     check(
       state.operations[index]!.fingerprint ===
         canonical({ type: "finance-change", payload: { kind: event.type, value: event.value } }),
       "Financial workflow identity does not match its history.",
     );
     prefix.financeEvents.push(event);
+    const valueId = String(event.value.id);
+    recordTypes.set(valueId, event.type);
+    let byKind = latestByKind.get(event.type);
+    if (!byKind) {
+      byKind = new Map();
+      latestByKind.set(event.type, byKind);
+    }
+    byKind.set(valueId, event.value);
+    latestVersionByKey.set(`${event.type}:${valueId}`, event.id);
+    if (
+      module.financialKinds.length > 0 ||
+      event.type === "business-loan" ||
+      event.type === "wealth-debt"
+    )
+      txDirty = true;
     expected.push(...module.entries(prefix, event));
   }
   for (const module of modules()) module.validateHistory?.(state);

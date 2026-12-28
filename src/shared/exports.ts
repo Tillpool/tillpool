@@ -1,16 +1,9 @@
 import { financeRecords } from "./finance.js";
 import { portfolioData, invoiceBalances } from "./portfolio.js";
 import { parseMoney } from "./money.js";
-import {
-  accountBalance,
-  inRange,
-  voidFor,
-  validateRange,
-  type State,
-  type DateRange,
-} from "./domain.js";
+import { accountBalances, inRange, validateRange, type State, type DateRange } from "./domain.js";
 import { decimal } from "./money.js";
-import { workspaceData, personName, intakeTransactionIds } from "./workspace.js";
+import { workspaceData, intakeTransactionIds } from "./workspace.js";
 export const EXPORT_TYPES = [
   "transactions",
   "postings",
@@ -27,23 +20,38 @@ export const EXPORT_TYPES = [
 export type ExportType = (typeof EXPORT_TYPES)[number];
 type Cell = { number: string } | string;
 function csv(rows: Cell[][]): string {
-  return (
-    rows
-      .map((row) =>
-        row
-          .map((cell) => {
-            const value =
-              typeof cell === "string"
-                ? /^[\s]*[=+@-]/.test(cell) || /^[\t\r\n]/.test(cell)
-                  ? `'${cell}`
-                  : cell
-                : cell.number;
-            return `"${value.replaceAll('"', '""')}"`;
-          })
-          .join(","),
-      )
-      .join("\r\n") + "\r\n"
-  );
+  const lines = new Array<string>(rows.length);
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r]!;
+    let line = "";
+    for (let c = 0; c < row.length; c++) {
+      const cell = row[c]!;
+      let value: string;
+      if (typeof cell === "string") {
+        if (cell.length > 0) {
+          const ch = cell.charCodeAt(0);
+          if (
+            ch === 61 ||
+            ch === 43 ||
+            ch === 64 ||
+            ch === 45 ||
+            ch === 9 ||
+            ch === 10 ||
+            ch === 13
+          )
+            value = `'${cell}`;
+          else if (ch <= 32 || ch >= 127) value = /^[\s]*[=+@-]/.test(cell) ? `'${cell}` : cell;
+          else value = cell;
+        } else value = cell;
+      } else {
+        value = cell.number;
+      }
+      if (value.includes('"')) value = value.replaceAll('"', '""');
+      line += (c === 0 ? '"' : ',"') + value + '"';
+    }
+    lines[r] = line;
+  }
+  return `${lines.join("\r\n")}\r\n`;
 }
 const amount = (n: string) => ({ number: decimal(n) });
 export function exportCsv(
@@ -53,20 +61,43 @@ export function exportCsv(
   range: DateRange = {},
 ): string {
   validateRange(range);
-  const rows: Cell[][] = [],
-    data = workspaceData(state),
-    bookName = (id: string) => state.books.find((b) => b.id === id)?.name ?? id;
+  const rows: Cell[][] = [];
+  const booksById = new Map(state.books.map((b) => [b.id, b.name]));
+  const bookName = (id: string) => booksById.get(id) ?? id;
+  let cachedWorkspace: ReturnType<typeof workspaceData> | undefined;
+  let cachedPeople: Map<string, string> | undefined;
+  const getWorkspace = () => (cachedWorkspace ??= workspaceData(state));
+  const personNameFast = (id: string) => {
+    if (id === "household") return "Household";
+    if (!cachedPeople) cachedPeople = new Map(getWorkspace().people.map((p) => [p.id, p.name]));
+    return cachedPeople.get(id) ?? id;
+  };
   const include = (bookId: string, date: string) =>
     (book === "all" || book === bookId) && inRange(date, range);
   if (type === "transactions") {
     // A record's primary book need not be its payer, recipient, or only participant.
     // Keep original entries so voided records retain their original book coverage.
+    const voided = new Set(state.voids.map((v) => v.targetId));
+    const statusOf = (id: string) => (voided.has(id) ? "void" : "active");
     const participatingBooks = new Map<string, Set<string>>();
+    const entriesByLink = new Map<string, State["entries"]>();
     for (const entry of state.entries) {
-      if (entry.kind === "void") continue;
-      const books = participatingBooks.get(entry.linkId) ?? new Set<string>();
-      books.add(entry.bookId);
-      participatingBooks.set(entry.linkId, books);
+      if (entry.kind !== "void") {
+        let books = participatingBooks.get(entry.linkId);
+        if (!books) {
+          books = new Set<string>();
+          participatingBooks.set(entry.linkId, books);
+        }
+        books.add(entry.bookId);
+      }
+      if (state.financeEvents.length) {
+        let list = entriesByLink.get(entry.linkId);
+        if (!list) {
+          list = [];
+          entriesByLink.set(entry.linkId, list);
+        }
+        list.push(entry);
+      }
     }
     const includeTransaction = (id: string, date: string) =>
       (book === "all" || participatingBooks.get(id)?.has(book)) && inRange(date, range);
@@ -85,7 +116,8 @@ export function exportCsv(
       "Memo",
       "Status",
     ]);
-    for (const p of state.purchases.filter((p) => includeTransaction(p.id, p.date)))
+    for (const p of state.purchases) {
+      if (!includeTransaction(p.id, p.date)) continue;
       rows.push([
         p.id,
         p.date,
@@ -99,9 +131,11 @@ export function exportCsv(
         p.fundingAccountId,
         "",
         p.memo,
-        voidFor(state, p.id) ? "void" : "active",
+        statusOf(p.id),
       ]);
-    for (const i of state.incomes.filter((i) => includeTransaction(i.id, i.date)))
+    }
+    for (const i of state.incomes) {
+      if (!includeTransaction(i.id, i.date)) continue;
       rows.push([
         i.id,
         i.date,
@@ -115,9 +149,11 @@ export function exportCsv(
         i.destinationAccountId,
         "",
         i.memo,
-        voidFor(state, i.id) ? "void" : "active",
+        statusOf(i.id),
       ]);
-    for (const t of state.householdTransactions.filter((t) => includeTransaction(t.id, t.date)))
+    }
+    for (const t of state.householdTransactions) {
+      if (!includeTransaction(t.id, t.date)) continue;
       rows.push([
         t.id,
         t.date,
@@ -129,11 +165,13 @@ export function exportCsv(
         amount("0"),
         amount(t.cents),
         t.type === "income" ? t.destinationAccountId : t.fundingAccountId,
-        t.type === "income" ? personName(state, t.recipient) : "",
+        t.type === "income" ? personNameFast(t.recipient) : "",
         t.memo,
-        voidFor(state, t.id) ? "void" : "active",
+        statusOf(t.id),
       ]);
-    for (const t of state.transfers.filter((t) => includeTransaction(t.id, t.date)))
+    }
+    for (const t of state.transfers) {
+      if (!includeTransaction(t.id, t.date)) continue;
       rows.push([
         t.id,
         t.date,
@@ -147,11 +185,14 @@ export function exportCsv(
         `${t.fromAccountId} → ${t.toAccountId}`,
         "",
         t.memo,
-        voidFor(state, t.id) ? "void" : "active",
+        statusOf(t.id),
       ]);
-    for (const r of state.repayments) {
-      const p = state.purchases.find((p) => p.id === r.purchaseId)!;
-      if (includeTransaction(r.id, r.date))
+    }
+    if (state.repayments.length) {
+      const purchasesById = new Map(state.purchases.map((p) => [p.id, p]));
+      for (const r of state.repayments) {
+        if (!includeTransaction(r.id, r.date)) continue;
+        const p = purchasesById.get(r.purchaseId)!;
         rows.push([
           r.id,
           r.date,
@@ -165,139 +206,153 @@ export function exportCsv(
           `${r.sourceAccountId} → ${r.destinationAccountId}`,
           "",
           "",
-          voidFor(state, r.id) ? "void" : "active",
+          statusOf(r.id),
         ]);
+      }
     }
-    const portfolio = portfolioData(state);
-    for (const e of portfolio.expenses) {
-      for (const allocation of e.allocations)
-        if (include(allocation.bookId, e.date))
+    if (state.portfolioEvents.length) {
+      const portfolio = portfolioData(state);
+      const ownersById = new Map(portfolio.owners.map((o) => [o.id, o.name]));
+      for (const e of portfolio.expenses) {
+        for (const allocation of e.allocations)
+          if (include(allocation.bookId, e.date))
+            rows.push([
+              e.id,
+              e.date,
+              bookName(allocation.bookId),
+              "Shared expense allocation",
+              e.payee,
+              allocation.category,
+              amount(parseMoney(allocation.amount).toString()),
+              amount("0"),
+              amount(parseMoney(allocation.amount).toString()),
+              e.fundingAccountId,
+              "",
+              e.memo,
+              statusOf(e.id),
+            ]);
+        // Only a filtered funder without an allocation needs a separate representation.
+        // Do not duplicate allocation amounts or add another expense to all-book exports.
+        if (
+          book !== "all" &&
+          !e.allocations.some((a) => a.bookId === book) &&
+          includeTransaction(e.id, e.date)
+        )
           rows.push([
             e.id,
             e.date,
-            bookName(allocation.bookId),
-            "Shared expense allocation",
+            bookName(book),
+            "Shared expense funding",
             e.payee,
-            allocation.category,
-            amount(parseMoney(allocation.amount).toString()),
+            "",
             amount("0"),
-            amount(parseMoney(allocation.amount).toString()),
+            amount("0"),
+            amount(parseMoney(e.total).toString()),
             e.fundingAccountId,
             "",
             e.memo,
-            voidFor(state, e.id) ? "void" : "active",
+            statusOf(e.id),
           ]);
-      // Only a filtered funder without an allocation needs a separate representation.
-      // Do not duplicate allocation amounts or add another expense to all-book exports.
-      if (
-        book !== "all" &&
-        !e.allocations.some((a) => a.bookId === book) &&
-        includeTransaction(e.id, e.date)
-      )
+      }
+      for (const m of portfolio.movements) {
+        if (!includeTransaction(m.id, m.date)) continue;
         rows.push([
-          e.id,
-          e.date,
-          bookName(book),
-          "Shared expense funding",
-          e.payee,
+          m.id,
+          m.date,
+          bookName(m.bookId),
+          `Owner ${m.kind}`,
+          ownersById.get(m.ownerId) ?? m.ownerId,
           "",
+          amount(parseMoney(m.amount).toString()),
           amount("0"),
-          amount("0"),
-          amount(parseMoney(e.total).toString()),
-          e.fundingAccountId,
-          "",
-          e.memo,
-          voidFor(state, e.id) ? "void" : "active",
+          amount(parseMoney(m.amount).toString()),
+          m.accountId,
+          m.ownerId,
+          m.memo,
+          statusOf(m.id),
         ]);
+      }
+      for (const p of portfolio.payments) {
+        if (!includeTransaction(p.id, p.date)) continue;
+        rows.push([
+          p.id,
+          p.date,
+          bookName(p.bookId),
+          "Shared expense repayment",
+          "",
+          "",
+          amount(parseMoney(p.amount).toString()),
+          amount("0"),
+          amount(parseMoney(p.amount).toString()),
+          `${p.fromAccountId} → ${p.toAccountId}`,
+          "",
+          p.memo,
+          statusOf(p.id),
+        ]);
+      }
+      for (const p of portfolio.settlements) {
+        if (!includeTransaction(p.id, p.date)) continue;
+        rows.push([
+          p.id,
+          p.date,
+          bookName(p.bookId),
+          "Settlement (gross less refunds)",
+          p.payer,
+          p.category,
+          amount((parseMoney(p.gross) - parseMoney(p.refunds)).toString()),
+          amount(parseMoney(p.fees).toString()),
+          amount(parseMoney(p.net).toString()),
+          p.accountId,
+          "",
+          `${p.memo} | Reserve held ${p.reserveHeld}; released ${p.reserveReleased}; reference ${p.reference}`,
+          statusOf(p.id),
+        ]);
+      }
     }
-    for (const m of portfolio.movements.filter((m) => includeTransaction(m.id, m.date)))
-      rows.push([
-        m.id,
-        m.date,
-        bookName(m.bookId),
-        `Owner ${m.kind}`,
-        portfolio.owners.find((o) => o.id === m.ownerId)?.name ?? m.ownerId,
-        "",
-        amount(parseMoney(m.amount).toString()),
-        amount("0"),
-        amount(parseMoney(m.amount).toString()),
-        m.accountId,
-        m.ownerId,
-        m.memo,
-        voidFor(state, m.id) ? "void" : "active",
-      ]);
-    for (const p of portfolio.payments.filter((p) => includeTransaction(p.id, p.date)))
-      rows.push([
-        p.id,
-        p.date,
-        bookName(p.bookId),
-        "Shared expense repayment",
-        "",
-        "",
-        amount(parseMoney(p.amount).toString()),
-        amount("0"),
-        amount(parseMoney(p.amount).toString()),
-        `${p.fromAccountId} → ${p.toAccountId}`,
-        "",
-        p.memo,
-        voidFor(state, p.id) ? "void" : "active",
-      ]);
-    for (const p of portfolio.settlements.filter((p) => includeTransaction(p.id, p.date)))
-      rows.push([
-        p.id,
-        p.date,
-        bookName(p.bookId),
-        "Settlement (gross less refunds)",
-        p.payer,
-        p.category,
-        amount((parseMoney(p.gross) - parseMoney(p.refunds)).toString()),
-        amount(parseMoney(p.fees).toString()),
-        amount(parseMoney(p.net).toString()),
-        p.accountId,
-        "",
-        `${p.memo} | Reserve held ${p.reserveHeld}; released ${p.reserveReleased}; reference ${p.reference}`,
-        voidFor(state, p.id) ? "void" : "active",
-      ]);
-    for (const r of financeRecords(state)) {
-      if (!includeTransaction(r.id, r.date) && !r.bookIds?.some((id) => include(id, r.date)))
-        continue;
-      const entries = state.entries.filter(
-        (e) => e.linkId === r.id && (book === "all" || e.bookId === book),
-      );
-      const participating = [
-        ...new Set([
-          ...(r.bookIds ?? []).filter((id) => book === "all" || id === book),
-          ...entries.map((e) => e.bookId),
-        ]),
-      ];
-      const cost = entries
-        .flatMap((e) => e.postings)
-        .reduce((n, p) => {
-          const account = state.accounts.find((a) => a.id === p.accountId);
-          if (account?.kind !== "expense" && account?.kind !== "income") return n;
-          return (
-            n +
-            BigInt(p.cents) *
-              (p.side === (account.kind === "income" ? "credit" : "debit") ? 1n : -1n)
-          );
-        }, 0n);
-      rows.push([
-        r.id,
-        r.date,
-        participating.map(bookName).join(" · "),
-        r.label,
-        r.description,
-        r.category,
-        amount(r.cents),
-        amount("0"),
-        amount(
-          cost === 0n && r.type !== "expense" && r.type !== "income" ? r.cents : cost.toString(),
-        ),
-        [...new Set(entries.flatMap((e) => e.postings.map((p) => p.accountId)))].join(" · "),
-        "",
-        `${r.memo}${r.reference ? ` | Source: ${r.reference}` : ""}`,
-        voidFor(state, r.id) ? "void" : "active",
-      ]);
+    const fRecords = financeRecords(state);
+    if (fRecords.length) {
+      const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
+      for (const r of fRecords) {
+        if (!includeTransaction(r.id, r.date) && !r.bookIds?.some((id) => include(id, r.date)))
+          continue;
+        const linked = entriesByLink.get(r.id) ?? [];
+        const entries = book === "all" ? linked : linked.filter((e) => e.bookId === book);
+        const participating = [
+          ...new Set([
+            ...(r.bookIds ?? []).filter((id) => book === "all" || id === book),
+            ...entries.map((e) => e.bookId),
+          ]),
+        ];
+        let cost = 0n;
+        const accountIds: string[] = [];
+        for (const e of entries) {
+          for (const p of e.postings) {
+            if (!accountIds.includes(p.accountId)) accountIds.push(p.accountId);
+            const account = accountsById.get(p.accountId);
+            if (account?.kind !== "expense" && account?.kind !== "income") continue;
+            cost +=
+              BigInt(p.cents) *
+              (p.side === (account.kind === "income" ? "credit" : "debit") ? 1n : -1n);
+          }
+        }
+        rows.push([
+          r.id,
+          r.date,
+          participating.map(bookName).join(" · "),
+          r.label,
+          r.description,
+          r.category,
+          amount(r.cents),
+          amount("0"),
+          amount(
+            cost === 0n && r.type !== "expense" && r.type !== "income" ? r.cents : cost.toString(),
+          ),
+          accountIds.join(" · "),
+          "",
+          `${r.memo}${r.reference ? ` | Source: ${r.reference}` : ""}`,
+          statusOf(r.id),
+        ]);
+      }
     }
     const [header, ...records] = rows;
     return csv([
@@ -308,6 +363,7 @@ export function exportCsv(
       ),
     ]);
   } else if (type === "postings") {
+    const accountNames = new Map(state.accounts.map((a) => [a.id, a.name]));
     rows.push([
       "Entry ID",
       "Record ID",
@@ -320,32 +376,43 @@ export function exportCsv(
       "Side",
       "USD",
     ]);
-    for (const e of state.entries.filter((e) => include(e.bookId, e.date)))
+    for (const e of state.entries) {
+      if (!include(e.bookId, e.date)) continue;
+      const bName = bookName(e.bookId);
       for (const p of e.postings)
         rows.push([
           e.id,
           e.linkId,
           e.date,
-          bookName(e.bookId),
+          bName,
           e.kind,
           e.memo,
           p.accountId,
-          state.accounts.find((a) => a.id === p.accountId)!.name,
+          accountNames.get(p.accountId)!,
           p.side,
           amount(p.cents),
         ]);
+    }
   } else if (type === "accounts") {
+    const accounts = state.accounts.filter((a) => book === "all" || a.bookId === book);
+    const balances = accountBalances(
+      state,
+      accounts.map((a) => a.id),
+      { through: range.through },
+    );
     rows.push(["Account ID", "Book", "Account", "Kind", "Payment type", "Balance through end USD"]);
-    for (const a of state.accounts.filter((a) => book === "all" || a.bookId === book))
+    for (const a of accounts) {
       rows.push([
         a.id,
         bookName(a.bookId),
         a.name,
         a.kind,
         a.paymentType ?? "",
-        { number: decimal(accountBalance(state, a.id, { through: range.through })) },
+        { number: decimal(balances.get(a.id) ?? 0n) },
       ]);
+    }
   } else if (type === "documents") {
+    const data = getWorkspace();
     rows.push([
       "Inbox ID",
       "Title",
@@ -368,20 +435,25 @@ export function exportCsv(
       "Selected revision targets",
       "Household replies",
     ]);
-    for (const i of data.inbox.filter(
-      (i) => (book === "all" || i.bookId === book) && inRange(i.recordedAt.slice(0, 10), range),
-    ))
+    for (const i of data.inbox) {
+      if ((book !== "all" && i.bookId !== book) || !inRange(i.recordedAt.slice(0, 10), range))
+        continue;
+      const bName = bookName(i.bookId);
+      const pName = i.personId ? personNameFast(i.personId) : "";
+      const linked = intakeTransactionIds(i).join("; ");
+      const repliesJson = i.replies?.length ? JSON.stringify(i.replies) : "";
+      const targets = i.instructions?.targetIds.join("; ") ?? "";
       for (const d of i.documents.length ? i.documents : [null])
         rows.push([
           i.id,
           i.title,
           i.kind,
           i.status,
-          bookName(i.bookId),
-          i.personId ? personName(state, i.personId) : "",
+          bName,
+          pName,
           i.recordedAt,
           i.text,
-          intakeTransactionIds(i).join("; "),
+          linked,
           d?.id ?? "",
           d?.name ?? "",
           d?.type ?? "",
@@ -391,10 +463,12 @@ export function exportCsv(
           d?.storageKey ?? "",
           i.instructions?.text ?? "",
           i.instructions?.revisionMode ?? "",
-          i.instructions?.targetIds.join("; ") ?? "",
-          i.replies?.length ? JSON.stringify(i.replies) : "",
+          targets,
+          repliesJson,
         ]);
+    }
   } else if (type === "recurring") {
+    const data = getWorkspace();
     rows.push([
       "Template ID",
       "Name",
@@ -410,12 +484,13 @@ export function exportCsv(
       "Status",
       "Notes",
     ]);
-    for (const r of data.recurring.filter((r) => include(r.bookId, r.nextDate)))
+    for (const r of data.recurring) {
+      if (!include(r.bookId, r.nextDate)) continue;
       rows.push([
         r.id,
         r.name,
         bookName(r.bookId),
-        r.personId ? personName(state, r.personId) : "",
+        r.personId ? personNameFast(r.personId) : "",
         r.payee,
         r.kind,
         r.amount,
@@ -426,7 +501,9 @@ export function exportCsv(
         r.status,
         r.notes,
       ]);
+    }
   } else if (type === "employment") {
+    const data = getWorkspace();
     rows.push([
       "Employment ID",
       "Person",
@@ -442,7 +519,7 @@ export function exportCsv(
       for (const e of data.employments)
         rows.push([
           e.id,
-          personName(state, e.personId),
+          personNameFast(e.personId),
           e.employer,
           e.title,
           e.startDate,
@@ -453,6 +530,7 @@ export function exportCsv(
         ]);
   } else if (type === "ownership") {
     const p = portfolioData(state);
+    const ownersById = new Map(p.owners.map((o) => [o.id, o]));
     rows.push([
       "Snapshot ID",
       "Business",
@@ -463,20 +541,22 @@ export function exportCsv(
       "Tax classification",
       "Notes",
     ]);
-    for (const o of p.ownership.filter((o) => include(o.bookId, o.effectiveDate)))
+    for (const o of p.ownership) {
+      if (!include(o.bookId, o.effectiveDate)) continue;
       for (const share of o.shares) {
-        const owner = p.owners.find((t) => t.id === share.ownerId)!;
+        const owner = ownersById.get(share.ownerId)!;
         rows.push([
           o.id,
           bookName(o.bookId),
           o.effectiveDate,
           owner.name,
-          owner.personId ? personName(state, owner.personId) : "Outside owner record",
+          owner.personId ? personNameFast(owner.personId) : "Outside owner record",
           share.percent,
           o.taxClassification,
           o.notes,
         ]);
       }
+    }
   } else if (type === "invoices") {
     rows.push([
       "Invoice ID",
@@ -491,7 +571,8 @@ export function exportCsv(
       "Notes",
     ]);
     const balances = invoiceBalances(state);
-    for (const i of balances.invoices.filter((i) => include(i.bookId, i.issuedDate)))
+    for (const i of balances.invoices) {
+      if (!include(i.bookId, i.issuedDate)) continue;
       rows.push([
         i.id,
         bookName(i.bookId),
@@ -504,6 +585,7 @@ export function exportCsv(
         i.status,
         i.notes,
       ]);
+    }
   } else if (type === "funds") {
     rows.push([
       "Fund ID",
@@ -516,7 +598,8 @@ export function exportCsv(
       "Status",
       "Notes",
     ]);
-    for (const g of portfolioData(state).goals.filter((g) => book === "all" || book === g.bookId))
+    for (const g of portfolioData(state).goals) {
+      if (book !== "all" && book !== g.bookId) continue;
       rows.push([
         g.id,
         bookName(g.bookId),
@@ -528,7 +611,10 @@ export function exportCsv(
         g.archived ? "archived" : "active",
         g.notes,
       ]);
+    }
   } else if (type === "paychecks") {
+    const data = getWorkspace();
+    const jobsById = new Map(data.employments.map((j) => [j.id, j]));
     rows.push([
       "Paycheck ID",
       "Person",
@@ -545,11 +631,12 @@ export function exportCsv(
       "Notes",
     ]);
     if (book === "all" || book === "household")
-      for (const p of portfolioData(state).paychecks.filter((p) => inRange(p.date, range))) {
-        const job = data.employments.find((j) => j.id === p.employmentId)!;
+      for (const p of portfolioData(state).paychecks) {
+        if (!inRange(p.date, range)) continue;
+        const job = jobsById.get(p.employmentId)!;
         rows.push([
           p.id,
-          personName(state, job.personId),
+          personNameFast(job.personId),
           job.employer,
           p.date,
           { number: decimal(parseMoney(p.gross)) },
@@ -564,6 +651,8 @@ export function exportCsv(
         ]);
       }
   } else {
+    const data = getWorkspace();
+    const benefitsById = new Map(data.benefits.map((b) => [b.id, b]));
     rows.push([
       "Contribution ID",
       "Person",
@@ -576,12 +665,13 @@ export function exportCsv(
       "Status",
       "Notes",
     ]);
-    if (book === "all" || book === "household")
-      for (const c of data.contributions.filter((c) => inRange(c.date, range))) {
-        const b = data.benefits.find((b) => b.id === c.benefitId)!;
+    if (book === "all" || book === "household") {
+      for (const c of data.contributions) {
+        if (!inRange(c.date, range)) continue;
+        const b = benefitsById.get(c.benefitId)!;
         rows.push([
           c.id,
-          personName(state, b.personId),
+          personNameFast(b.personId),
           b.name,
           b.kind,
           String(b.year),
@@ -592,23 +682,26 @@ export function exportCsv(
           c.notes,
         ]);
       }
+      if (type === "contributions")
+        for (const p of portfolioData(state).paychecks) {
+          if (!inRange(p.date, range)) continue;
+          for (const c of p.contributions) {
+            const b = benefitsById.get(c.benefitId)!;
+            rows.push([
+              `${p.id}:${b.id}`,
+              personNameFast(b.personId),
+              b.name,
+              b.kind,
+              String(b.year),
+              p.date,
+              c.employee,
+              c.employer,
+              p.voided ? "void" : "active",
+              `Paycheck contribution: ${p.notes}`,
+            ]);
+          }
+        }
+    }
   }
-  if (type === "contributions" && (book === "all" || book === "household"))
-    for (const p of portfolioData(state).paychecks.filter((p) => inRange(p.date, range)))
-      for (const c of p.contributions) {
-        const b = data.benefits.find((b) => b.id === c.benefitId)!;
-        rows.push([
-          `${p.id}:${b.id}`,
-          personName(state, b.personId),
-          b.name,
-          b.kind,
-          String(b.year),
-          p.date,
-          c.employee,
-          c.employer,
-          p.voided ? "void" : "active",
-          `Paycheck contribution: ${p.notes}`,
-        ]);
-      }
   return csv(rows);
 }

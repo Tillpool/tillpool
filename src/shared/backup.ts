@@ -9,15 +9,39 @@ import {
   type State,
 } from "./domain.js";
 const encoder = new TextEncoder();
+const asciiDecoder = new TextDecoder("ascii");
+const B64_BYTES = encoder.encode(
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+);
 const ITERATIONS = 600000;
 export function toBase64(bytes: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 16384)
-    s += String.fromCharCode(...bytes.subarray(i, i + 16384));
-  return btoa(s);
+  const len = bytes.length;
+  if (len === 0) return "";
+  const out = new Uint8Array(Math.ceil(len / 3) * 4);
+  let i = 0;
+  let j = 0;
+  for (; i + 2 < len; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    out[j++] = B64_BYTES[n >>> 18]!;
+    out[j++] = B64_BYTES[(n >>> 12) & 63]!;
+    out[j++] = B64_BYTES[(n >>> 6) & 63]!;
+    out[j++] = B64_BYTES[n & 63]!;
+  }
+  if (i < len) {
+    const n = (bytes[i]! << 16) | (i + 1 < len ? bytes[i + 1]! << 8 : 0);
+    out[j++] = B64_BYTES[n >>> 18]!;
+    out[j++] = B64_BYTES[(n >>> 12) & 63]!;
+    out[j++] = i + 1 < len ? B64_BYTES[(n >>> 6) & 63]! : 61;
+    out[j++] = 61;
+  }
+  return asciiDecoder.decode(out);
 }
 export function fromBase64(s: string): Uint8Array<ArrayBuffer> {
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const bin = atob(s);
+  const len = bin.length;
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 export async function checksum(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) =>
@@ -45,13 +69,28 @@ export async function makeReceipt(
     data: toBase64(bytes),
   });
 }
+async function verifyInBatches<T>(
+  items: readonly T[],
+  batchSize: number,
+  verify: (item: T) => Promise<void>,
+): Promise<void> {
+  for (let i = 0; i < items.length; i += batchSize) {
+    const end = Math.min(i + batchSize, items.length);
+    const promises: Promise<void>[] = [];
+    for (let j = i; j < end; j++) promises.push(verify(items[j]!));
+    const results = await Promise.allSettled(promises);
+    for (const r of results) if (r.status === "rejected") throw r.reason;
+  }
+}
 export async function verifyReceipts(state: State): Promise<void> {
-  for (const source of state.imports)
+  await verifyInBatches(state.imports, 8, async (source) => {
     if ((await checksum(encoder.encode(source.sourceText))) !== source.sha256)
       throw new DomainError(`CSV checksum failed: ${source.fileName}`);
-  for (const r of state.receipts)
+  });
+  await verifyInBatches(state.receipts, 8, async (r) => {
     if ((await checksum(fromBase64(r.data))) !== r.sha256)
       throw new DomainError(`Receipt checksum failed: ${r.name}`);
+  });
 }
 /** Verify only newly supplied CSV or receipt bytes on a live command before persisting. */
 export async function verifyCommandAttachments(command: Command): Promise<void> {

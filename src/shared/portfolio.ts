@@ -1,6 +1,6 @@
 import { refundDueReduction, returnedAmount } from "./returns-finance.js";
 import type { State, Account, Entry, Posting } from "./domain.js";
-import { paymentAccount } from "./accounts.js";
+import { paymentAccount, paymentType } from "./accounts.js";
 import { workspaceData } from "./workspace.js";
 import { parseMoney } from "./money.js";
 import { check, object, id, text, validDate, canonical, integer } from "./validation.js";
@@ -227,9 +227,13 @@ export function ownershipAt(
   date: string,
   data = portfolioData(state),
 ): Ownership | undefined {
-  return data.ownership
-    .filter((o) => o.bookId === bookId && o.effectiveDate <= date)
-    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
+  let latest: Ownership | undefined;
+  for (const o of data.ownership) {
+    if (o.bookId === bookId && o.effectiveDate <= date) {
+      if (!latest || o.effectiveDate > latest.effectiveDate) latest = o;
+    }
+  }
+  return latest;
 }
 export function ownershipLabel(
   state: State,
@@ -289,15 +293,6 @@ function cashAmount(value: unknown, positive = false): bigint {
   const n = parseMoney(text(value, "Amount", 30));
   check(!positive || n > 0n, "Enter a positive amount.");
   return n;
-}
-function book(state: State, value: string, business = false) {
-  id(value);
-  const b = state.books.find((b) => b.id === value);
-  check(
-    b && (!business || b.kind === "business"),
-    "Choose an existing business or household book.",
-  );
-  return b;
 }
 function unique(values: string[]) {
   check(new Set(values).size === values.length, "Do not repeat an allocation or reference.");
@@ -366,14 +361,119 @@ export function invoiceOutstanding(state: State, invoiceId: string): bigint {
   const invoice = balances.invoices.find((i) => i.id === invoiceId);
   return invoice ? balances.outstanding(invoice) : 0n;
 }
+interface PortfolioValidationContext {
+  idToType: Map<string, keyof PortfolioValues>;
+  owners: Map<string, Owner>;
+  ownershipById: Map<string, Ownership>;
+  ownershipByBook: Map<string, Ownership[]>;
+  ownerHasMovements: Set<string>;
+  expenses: Map<string, SharedExpense>;
+  paymentsByExpenseBook: Map<string, InterbookPayment[]>;
+  settlements: Map<string, Settlement>;
+  invoices: Map<string, Invoice>;
+  invoicePaymentsByInvoice: Map<string, InvoicePayment[]>;
+  invoicePaymentsByReceipt: Map<string, InvoicePayment[]>;
+  paychecks: Map<string, Paycheck>;
+  activePaychecksByTx: Map<string, Set<string>>;
+  voided: Set<string>;
+  booksById: Map<string, State["books"][number]>;
+  accountsById: Map<string, Account>;
+  incomesById: Map<string, State["incomes"][number]>;
+  householdTxById: Map<string, State["householdTransactions"][number]>;
+  trackedPostings: Map<string, { date: string; debit: bigint }[]>;
+  getWorkspaceData(): ReturnType<typeof workspaceData>;
+}
+function ctxBalance(ctx: PortfolioValidationContext, accountId: string, through: string): bigint {
+  const a = ctx.accountsById.get(accountId);
+  if (!a) return 0n;
+  const rows = ctx.trackedPostings.get(accountId);
+  if (!rows) return 0n;
+  const sign = a.kind === "liability" || a.kind === "equity" || a.kind === "income" ? -1n : 1n;
+  let total = 0n;
+  for (const row of rows) if (row.date <= through) total += row.debit * sign;
+  return total;
+}
+function ctxOwnershipAt(
+  ctx: PortfolioValidationContext,
+  bookId: string,
+  date: string,
+): Ownership | undefined {
+  const list = ctx.ownershipByBook.get(bookId);
+  if (!list) return undefined;
+  let latest: Ownership | undefined;
+  for (const o of list) {
+    if (o.effectiveDate <= date && (!latest || o.effectiveDate > latest.effectiveDate)) latest = o;
+  }
+  return latest;
+}
+function ctxSharedOutstanding(
+  state: State,
+  ctx: PortfolioValidationContext,
+  expenseId: string,
+  bookId: string,
+): bigint {
+  const e = ctx.expenses.get(expenseId);
+  if (!e || ctx.voided.has(e.id)) return 0n;
+  const share = e.allocations.find((s) => s.bookId === bookId);
+  if (!share || ctx.accountsById.get(e.fundingAccountId)?.bookId === bookId) return 0n;
+  let paid = 0n;
+  for (const p of ctx.paymentsByExpenseBook.get(`${expenseId}\0${bookId}`) ?? [])
+    if (!ctx.voided.has(p.id)) paid += parseMoney(p.amount);
+  return parseMoney(share.amount) - refundDueReduction(state, expenseId, bookId) - paid;
+}
+function ctxInvoicePaid(ctx: PortfolioValidationContext, invoiceId: string): bigint {
+  let total = 0n;
+  for (const p of ctx.invoicePaymentsByInvoice.get(invoiceId) ?? []) {
+    if (!ctx.voided.has(p.id) && !ctx.voided.has(p.transactionId)) total += parseMoney(p.amount);
+  }
+  return total;
+}
+function ctxReceiptAllocated(ctx: PortfolioValidationContext, transactionId: string): bigint {
+  let total = 0n;
+  for (const p of ctx.invoicePaymentsByReceipt.get(transactionId) ?? []) {
+    if (!ctx.voided.has(p.id) && !ctx.voided.has(p.transactionId)) total += parseMoney(p.amount);
+  }
+  return total;
+}
+function ctxPaymentAccount(
+  state: State,
+  ctx: PortfolioValidationContext | undefined,
+  accountId: string,
+  bookId?: string,
+  type?: "bank" | "card",
+): Account {
+  if (!ctx) return paymentAccount(state, accountId, bookId, type);
+  const a = ctx.accountsById.get(accountId);
+  const pt = a ? paymentType(a) : undefined;
+  check(
+    a && pt && (!bookId || a.bookId === bookId) && (!type || pt === type),
+    "Choose a bank/card account in the correct book.",
+  );
+  return a;
+}
+function ctxBook(
+  state: State,
+  ctx: PortfolioValidationContext | undefined,
+  value: string,
+  business = false,
+) {
+  id(value);
+  const b = ctx ? ctx.booksById.get(value) : state.books.find((b) => b.id === value);
+  check(
+    b && (!business || b.kind === "business"),
+    "Choose an existing business or household book.",
+  );
+  return b;
+}
 export function validatePortfolioValue(
   state: State,
   kind: keyof PortfolioValues,
   value: unknown,
   operationId: string,
+  ctx?: PortfolioValidationContext,
 ) {
   const v = common(value),
-    data = portfolioData(state);
+    data = ctx ? null : portfolioData(state);
   check(
     Object.hasOwn(
       {
@@ -398,8 +498,16 @@ export function validatePortfolioValue(
   if (financial || kind === "invoice-payment") {
     check(v.id === operationId, "Financial records must use their operation ID.");
     check(
-      !state.portfolioEvents.some((e) => e.value.id === v.id),
+      ctx
+        ? !ctx.idToType.has(String(v.id))
+        : !state.portfolioEvents.some((e) => e.value.id === v.id),
       "Financial records cannot be overwritten. Void and replace them.",
+    );
+  } else if (ctx) {
+    const existingType = ctx.idToType.get(String(v.id));
+    check(
+      existingType === undefined || existingType === kind,
+      "Record ID already belongs to another record type.",
     );
   } else
     check(
@@ -410,18 +518,22 @@ export function validatePortfolioValue(
     const o = value as Owner;
     text(o.name, "Owner name");
     check(typeof o.archived === "boolean", "Invalid owner status.");
+    const people = ctx ? ctx.getWorkspaceData().people : workspaceData(state).people;
     check(
-      o.personId === "" || workspaceData(state).people.some((p) => p.id === o.personId),
+      o.personId === "" || people.some((p) => p.id === o.personId),
       "Choose a household member or an outside owner record.",
     );
-    const prior = data.owners.find((p) => p.id === o.id);
+    const prior = ctx ? ctx.owners.get(o.id) : data!.owners.find((p) => p.id === o.id);
+    const hasMovements = ctx
+      ? ctx.ownerHasMovements.has(o.id)
+      : data!.movements.some((m) => m.ownerId === o.id);
     check(
-      !prior || prior.personId === o.personId || !data.movements.some((m) => m.ownerId === o.id),
+      !prior || prior.personId === o.personId || !hasMovements,
       "An owner with financial history cannot be reassigned to another household member.",
     );
   } else if (kind === "ownership") {
     const o = value as Ownership;
-    book(state, o.bookId, true);
+    ctxBook(state, ctx, o.bookId, true);
     validDate(o.effectiveDate);
     text(o.taxClassification, "Tax classification", 140, true);
     text(o.notes, "Notes", 2000, true);
@@ -434,7 +546,7 @@ export function validatePortfolioValue(
     for (const s of o.shares) {
       object(s);
       check(
-        data.owners.some((p) => p.id === s.ownerId),
+        ctx ? ctx.owners.has(s.ownerId) : data!.owners.some((p) => p.id === s.ownerId),
         "Choose an existing owner.",
       );
       const n = percentage(s.percent);
@@ -442,15 +554,15 @@ export function validatePortfolioValue(
       total += n;
     }
     check(total === 10000n, "Ownership shares must total 100%.");
-    const prior = data.ownership.find((p) => p.id === o.id);
+    const prior = ctx ? ctx.ownershipById.get(o.id) : data!.ownership.find((p) => p.id === o.id);
     check(
       !prior,
       "Ownership history is append-only. Add a new effective date to change ownership.",
     );
-    check(
-      !data.ownership.some((p) => p.bookId === o.bookId && p.effectiveDate === o.effectiveDate),
-      "An ownership snapshot already exists for this date.",
-    );
+    const dupDate = ctx
+      ? (ctx.ownershipByBook.get(o.bookId) ?? []).some((p) => p.effectiveDate === o.effectiveDate)
+      : data!.ownership.some((p) => p.bookId === o.bookId && p.effectiveDate === o.effectiveDate);
+    check(!dupDate, "An ownership snapshot already exists for this date.");
   } else if (kind === "allocation-template") {
     const t = value as AllocationTemplate;
     text(t.name, "Template name");
@@ -463,7 +575,7 @@ export function validatePortfolioValue(
     let total = 0n;
     for (const s of t.shares) {
       object(s);
-      book(state, s.bookId);
+      ctxBook(state, ctx, s.bookId);
       text(s.category, "Category");
       const p = percentage(s.percent);
       check(p > 0n, "Allocation shares must be positive.");
@@ -472,11 +584,11 @@ export function validatePortfolioValue(
     check(total === 10000n, "Allocation percentages must total 100%.");
   } else if (kind === "owner-movement") {
     const m = value as OwnerMovement;
-    book(state, m.bookId, true);
+    ctxBook(state, ctx, m.bookId, true);
     validDate(m.date);
     cashAmount(m.amount, true);
     text(m.memo, "Memo", 200, true);
-    const owner = data.owners.find((o) => o.id === m.ownerId);
+    const owner = ctx ? ctx.owners.get(m.ownerId) : data!.owners.find((o) => o.id === m.ownerId);
     check(owner, "Choose an existing owner.");
     check(
       [
@@ -489,7 +601,9 @@ export function validatePortfolioValue(
       ].includes(m.kind),
       "Choose an owner transaction type.",
     );
-    const ownership = ownershipAt(state, m.bookId, m.date);
+    const ownership = ctx
+      ? ctxOwnershipAt(ctx, m.bookId, m.date)
+      : ownershipAt(state, m.bookId, m.date, data!);
     check(
       !ownership || ownership.shares.some((s) => s.ownerId === m.ownerId),
       "This owner is not in the ownership snapshot effective on this date.",
@@ -499,14 +613,16 @@ export function validatePortfolioValue(
         m.accountId === "" && m.householdAccountId === "",
         "Use shared expenses for payments from a household account; this records an owner-paid expense outside the tracked accounts.",
       );
-    else paymentAccount(state, m.accountId, m.bookId, "bank");
+    else ctxPaymentAccount(state, ctx, m.accountId, m.bookId, "bank");
     if (m.householdAccountId) {
       check(owner.personId, "Only a household member can use a household bank account.");
-      paymentAccount(state, m.householdAccountId, "household", "bank");
+      ctxPaymentAccount(state, ctx, m.householdAccountId, "household", "bank");
     }
     if (m.kind === "loan-in" || m.kind === "loan-out") {
-      const owed = balance(state, ownerAccount(m.bookId, m.ownerId, "loan").id, m.date),
-        mirrored = balance(state, `household.loan.${m.bookId}.${m.ownerId}`, m.date);
+      const loanId = ownerAccount(m.bookId, m.ownerId, "loan").id;
+      const mirrorId = `household.loan.${m.bookId}.${m.ownerId}`;
+      const owed = ctx ? ctxBalance(ctx, loanId, m.date) : balance(state, loanId, m.date),
+        mirrored = ctx ? ctxBalance(ctx, mirrorId, m.date) : balance(state, mirrorId, m.date);
       check(
         m.kind === "loan-in"
           ? owed === 0n || (m.householdAccountId ? mirrored === owed : mirrored === 0n)
@@ -520,8 +636,9 @@ export function validatePortfolioValue(
         m.ownerId,
         m.kind === "loan-out" ? "loan" : "due",
       ).id;
+      const current = ctx ? ctxBalance(ctx, accountId, m.date) : balance(state, accountId, m.date);
       check(
-        balance(state, accountId, m.date) >= parseMoney(m.amount),
+        current >= parseMoney(m.amount),
         "Payment exceeds the amount owed to this owner on this date.",
       );
     }
@@ -531,7 +648,7 @@ export function validatePortfolioValue(
     text(e.payee, "Payee");
     text(e.memo, "Memo", 200, true);
     const n = cashAmount(e.total, true);
-    paymentAccount(state, e.fundingAccountId);
+    ctxPaymentAccount(state, ctx, e.fundingAccountId);
     check(
       Array.isArray(e.allocations) && e.allocations.length > 0 && e.allocations.length <= 100,
       "Allocate the expense to 1–100 books.",
@@ -540,7 +657,7 @@ export function validatePortfolioValue(
     let total = 0n;
     for (const a of e.allocations) {
       object(a);
-      book(state, a.bookId);
+      ctxBook(state, ctx, a.bookId);
       text(a.category, "Category");
       total += cashAmount(a.amount, true);
     }
@@ -550,26 +667,29 @@ export function validatePortfolioValue(
     validDate(p.date);
     text(p.memo, "Memo", 200, true);
     const n = cashAmount(p.amount, true);
-    const e = data.expenses.find((e) => e.id === p.expenseId);
-    check(e && active(state, e.id), "Choose an active shared expense.");
+    const e = ctx
+      ? ctx.expenses.get(p.expenseId)
+      : data!.expenses.find((e) => e.id === p.expenseId);
+    const isActive = e ? (ctx ? !ctx.voided.has(e.id) : active(state, e.id)) : false;
+    check(e && isActive, "Choose an active shared expense.");
     check(p.date >= e.date, "Repayment cannot precede the shared expense.");
-    const payer = paymentAccount(state, e.fundingAccountId).bookId;
+    const payer = ctxPaymentAccount(state, ctx, e.fundingAccountId).bookId;
     check(p.bookId !== payer, "This book paid the original expense.");
-    paymentAccount(state, p.fromAccountId, p.bookId, "bank");
-    paymentAccount(state, p.toAccountId, payer, "bank");
-    check(
-      n <= sharedOutstanding(state, e.id, p.bookId),
-      "Repayment exceeds this book's remaining share.",
-    );
+    ctxPaymentAccount(state, ctx, p.fromAccountId, p.bookId, "bank");
+    ctxPaymentAccount(state, ctx, p.toAccountId, payer, "bank");
+    const remaining = ctx
+      ? ctxSharedOutstanding(state, ctx, e.id, p.bookId)
+      : sharedOutstanding(state, e.id, p.bookId);
+    check(n <= remaining, "Repayment exceeds this book's remaining share.");
   } else if (kind === "settlement") {
     const s = value as Settlement;
-    book(state, s.bookId, true);
+    ctxBook(state, ctx, s.bookId, true);
     validDate(s.date);
     text(s.payer, "Payer");
     text(s.reference, "Reference", 140, true);
     text(s.category, "Category");
     text(s.memo, "Memo", 200, true);
-    paymentAccount(state, s.accountId, s.bookId, "bank");
+    ctxPaymentAccount(state, ctx, s.accountId, s.bookId, "bank");
     const gross = cashAmount(s.gross),
       refunds = cashAmount(s.refunds),
       fees = cashAmount(s.fees),
@@ -580,13 +700,12 @@ export function validatePortfolioValue(
       gross + released > 0n && gross - refunds - fees - held + released === net,
       "Net deposit must equal gross less refunds, fees, and reserves held, plus reserves released.",
     );
-    check(
-      released <= balance(state, `${s.bookId}.settlement-reserve`, s.date),
-      "Reserve release exceeds funds previously held on this date.",
-    );
+    const reserveId = `${s.bookId}.settlement-reserve`;
+    const reserveBal = ctx ? ctxBalance(ctx, reserveId, s.date) : balance(state, reserveId, s.date);
+    check(released <= reserveBal, "Reserve release exceeds funds previously held on this date.");
   } else if (kind === "invoice") {
     const i = value as Invoice;
-    book(state, i.bookId, true);
+    ctxBook(state, ctx, i.bookId, true);
     text(i.payer, "Customer");
     text(i.reference, "Invoice reference");
     validDate(i.issuedDate);
@@ -595,28 +714,46 @@ export function validatePortfolioValue(
     cashAmount(i.amount, true);
     text(i.notes, "Notes", 2000, true);
     check(["open", "cancelled"].includes(i.status), "Invalid invoice status.");
-    const prior = data.invoices.find((p) => p.id === i.id);
-    const balances = invoiceBalances(state, data);
-    const linked = balances.paid(i.id);
-    check(
-      linked <= parseMoney(i.amount) && !(i.status === "cancelled" && linked > 0n),
-      "Remove payment links before cancelling or reducing this invoice below payments.",
-    );
-    check(
-      !prior || balances.history(i.id).length === 0 || prior.bookId === i.bookId,
-      "An invoice with payment history cannot move to another book.",
-    );
+    const prior = ctx ? ctx.invoices.get(i.id) : data!.invoices.find((p) => p.id === i.id);
+    if (ctx) {
+      const linked = ctxInvoicePaid(ctx, i.id);
+      check(
+        linked <= parseMoney(i.amount) && !(i.status === "cancelled" && linked > 0n),
+        "Remove payment links before cancelling or reducing this invoice below payments.",
+      );
+      check(
+        !prior ||
+          (ctx.invoicePaymentsByInvoice.get(i.id)?.length ?? 0) === 0 ||
+          prior.bookId === i.bookId,
+        "An invoice with payment history cannot move to another book.",
+      );
+    } else {
+      const balances = invoiceBalances(state, data!);
+      const linked = balances.paid(i.id);
+      check(
+        linked <= parseMoney(i.amount) && !(i.status === "cancelled" && linked > 0n),
+        "Remove payment links before cancelling or reducing this invoice below payments.",
+      );
+      check(
+        !prior || balances.history(i.id).length === 0 || prior.bookId === i.bookId,
+        "An invoice with payment history cannot move to another book.",
+      );
+    }
   } else if (kind === "invoice-payment") {
     const p = value as InvoicePayment;
-    const i = data.invoices.find((i) => i.id === p.invoiceId);
+    const i = ctx
+      ? ctx.invoices.get(p.invoiceId)
+      : data!.invoices.find((i) => i.id === p.invoiceId);
     check(i && i.status === "open", "Choose an open invoice.");
     const n = cashAmount(p.amount, true);
-    const income = state.incomes.find((t) => t.id === p.transactionId),
-      settlement = data.settlements.find((t) => t.id === p.transactionId);
-    check(
-      (income || settlement) && active(state, p.transactionId),
-      "Link an active recorded income or settlement.",
-    );
+    const income = ctx
+        ? ctx.incomesById.get(p.transactionId)
+        : state.incomes.find((t) => t.id === p.transactionId),
+      settlement = ctx
+        ? ctx.settlements.get(p.transactionId)
+        : data!.settlements.find((t) => t.id === p.transactionId);
+    const txActive = ctx ? !ctx.voided.has(p.transactionId) : active(state, p.transactionId);
+    check((income || settlement) && txActive, "Link an active recorded income or settlement.");
     check(
       (income || settlement)!.bookId === i.bookId,
       "Payment and invoice must belong to the same book.",
@@ -624,14 +761,23 @@ export function validatePortfolioValue(
     const available = income
       ? BigInt(income.grossCents) - returnedAmount(state, income.id)
       : parseMoney(settlement!.gross) - parseMoney(settlement!.refunds);
-    const balances = invoiceBalances(state, data);
-    check(
-      n <= balances.outstanding(i) && n + balances.allocated(p.transactionId) <= available,
-      "Payment allocation exceeds the invoice balance or recorded gross payment.",
-    );
+    if (ctx) {
+      const outstanding = parseMoney(i.amount) - ctxInvoicePaid(ctx, i.id);
+      const allocated = ctxReceiptAllocated(ctx, p.transactionId);
+      check(
+        n <= outstanding && n + allocated <= available,
+        "Payment allocation exceeds the invoice balance or recorded gross payment.",
+      );
+    } else {
+      const balances = invoiceBalances(state, data!);
+      check(
+        n <= balances.outstanding(i) && n + balances.allocated(p.transactionId) <= available,
+        "Payment allocation exceeds the invoice balance or recorded gross payment.",
+      );
+    }
   } else if (kind === "goal") {
     const g = value as CashGoal;
-    book(state, g.bookId);
+    ctxBook(state, ctx, g.bookId);
     text(g.name, "Fund name");
     cashAmount(g.target);
     cashAmount(g.reserved);
@@ -641,7 +787,7 @@ export function validatePortfolioValue(
     text(g.notes, "Notes", 2000, true);
   } else if (kind === "forecast-event") {
     const f = value as ForecastEvent;
-    book(state, f.bookId);
+    ctxBook(state, ctx, f.bookId);
     text(f.name, "Event name");
     validDate(f.date);
     cashAmount(f.amount, true);
@@ -654,7 +800,7 @@ export function validatePortfolioValue(
   } else if (kind === "paycheck") {
     const p = value as Paycheck;
     validDate(p.date);
-    const w = workspaceData(state),
+    const w = ctx ? ctx.getWorkspaceData() : workspaceData(state),
       job = w.employments.find((j) => j.id === p.employmentId);
     check(job, "Choose an employment record.");
     check(
@@ -688,25 +834,39 @@ export function validatePortfolioValue(
     text(p.notes, "Notes", 2000, true);
     check(typeof p.voided === "boolean", "Invalid paycheck status.");
     if (p.transactionId) {
-      const prior = data.paychecks.find((x) => x.id === p.id);
+      const prior = ctx ? ctx.paychecks.get(p.id) : data!.paychecks.find((x) => x.id === p.id);
       const retainedVoidLink = p.voided && prior && prior.transactionId === p.transactionId;
-      const t = state.householdTransactions.find((t) => t.id === p.transactionId);
+      const t = ctx
+        ? ctx.householdTxById.get(p.transactionId)
+        : state.householdTransactions.find((t) => t.id === p.transactionId);
+      const txActive = t ? (ctx ? !ctx.voided.has(t.id) : active(state, t.id)) : false;
       check(
         t &&
           t.type === "income" &&
           t.recipient === job.personId &&
           BigInt(t.cents) === parseMoney(p.net) &&
           t.date === p.date &&
-          (retainedVoidLink || active(state, t.id)),
+          (retainedVoidLink || txActive),
         "Choose a matching take-home income record for this person, date, and net amount.",
       );
-      if (!retainedVoidLink)
-        check(
-          !data.paychecks.some(
+      if (!retainedVoidLink) {
+        let alreadyLinked = false;
+        if (ctx) {
+          const linkedSet = ctx.activePaychecksByTx.get(p.transactionId);
+          if (linkedSet) {
+            for (const otherId of linkedSet)
+              if (otherId !== p.id) {
+                alreadyLinked = true;
+                break;
+              }
+          }
+        } else {
+          alreadyLinked = data!.paychecks.some(
             (t) => t.id !== p.id && !t.voided && t.transactionId === p.transactionId,
-          ),
-          "This take-home income is already linked to a paycheck.",
-        );
+          );
+        }
+        check(!alreadyLinked, "This take-home income is already linked to a paycheck.");
+      }
     }
   }
 }
@@ -809,7 +969,11 @@ export function portfolioAccounts(state: State): Account[] {
     (a) => !(a.id.startsWith("household.due.") || a.id.endsWith(".owner-due")),
   );
 }
-export function portfolioEntries(state: State, event: PortfolioEvent): Entry[] {
+export function portfolioEntries(
+  state: State,
+  event: PortfolioEvent,
+  ctx?: PortfolioValidationContext,
+): Entry[] {
   if (event.type === "owner-movement") {
     const m = event.value,
       n = parseMoney(m.amount),
@@ -852,7 +1016,7 @@ export function portfolioEntries(state: State, event: PortfolioEvent): Entry[] {
   }
   if (event.type === "shared-expense") {
     const e = event.value,
-      payer = paymentAccount(state, e.fundingAccountId).bookId;
+      payer = ctxPaymentAccount(state, ctx, e.fundingAccountId).bookId;
     const posts: Posting[] = [];
     const entries: Entry[] = [];
     for (const s of e.allocations) {
@@ -874,8 +1038,10 @@ export function portfolioEntries(state: State, event: PortfolioEvent): Entry[] {
   }
   if (event.type === "interbook-payment") {
     const p = event.value,
-      e = portfolioData(state).expenses.find((e) => e.id === p.expenseId)!;
-    const payer = paymentAccount(state, e.fundingAccountId).bookId,
+      e = ctx
+        ? ctx.expenses.get(p.expenseId)!
+        : portfolioData(state).expenses.find((e) => e.id === p.expenseId)!;
+    const payer = ctxPaymentAccount(state, ctx, e.fundingAccountId).bookId,
       [from, to] = dueAccounts(payer, p.bookId),
       n = parseMoney(p.amount);
     return [
@@ -907,12 +1073,95 @@ export function portfolioEntries(state: State, event: PortfolioEvent): Entry[] {
 function balance(state: State, accountId: string, through: string) {
   const a = state.accounts.find((a) => a.id === accountId);
   if (!a) return 0n;
-  const sign = ["liability", "equity", "income"].includes(a.kind) ? -1n : 1n;
-  return state.entries
-    .filter((e) => e.date <= through)
-    .flatMap((e) => e.postings)
-    .filter((p) => p.accountId === accountId)
-    .reduce((n, p) => n + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) * sign, 0n);
+  const sign = a.kind === "liability" || a.kind === "equity" || a.kind === "income" ? -1n : 1n;
+  let total = 0n;
+  for (const e of state.entries) {
+    if (e.date > through) continue;
+    for (const p of e.postings) {
+      if (p.accountId === accountId)
+        total += BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) * sign;
+    }
+  }
+  return total;
+}
+function isTrackedPortfolioAccount(accountId: string): boolean {
+  return (
+    accountId.endsWith(".loan") ||
+    accountId.endsWith(".due") ||
+    accountId.endsWith(".settlement-reserve") ||
+    accountId.startsWith("household.loan.")
+  );
+}
+function recordEventInCtx(ctx: PortfolioValidationContext, event: PortfolioEvent) {
+  ctx.idToType.set(event.value.id, event.type);
+  switch (event.type) {
+    case "owner":
+      ctx.owners.set(event.value.id, event.value);
+      break;
+    case "ownership": {
+      ctx.ownershipById.set(event.value.id, event.value);
+      let list = ctx.ownershipByBook.get(event.value.bookId);
+      if (!list) {
+        list = [];
+        ctx.ownershipByBook.set(event.value.bookId, list);
+      }
+      list.push(event.value);
+      break;
+    }
+    case "owner-movement":
+      ctx.ownerHasMovements.add(event.value.ownerId);
+      break;
+    case "shared-expense":
+      ctx.expenses.set(event.value.id, event.value);
+      break;
+    case "interbook-payment": {
+      const key = `${event.value.expenseId}\0${event.value.bookId}`;
+      let list = ctx.paymentsByExpenseBook.get(key);
+      if (!list) {
+        list = [];
+        ctx.paymentsByExpenseBook.set(key, list);
+      }
+      list.push(event.value);
+      break;
+    }
+    case "settlement":
+      ctx.settlements.set(event.value.id, event.value);
+      break;
+    case "invoice":
+      ctx.invoices.set(event.value.id, event.value);
+      break;
+    case "invoice-payment": {
+      let byInv = ctx.invoicePaymentsByInvoice.get(event.value.invoiceId);
+      if (!byInv) {
+        byInv = [];
+        ctx.invoicePaymentsByInvoice.set(event.value.invoiceId, byInv);
+      }
+      byInv.push(event.value);
+      let byRec = ctx.invoicePaymentsByReceipt.get(event.value.transactionId);
+      if (!byRec) {
+        byRec = [];
+        ctx.invoicePaymentsByReceipt.set(event.value.transactionId, byRec);
+      }
+      byRec.push(event.value);
+      break;
+    }
+    case "paycheck": {
+      const prev = ctx.paychecks.get(event.value.id);
+      if (prev && !prev.voided && prev.transactionId) {
+        ctx.activePaychecksByTx.get(prev.transactionId)?.delete(prev.id);
+      }
+      ctx.paychecks.set(event.value.id, event.value);
+      if (!event.value.voided && event.value.transactionId) {
+        let set = ctx.activePaychecksByTx.get(event.value.transactionId);
+        if (!set) {
+          set = new Set();
+          ctx.activePaychecksByTx.set(event.value.transactionId, set);
+        }
+        set.add(event.value.id);
+      }
+      break;
+    }
+  }
 }
 export function applyPortfolio(
   state: State,
@@ -994,6 +1243,53 @@ export function validatePortfolio(state: State): Entry[] {
       accountsByReadyOp.set(readyAt, list);
     }
   }
+  const booksById = new Map<string, State["books"][number]>();
+  for (const b of replay.books) booksById.set(b.id, b);
+  const accountsById = new Map<string, Account>();
+  for (const a of replay.accounts) accountsById.set(a.id, a);
+  const trackedPostings = new Map<string, { date: string; debit: bigint }[]>();
+  const indexEntryPostings = (e: Entry) => {
+    for (const p of e.postings) {
+      if (!isTrackedPortfolioAccount(p.accountId)) continue;
+      let list = trackedPostings.get(p.accountId);
+      if (!list) {
+        list = [];
+        trackedPostings.set(p.accountId, list);
+      }
+      list.push({ date: e.date, debit: BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) });
+    }
+  };
+  for (const e of replay.entries) indexEntryPostings(e);
+  let wsDirty = true;
+  let cachedWs: ReturnType<typeof workspaceData> | undefined;
+  const ctx: PortfolioValidationContext = {
+    idToType: new Map(),
+    owners: new Map(),
+    ownershipById: new Map(),
+    ownershipByBook: new Map(),
+    ownerHasMovements: new Set(),
+    expenses: new Map(),
+    paymentsByExpenseBook: new Map(),
+    settlements: new Map(),
+    invoices: new Map(),
+    invoicePaymentsByInvoice: new Map(),
+    invoicePaymentsByReceipt: new Map(),
+    paychecks: new Map(),
+    activePaychecksByTx: new Map(),
+    voided: new Set(),
+    booksById,
+    accountsById,
+    incomesById: new Map(state.incomes.map((i) => [i.id, i])),
+    householdTxById: new Map(state.householdTransactions.map((t) => [t.id, t])),
+    trackedPostings,
+    getWorkspaceData() {
+      if (wsDirty || !cachedWs) {
+        cachedWs = workspaceData(replay);
+        wsDirty = false;
+      }
+      return cachedWs;
+    },
+  };
   for (const event of state.portfolioEvents) {
     object(event);
     id(event.id);
@@ -1004,17 +1300,38 @@ export function validatePortfolio(state: State): Entry[] {
     while (replayIndex < index) {
       const opId = state.operations[replayIndex]!.id;
       const v = voidsByOp.get(opId);
-      if (v) replay.voids.push(v);
+      if (v) {
+        replay.voids.push(v);
+        ctx.voided.add(v.targetId);
+      }
       const f = financeByOp.get(opId);
       if (f) replay.financeEvents.push(f);
       const w = workspaceByOp.get(opId);
-      if (w) replay.workspaceChanges.push(w);
+      if (w) {
+        replay.workspaceChanges.push(w);
+        wsDirty = true;
+      }
       const addedBooks = booksByCreationOp.get(replayIndex);
-      if (addedBooks) replay.books.push(...addedBooks);
+      if (addedBooks) {
+        for (const b of addedBooks) {
+          replay.books.push(b);
+          booksById.set(b.id, b);
+        }
+      }
       const addedAccounts = accountsByReadyOp.get(replayIndex);
-      if (addedAccounts) replay.accounts.push(...addedAccounts);
+      if (addedAccounts) {
+        for (const a of addedAccounts) {
+          replay.accounts.push(a);
+          accountsById.set(a.id, a);
+        }
+      }
       const addedEntries = entriesByOperation.get(opId);
-      if (addedEntries) replay.entries.push(...addedEntries);
+      if (addedEntries) {
+        for (const e of addedEntries) {
+          replay.entries.push(e);
+          indexEntryPostings(e);
+        }
+      }
       replayIndex++;
     }
     if (
@@ -1026,14 +1343,15 @@ export function validatePortfolio(state: State): Entry[] {
         "A payment link must follow its recorded income.",
       );
     }
-    validatePortfolioValue(replay, event.type, event.value, event.id);
+    validatePortfolioValue(replay, event.type, event.value, event.id, ctx);
     check(
       state.operations[index]!.fingerprint ===
         canonical({ type: "portfolio-change", payload: { kind: event.type, value: event.value } }),
       "Portfolio history fingerprint does not match its records.",
     );
     replay.portfolioEvents.push(event);
-    expected.push(...portfolioEntries(replay, event));
+    recordEventInCtx(ctx, event);
+    expected.push(...portfolioEntries(replay, event, ctx));
   }
   if (state.voids.length) {
     const sharedExpenses = new Map<string, PortfolioEvent>();
@@ -1087,34 +1405,79 @@ function validateTrackedBalances(state: State, entries: Map<string, Entry[]>) {
       mirrors.set(mirror, loan);
     }
   const histories = new Map<string, Map<string, bigint>>();
+  const maxDates = new Map<string, string>();
+  const totals = new Map<string, bigint>();
   for (const { id: operationId } of state.operations) {
-    const touched = new Set<string>();
-    for (const e of entries.get(operationId) ?? [])
+    const opEntries = entries.get(operationId);
+    if (!opEntries) continue;
+    const touched = new Map<string, { minDate: string; maxDate: string }>();
+    for (const e of opEntries)
       for (const p of e.postings) {
         const account = accounts.get(p.accountId);
         if (!account) continue;
-        const dates = histories.get(account.id) ?? new Map<string, bigint>();
+        let dates = histories.get(account.id);
+        if (!dates) {
+          dates = new Map<string, bigint>();
+          histories.set(account.id, dates);
+        }
         const sign = account.kind === "liability" ? -1n : 1n;
-        dates.set(
-          e.date,
-          (dates.get(e.date) ?? 0n) + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) * sign,
-        );
-        histories.set(account.id, dates);
-        touched.add(account.id);
+        const delta = BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) * sign;
+        dates.set(e.date, (dates.get(e.date) ?? 0n) + delta);
+        totals.set(account.id, (totals.get(account.id) ?? 0n) + delta);
+        const span = touched.get(account.id);
+        if (!span) touched.set(account.id, { minDate: e.date, maxDate: e.date });
+        else {
+          if (e.date < span.minDate) span.minDate = e.date;
+          if (e.date > span.maxDate) span.maxDate = e.date;
+        }
       }
-    for (const accountId of touched) {
+    for (const [accountId, span] of touched) {
+      const mirrorId = mirrors.get(accountId);
+      const prevMax = maxDates.get(accountId) ?? "";
+      const mirrorPrevMax = mirrorId ? (maxDates.get(mirrorId) ?? "") : "";
+      const mirrorSpan = mirrorId ? touched.get(mirrorId) : undefined;
+      const monotonic =
+        span.minDate === span.maxDate &&
+        span.minDate >= prevMax &&
+        (!mirrorId ||
+          (span.minDate >= mirrorPrevMax &&
+            (!mirrorSpan ||
+              (mirrorSpan.minDate === mirrorSpan.maxDate && mirrorSpan.minDate === span.minDate))));
+      if (monotonic) {
+        const total = totals.get(accountId) ?? 0n;
+        check(
+          total >= 0n,
+          "Reversal or date would overdraw an owner debt or processor reserve. Correct its dependent payments first.",
+        );
+        if (mirrorId) {
+          const other = totals.get(mirrorId) ?? 0n;
+          const mirrored = accountId.startsWith("household.loan.") ? total : other,
+            owed = accountId.startsWith("household.loan.") ? other : total;
+          check(
+            mirrored === 0n || mirrored === owed,
+            "Keep the owner loan repayment route consistent with its funding, or correct dependent payments first.",
+          );
+        }
+        maxDates.set(accountId, span.maxDate);
+        continue;
+      }
       const dates = histories.get(accountId)!,
-        paired = histories.get(mirrors.get(accountId) ?? "");
+        paired = mirrorId ? histories.get(mirrorId) : undefined;
       let total = 0n,
-        other = 0n;
-      for (const date of [...new Set([...dates.keys(), ...(paired?.keys() ?? [])])].sort()) {
+        other = 0n,
+        seenMax = "";
+      const allDates = paired
+        ? [...new Set([...dates.keys(), ...paired.keys()])].sort()
+        : [...dates.keys()].sort();
+      for (const date of allDates) {
+        if (dates.has(date) && date > seenMax) seenMax = date;
         total += dates.get(date) ?? 0n;
         other += paired?.get(date) ?? 0n;
         check(
           total >= 0n,
           "Reversal or date would overdraw an owner debt or processor reserve. Correct its dependent payments first.",
         );
-        if (mirrors.has(accountId)) {
+        if (mirrorId) {
           const mirrored = accountId.startsWith("household.loan.") ? total : other,
             owed = accountId.startsWith("household.loan.") ? other : total;
           check(
@@ -1123,6 +1486,7 @@ function validateTrackedBalances(state: State, entries: Map<string, Entry[]>) {
           );
         }
       }
+      maxDates.set(accountId, seenMax);
     }
   }
 }

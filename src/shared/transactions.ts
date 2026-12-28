@@ -183,23 +183,236 @@ export function transactionRecords(state: State): TransactionRecord[] {
       });
   }
   records.push(...financeRecords(state));
-  const entries = new Map<string, typeof state.entries>();
+  const booksByLink = new Map<string, string[]>();
+  const accountsByLink = new Map<string, string[]>();
   for (const entry of state.entries) {
     if (entry.kind === "void") continue;
-    const list = entries.get(entry.linkId) ?? [];
-    list.push(entry);
-    entries.set(entry.linkId, list);
+    let bList = booksByLink.get(entry.linkId);
+    if (!bList) {
+      bList = [entry.bookId];
+      booksByLink.set(entry.linkId, bList);
+    } else if (!bList.includes(entry.bookId)) {
+      bList.push(entry.bookId);
+    }
+    let aList = accountsByLink.get(entry.linkId);
+    if (!aList) {
+      aList = [];
+      accountsByLink.set(entry.linkId, aList);
+    }
+    for (const p of entry.postings) {
+      if (!aList.includes(p.accountId)) aList.push(p.accountId);
+    }
   }
-  const order = new Map(state.operations.map((o, i) => [o.id, i]));
-  return records.map((r) => ({
-    ...r,
-    bookIds: [
-      ...new Set([...(r.bookIds ?? []), ...(entries.get(r.id)?.map((e) => e.bookId) ?? [])]),
-    ],
-    accountIds: [...new Set(entries.get(r.id)?.flatMap((e) => e.postings.map((p) => p.accountId)))],
-    voided: voided.has(r.id),
-    saved: order.get(r.id) ?? 0,
-  }));
+  const order = new Map<string, number>();
+  for (let i = 0; i < state.operations.length; i++) order.set(state.operations[i]!.id, i);
+  const result = new Array<TransactionRecord>(records.length);
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i]!;
+    const entryBooks = booksByLink.get(r.id);
+    let bookIds: string[];
+    if (r.bookIds && r.bookIds.length) {
+      bookIds = [...r.bookIds];
+      if (entryBooks) {
+        for (const b of entryBooks) if (!bookIds.includes(b)) bookIds.push(b);
+      }
+    } else {
+      bookIds = entryBooks ?? [];
+    }
+    result[i] = {
+      ...r,
+      bookIds,
+      accountIds: accountsByLink.get(r.id) ?? [],
+      voided: voided.has(r.id),
+      saved: order.get(r.id) ?? 0,
+    };
+  }
+  return result;
+}
+/** Resolve a single transaction record without materializing the full ledger list. */
+export function findTransactionRecord(
+  state: State,
+  targetId: string,
+): TransactionRecord | undefined {
+  let base:
+    | (Omit<TransactionRecord, "bookIds" | "accountIds" | "voided" | "saved"> & {
+        bookIds?: string[];
+      })
+    | undefined;
+  const p = state.purchases.find((x) => x.id === targetId);
+  if (p) {
+    const categoryAllocations = [
+      ...(BigInt(p.businessCents) > 0n ? [{ bookId: p.bookId, category: p.category }] : []),
+      ...(BigInt(p.personalCents) > 0n
+        ? [{ bookId: "household", category: "Other personal expense" }]
+        : []),
+    ];
+    base = {
+      id: p.id,
+      type: "expense",
+      label: "Business expense",
+      date: p.date,
+      description: p.payee,
+      category: [...new Set(categoryAllocations.map((a) => a.category))].join(" · "),
+      categoryAllocations,
+      memo: p.memo,
+      reference: "",
+      cents: p.totalCents,
+    };
+  }
+  if (!base) {
+    const inc = state.incomes.find((x) => x.id === targetId);
+    if (inc)
+      base = {
+        id: inc.id,
+        type: "income",
+        label: "Business income",
+        date: inc.date,
+        description: inc.payer,
+        category: inc.category,
+        memo: inc.memo,
+        reference: inc.reference,
+        cents: inc.grossCents,
+      };
+  }
+  if (!base) {
+    const t = state.householdTransactions.find((x) => x.id === targetId);
+    if (t)
+      base = {
+        id: t.id,
+        type: t.type,
+        label: t.type === "income" ? "Household income" : "Personal expense",
+        date: t.date,
+        description: t.type === "income" ? t.payer : t.payee,
+        category: t.category,
+        memo: t.memo,
+        reference: t.type === "income" ? t.reference : "",
+        cents: t.cents,
+      };
+  }
+  if (!base) {
+    const t = state.transfers.find((x) => x.id === targetId);
+    if (t)
+      base = {
+        id: t.id,
+        type: "transfer",
+        label: TRANSFER_LABELS[t.type],
+        date: t.date,
+        description: TRANSFER_LABELS[t.type],
+        category: "",
+        memo: t.memo,
+        reference: "",
+        cents: t.cents,
+      };
+  }
+  if (!base) {
+    const r = state.repayments.find((x) => x.id === targetId);
+    if (r)
+      base = {
+        id: r.id,
+        type: "repayment",
+        label: "Expense repayment",
+        date: r.date,
+        description:
+          state.purchases.find((x) => x.id === r.purchaseId)?.payee ?? "Expense repayment",
+        category: "",
+        memo: "",
+        reference: r.purchaseId,
+        cents: r.cents,
+      };
+  }
+  if (!base && state.portfolioEvents.length) {
+    const e = state.portfolioEvents.find(
+      (x) => x.id === targetId && (FINANCIAL_PORTFOLIO_KINDS as readonly string[]).includes(x.type),
+    );
+    if (e) {
+      if (e.type === "shared-expense")
+        base = {
+          id: e.id,
+          type: "expense",
+          label: "Shared expense",
+          date: e.value.date,
+          description: e.value.payee,
+          category: [...new Set(e.value.allocations.map((a) => a.category))].join(" · "),
+          categoryAllocations: e.value.allocations.map(({ bookId, category }) => ({
+            bookId,
+            category,
+          })),
+          memo: e.value.memo,
+          reference: "",
+          cents: amount(e.value.total),
+        };
+      else if (e.type === "interbook-payment")
+        base = {
+          id: e.id,
+          type: "repayment",
+          label: "Shared expense repayment",
+          date: e.value.date,
+          description: "Shared expense repayment",
+          category: "",
+          memo: e.value.memo,
+          reference: e.value.expenseId,
+          cents: amount(e.value.amount),
+        };
+      else if (e.type === "owner-movement") {
+        let ownerName = e.value.ownerId;
+        for (let i = state.portfolioEvents.length - 1; i >= 0; i--) {
+          const ev = state.portfolioEvents[i]!;
+          if (ev.type === "owner" && ev.value.id === e.value.ownerId) {
+            ownerName = ev.value.name;
+            break;
+          }
+        }
+        base = {
+          id: e.id,
+          type: "owner",
+          label: "Owner transaction",
+          date: e.value.date,
+          description: `${ownerName} · ${e.value.kind.replaceAll("-", " ")}`,
+          category: "",
+          memo: e.value.memo,
+          reference: e.value.ownerId,
+          cents: amount(e.value.amount),
+        };
+      } else if (e.type === "settlement")
+        base = {
+          id: e.id,
+          type: "settlement",
+          label: "Marketplace settlement",
+          date: e.value.date,
+          description: e.value.payer,
+          category: e.value.category,
+          memo: e.value.memo,
+          reference: e.value.reference,
+          cents: amount(e.value.gross),
+        };
+    }
+  }
+  if (!base && state.financeEvents.length) {
+    base = financeRecords(state).find((r) => r.id === targetId);
+  }
+  if (!base) return undefined;
+  const bookIds = base.bookIds ? [...base.bookIds] : [];
+  const accountIds: string[] = [];
+  for (const entry of state.entries) {
+    if (entry.kind === "void" || entry.linkId !== targetId) continue;
+    if (!bookIds.includes(entry.bookId)) bookIds.push(entry.bookId);
+    for (const posting of entry.postings)
+      if (!accountIds.includes(posting.accountId)) accountIds.push(posting.accountId);
+  }
+  let saved = 0;
+  for (let i = 0; i < state.operations.length; i++) {
+    if (state.operations[i]!.id === targetId) {
+      saved = i;
+      break;
+    }
+  }
+  return {
+    ...base,
+    bookIds,
+    accountIds,
+    voided: state.voids.some((v) => v.targetId === targetId),
+    saved,
+  };
 }
 const amount = (value: string) => parseMoney(value).toString();
 
@@ -329,13 +542,20 @@ export function transactionsCsv(
     selectedAccount = scope.account ? accounts.get(scope.account) : undefined;
   type Cell = string | { cents: string | bigint };
   const cell = (value: Cell) => {
-    const s =
-      typeof value === "string"
-        ? /^[\s]*[=+@-]|^[\t\r\n]/.test(value)
-          ? "'" + value
-          : value
-        : decimal(value.cents);
-    return `"${s.replaceAll('"', '""')}"`;
+    let s: string;
+    if (typeof value === "string") {
+      if (value.length > 0) {
+        const ch = value.charCodeAt(0);
+        if (ch === 61 || ch === 43 || ch === 64 || ch === 45 || ch === 9 || ch === 10 || ch === 13)
+          s = `'${value}`;
+        else if (ch <= 32 || ch >= 127) s = /^[\s]*[=+@-]/.test(value) ? `'${value}` : value;
+        else s = value;
+      } else s = value;
+    } else {
+      s = decimal(value.cents);
+    }
+    if (s.includes('"')) s = s.replaceAll('"', '""');
+    return `"${s}"`;
   };
   return (
     [

@@ -12,7 +12,15 @@ import {
   MAX_RECEIPT_BYTES,
   type Command,
 } from "../src/shared/domain.js";
-import { makeReceipt, encryptBackup, decryptBackup } from "../src/shared/backup.js";
+import {
+  makeReceipt,
+  encryptBackup,
+  decryptBackup,
+  toBase64,
+  fromBase64,
+  checksum,
+  verifyReceipts,
+} from "../src/shared/backup.js";
 import {
   actualIncome,
   budgetMonth,
@@ -22,8 +30,14 @@ import {
 import { invoiceReceipts } from "../src/shared/receivables.js";
 import { goalProgress } from "../src/shared/goal-progress.js";
 import { summaryCsv } from "../src/shared/reports.js";
-import { taxSourceAmount } from "../src/shared/tax-finance.js";
-import { transactionRecords } from "../src/shared/transactions.js";
+import {
+  taxContextVersion,
+  taxPreparationSnapshot,
+  taxSourceAmount,
+  taxSourceFingerprint,
+} from "../src/shared/tax-finance.js";
+import { projectionContext } from "../src/shared/tax-projection.js";
+import { findTransactionRecord, transactionRecords } from "../src/shared/transactions.js";
 import { canonical, dayNumber, timestamp, validDate } from "../src/shared/validation.js";
 import { sourceContainsAmount } from "../src/shared/agent-evidence.js";
 import {
@@ -1305,4 +1319,292 @@ test("validation fast paths preserve exact calendar, structural, batch budget an
   const tamperedImport = structuredClone(s);
   (tamperedImport.imports[0] as unknown as Record<string, unknown>).extra = 1;
   assert.throws(() => validateState(tamperedImport), /do not match the CSV/);
+});
+
+test("Round 2 optimization regressions: canonical NUL-key safety, base64/verifyReceipts, findTransactionRecord, tax projectionContext parity and incremental debt/tax rejection", async () => {
+  // 1. canonical() shape cache never collides on keys containing NUL and preserves en-US ordering.
+  assert.equal(canonical({ bookId: 1, booka: 2, BookA: 3 }), '{"booka":2,"BookA":3,"bookId":1}');
+  assert.equal(canonical({ "a\0b": 1, c: 2 }), '{"a\\u0000b":1,"c":2}');
+  assert.equal(canonical({ a: 1, "b\0c": 2 }), '{"a":1,"b\\u0000c":2}');
+
+  // 2. toBase64 / fromBase64 round-trip across padding lengths & all byte values, strict rejection.
+  for (const len of [0, 1, 2, 3, 4, 5, 17, 1024, 65537]) {
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = i & 0xff;
+    const encoded = toBase64(bytes);
+    assert.equal(encoded, Buffer.from(bytes).toString("base64"));
+    const decoded = fromBase64(encoded);
+    assert.deepEqual(decoded, bytes);
+  }
+  assert.throws(() => fromBase64("%%%not-base64%%%"));
+
+  // 3. verifyReceipts checks every batch (>8 items) and reports deterministic failing receipt.
+  let s = createState(
+    {
+      name: "Round 2 Regressions",
+      people: ["Alex"],
+      businesses: [{ name: "Studio", owner: "Alex", balance: "5000", cardBalance: "0" }],
+      mainBalance: "10000",
+      mainCardBalance: "0",
+      openingDate: "2026-01-01",
+    },
+    "r2-reg",
+    "2026-01-01T12:00:00.000Z",
+  );
+  const okBytes = new Uint8Array([1, 2, 3, 4, 5]);
+  const okB64 = toBase64(okBytes);
+  const okSha = await checksum(okBytes);
+  const receipts = Array.from({ length: 10 }, (_, i) => ({
+    id: `r-${i}`,
+    name: `receipt-${i}.bin`,
+    type: "application/octet-stream",
+    size: okBytes.length,
+    sha256: okSha,
+    data: okB64,
+  }));
+  await verifyReceipts({ ...s, receipts });
+  const badReceipts = receipts.map((r, i) =>
+    i === 9 ? { ...r, data: toBase64(new Uint8Array([9, 8, 7, 6, 5])) } : r,
+  );
+  await assert.rejects(
+    () => verifyReceipts({ ...s, receipts: badReceipts }),
+    /Receipt checksum failed: receipt-9\.bin/,
+  );
+
+  // 4. findTransactionRecord matches transactionRecords across core + portfolio + finance records.
+  const bizId = s.books.find((b) => b.kind === "business")!.id;
+  s = applyCommand(s, {
+    id: "p-1",
+    expectedRevision: s.revision,
+    type: "purchase",
+    payload: {
+      bookId: bizId,
+      date: "2026-02-01",
+      payee: "Vendor A",
+      category: "Supplies",
+      total: "120.00",
+      businessPercent: "100",
+      fundingAccountId: `${bizId}.bank`,
+      memo: "Paper",
+    },
+  });
+  s = applyCommand(s, {
+    id: "inc-1",
+    expectedRevision: s.revision,
+    type: "income",
+    payload: {
+      bookId: bizId,
+      date: "2026-02-05",
+      payer: "Client A",
+      category: "Services",
+      channel: "Client invoice",
+      reference: "INV-1",
+      gross: "800.00",
+      fees: "0.00",
+      destinationAccountId: `${bizId}.bank`,
+      memo: "",
+    },
+  });
+  s = applyCommand(s, {
+    id: "hh-1",
+    expectedRevision: s.revision,
+    type: "personal-expense",
+    payload: {
+      date: "2026-02-10",
+      payee: "Grocery",
+      category: "Groceries",
+      amount: "55.00",
+      fundingAccountId: "household.bank",
+      memo: "",
+    },
+  });
+  s = applyCommand(s, {
+    id: "debt-def",
+    expectedRevision: s.revision,
+    type: "finance-change",
+    payload: {
+      kind: "wealth-debt",
+      value: {
+        id: "d-1",
+        beforeVersion: null,
+        name: "Car Loan",
+        kind: "vehicle",
+        lender: "Bank",
+        openingDate: "2026-01-01",
+        openingPrincipal: "1000.00",
+        ratePercent: "5",
+        termMonths: "24",
+        plannedPayment: "100.00",
+        notes: "",
+        archived: false,
+      },
+    },
+  });
+  s = applyCommand(s, {
+    id: "debt-open",
+    expectedRevision: s.revision,
+    type: "finance-change",
+    payload: {
+      kind: "debt-opening",
+      value: {
+        id: "debt-open",
+        debtId: "d-1",
+        date: "2026-01-01",
+        principal: "1000.00",
+        memo: "",
+      },
+    },
+  });
+  s = applyCommand(s, {
+    id: "debt-pay-1",
+    expectedRevision: s.revision,
+    type: "finance-change",
+    payload: {
+      kind: "debt-payment",
+      value: {
+        id: "debt-pay-1",
+        debtId: "d-1",
+        date: "2026-02-01",
+        principal: "600.00",
+        interest: "10.00",
+        fees: "0.00",
+        total: "610.00",
+        accountId: "household.bank",
+        memo: "",
+      },
+    },
+  });
+  for (const row of transactionRecords(s)) {
+    assert.deepEqual(findTransactionRecord(s, row.id), row);
+  }
+  assert.equal(findTransactionRecord(s, "does-not-exist"), undefined);
+
+  // 5. Incremental wealth debt timeline rejects overpayment after chronological payment.
+  assert.throws(() =>
+    applyCommand(s, {
+      id: "debt-pay-over",
+      expectedRevision: s.revision,
+      type: "finance-change",
+      payload: {
+        kind: "debt-payment",
+        value: {
+          id: "debt-pay-over",
+          debtId: "d-1",
+          date: "2026-03-01",
+          principal: "400.01",
+          interest: "0.00",
+          fees: "0.00",
+          total: "400.01",
+          accountId: "household.bank",
+          memo: "",
+        },
+      },
+    }),
+  );
+
+  // 6. Tax projectionContext with vs without precomputedSnapshot matches byte-for-byte,
+  // and tax validation rejects linking a voided transaction after an earlier valid workpaper.
+  s = applyCommand(s, {
+    id: "ty-op",
+    expectedRevision: s.revision,
+    type: "finance-change",
+    payload: {
+      kind: "tax-year",
+      value: {
+        id: "ty-2026",
+        beforeVersion: null,
+        year: 2026,
+        filingStatus: "single",
+        personIds: ["person-1"],
+        residency: "full-year-mo",
+        notes: "",
+        sourceItemId: "",
+      },
+    },
+  });
+  s = applyCommand(s, {
+    id: "ta-op",
+    expectedRevision: s.revision,
+    type: "finance-change",
+    payload: {
+      kind: "tax-activity",
+      value: {
+        id: "ta-1",
+        beforeVersion: null,
+        yearId: "ty-2026",
+        kind: "business",
+        name: "Studio",
+        personId: "person-1",
+        bookId: bizId,
+        classification: "sole-proprietor",
+        location: "MO",
+        ownership: "100%",
+        availableDate: "",
+        rentalDays: null,
+        personalDays: null,
+        priorDepreciationCents: null,
+        suspendedLossCents: null,
+        archived: false,
+        notes: "",
+        sourceItemId: "",
+      },
+    },
+  });
+  s = applyCommand(s, {
+    id: "tw-1",
+    expectedRevision: s.revision,
+    type: "finance-change",
+    payload: {
+      kind: "tax-workpaper",
+      value: {
+        id: "wp-1",
+        beforeVersion: null,
+        contextVersion: taxContextVersion(s, { activityId: "ta-1" } as never),
+        activityId: "ta-1",
+        line: "c-supplies",
+        amountCents: "12000",
+        transactionId: "p-1",
+        sourceBookId: bizId,
+        sourceFingerprint: taxSourceFingerprint(s, "p-1"),
+        status: "reviewed",
+        notes: "Paper",
+        sourceItemId: "",
+      },
+    },
+  });
+  const fullSnap = taxPreparationSnapshot(s, "ty-2026", "2026-12-01T00:00:00.000Z");
+  assert.equal(projectionContext(s, "ty-2026"), projectionContext(s, "ty-2026", fullSnap));
+  const incFpBeforeVoid = taxSourceFingerprint(s, "inc-1");
+  s = applyCommand(s, {
+    id: "void-inc-1",
+    expectedRevision: s.revision,
+    type: "void",
+    payload: { targetId: "inc-1", reason: "Cancelled", recordedAt: "2026-02-06T00:00:00.000Z" },
+  });
+  assert.throws(() =>
+    applyCommand(s, {
+      id: "tw-2",
+      expectedRevision: s.revision,
+      type: "finance-change",
+      payload: {
+        kind: "tax-workpaper",
+        value: {
+          id: "wp-2",
+          beforeVersion: null,
+          contextVersion: taxContextVersion(s, { activityId: "ta-1" } as never),
+          activityId: "ta-1",
+          line: "receipts",
+          amountCents: "80000",
+          transactionId: "inc-1",
+          sourceBookId: bizId,
+          sourceFingerprint: incFpBeforeVoid,
+          status: "reviewed",
+          notes: "Should reject voided source",
+          sourceItemId: "",
+        },
+      },
+    }),
+  );
+  // Ensure validateState passes cleanly on the resulting state.
+  validateState(s);
 });

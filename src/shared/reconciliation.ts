@@ -1,6 +1,6 @@
 import type { Account, Entry, State } from "./domain.js";
 import { paymentAccount, paymentAccounts, paymentMovement, openingFor } from "./accounts.js";
-import { check, id, text, signedCents, timestamp, validDate } from "./validation.js";
+import { check, id, integer, text, signedCents, timestamp, validDate } from "./validation.js";
 import { parseSignedMoney } from "./money.js";
 
 export interface Reconciliation {
@@ -281,4 +281,61 @@ export function validateReconciliationHistory(state: State): void {
     }
     seen.add(o.id);
   }
+}
+
+export interface ReconciliationCoverage {
+  accountId: string;
+  bookId: string;
+  through: string;
+  statementIds: string[];
+  uncoveredMonths: string[];
+  outstandingEntryIds: string[];
+}
+export function reconciliationCoverage(
+  state: State,
+  year: number,
+  book = "all",
+): ReconciliationCoverage[] {
+  integer(year, 1, 9999);
+  const prefix = String(year).padStart(4, "0"),
+    through = `${prefix}-12-31`;
+  return paymentAccounts(state)
+    .filter((a) => (book === "all" || a.bookId === book) && openingFor(state, a).date <= through)
+    .map((a) => {
+      const statements = activeReconciliations(state, a.id),
+        uncoveredMonths: string[] = [],
+        opening = openingFor(state, a).date;
+      const sortedStatements = [...statements].sort((x, y) => x.from.localeCompare(y.from));
+      for (let month = 1; month <= 12; month++) {
+        const start = `${prefix}-${String(month).padStart(2, "0")}-01`,
+          day = new Date(`${start}T00:00:00Z`);
+        day.setUTCMonth(day.getUTCMonth() + 1);
+        day.setUTCDate(0);
+        const end = day.toISOString().slice(0, 10);
+        if (opening > end) continue;
+        let cursor = opening > start ? opening : start;
+        for (const r of sortedStatements) {
+          if (r.from > cursor || r.through < cursor) continue;
+          const next = new Date(`${r.through}T00:00:00Z`);
+          next.setUTCDate(next.getUTCDate() + 1);
+          cursor = next.toISOString().slice(0, 10);
+        }
+        if (cursor <= end) uncoveredMonths.push(start.slice(0, 7));
+      }
+      return {
+        accountId: a.id,
+        bookId: a.bookId,
+        through:
+          statements
+            .filter((r) => r.from <= through)
+            .map((r) => r.through)
+            .sort()
+            .at(-1) ?? "",
+        statementIds: statements
+          .filter((r) => r.from <= through && r.through >= `${prefix}-01-01`)
+          .map((r) => r.id),
+        uncoveredMonths,
+        outstandingEntryIds: statementEntries(state, a.id, through).map((e) => e.id),
+      };
+    });
 }

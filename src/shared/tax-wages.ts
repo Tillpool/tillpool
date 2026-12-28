@@ -1,7 +1,14 @@
 import type { State } from "./domain.js";
-import type { FinanceModule } from "./finance-types.js";
+import type { FinanceModule, FinanceValidationContext } from "./finance-types.js";
 import { canonical, check, id, object, signedCents, text } from "./validation.js";
-import { taxRows, taxVersion, taxEvidenceFingerprint } from "./tax-finance.js";
+import {
+  intakeFingerprintBefore,
+  taxEvidenceFingerprint,
+  taxRows,
+  taxVersion,
+  type TaxLookupIndex,
+  type TaxYear,
+} from "./tax-finance.js";
 
 export const WAGE_BOXES = [
   { key: "federalWagesCents", label: "Box 1 · Federal wages" },
@@ -35,29 +42,48 @@ export function taxWages(state: Pick<State, "financeEvents">): TaxWage[] {
   return [...rows.values()];
 }
 export function taxWageVersion(state: State, target: string): string | null {
+  for (let i = state.financeEvents.length - 1; i >= 0; i--) {
+    const e = state.financeEvents[i]!;
+    if (e.type === "tax-wage" && e.value.id === target) return e.id;
+  }
+  return null;
+}
+export function taxWageContext(
+  state: State,
+  yearId: string,
+  index?: TaxLookupIndex,
+  ctx?: FinanceValidationContext,
+): string {
+  const year = index
+    ? (index.latestRows.get("tax-year")?.get(yearId) as TaxYear | undefined)
+    : ctx
+      ? (ctx.latestByKind.get("tax-year")?.get(yearId) as TaxYear | undefined)
+      : taxRows(state, "tax-year").find((y) => y.id === yearId);
+  const yearVersion = index
+    ? (index.latestVersions.get(`tax-year:${yearId}`) ?? null)
+    : ctx
+      ? (ctx.latestVersionByKey.get(`tax-year:${yearId}`) ?? null)
+      : taxVersion(state, "tax-year", yearId);
+  const evidence = index
+    ? intakeFingerprintBefore(index, year?.sourceItemId ?? "", Infinity)
+    : taxEvidenceFingerprint(state, year?.sourceItemId ?? "", ctx);
+  return canonical({ year: yearVersion, evidence });
+}
+export function taxWageStale(state: State, wage: TaxWage, index?: TaxLookupIndex): boolean {
+  const evidence = index
+    ? intakeFingerprintBefore(index, wage.sourceItemId, Infinity)
+    : taxEvidenceFingerprint(state, wage.sourceItemId);
   return (
-    [...state.financeEvents].reverse().find((e) => e.type === "tax-wage" && e.value.id === target)
-      ?.id ?? null
+    wage.contextVersion !== taxWageContext(state, wage.yearId, index) ||
+    wage.sourceFingerprint !== evidence
   );
 }
-export function taxWageContext(state: State, yearId: string): string {
-  const year = taxRows(state, "tax-year").find((y) => y.id === yearId);
-  return canonical({
-    year: taxVersion(state, "tax-year", yearId),
-    evidence: taxEvidenceFingerprint(state, year?.sourceItemId ?? ""),
-  });
-}
-export function taxWageStale(state: State, wage: TaxWage): boolean {
-  return (
-    wage.contextVersion !== taxWageContext(state, wage.yearId) ||
-    wage.sourceFingerprint !== taxEvidenceFingerprint(state, wage.sourceItemId)
-  );
-}
-export function taxWageSummary(state: State, yearId: string) {
+export function taxWageSummary(state: State, yearId: string, index?: TaxLookupIndex) {
   const rows = taxWages(state).filter((w) => w.yearId === yearId && w.status !== "excluded");
   return {
     count: rows.length,
-    needsReview: rows.filter((w) => w.status !== "reviewed" || taxWageStale(state, w)).length,
+    needsReview: rows.filter((w) => w.status !== "reviewed" || taxWageStale(state, w, index))
+      .length,
     boxes: Object.fromEntries(
       WAGE_BOXES.map((b) => [
         b.key,
@@ -74,7 +100,7 @@ export const module: FinanceModule = {
   entries: () => [],
   accounts: () => [],
   records: () => [],
-  validate(state, event) {
+  validate(state, event, ctx) {
     const v = object(event.value) as unknown as TaxWage;
     const fields = [
       "id",
@@ -99,16 +125,24 @@ export const module: FinanceModule = {
     id(v.yearId);
     id(v.personId);
     check(v.id !== event.id, "Use a separate annual wage operation ID.");
+    const currentVersion = ctx
+      ? (ctx.latestVersionByKey.get(`tax-wage:${v.id}`) ?? null)
+      : taxWageVersion(state, v.id);
     check(
-      v.beforeVersion === taxWageVersion(state, v.id),
+      v.beforeVersion === currentVersion,
       "This annual wage record changed. Reopen it before saving.",
     );
-    const year = taxRows(state, "tax-year").find((y) => y.id === v.yearId);
+    const year = ctx
+      ? (ctx.latestByKind.get("tax-year")?.get(v.yearId) as TaxYear | undefined)
+      : taxRows(state, "tax-year").find((y) => y.id === v.yearId);
     check(
       year && year.personIds.includes(v.personId),
       "Choose a member of this annual preparation profile.",
     );
-    const before = taxWages(state).find((w) => w.id === v.id);
+    const wagesMap = ctx
+      ? (ctx.latestByKind.get("tax-wage") as ReadonlyMap<string, TaxWage> | undefined)
+      : undefined;
+    const before = wagesMap ? wagesMap.get(v.id) : taxWages(state).find((w) => w.id === v.id);
     check(
       !before || (before.yearId === v.yearId && before.personId === v.personId),
       "Keep the original year and member; exclude and replace a mistaken wage record.",
@@ -127,12 +161,10 @@ export const module: FinanceModule = {
     for (const b of WAGE_BOXES)
       if (v[b.key] !== null)
         check(BigInt(signedCents(v[b.key])) >= 0n, "Annual wage boxes cannot be negative.");
+    const evidenceFp = taxEvidenceFingerprint(state, v.sourceItemId, ctx);
     if (v.sourceItemId !== "") {
       id(v.sourceItemId);
-      check(
-        taxEvidenceFingerprint(state, v.sourceItemId) !== "missing",
-        "Choose existing annual wage evidence.",
-      );
+      check(evidenceFp !== "missing", "Choose existing annual wage evidence.");
     }
     text(v.sourceFingerprint, "Wage evidence version", 200000, true);
     text(v.contextVersion, "Annual wage context", 200000);
@@ -144,11 +176,11 @@ export const module: FinanceModule = {
       before.sourceFingerprint === v.sourceFingerprint;
     if (!retainedExclusion) {
       check(
-        v.contextVersion === taxWageContext(state, v.yearId),
+        v.contextVersion === taxWageContext(state, v.yearId, undefined, ctx),
         "The annual profile changed. Review the current context before saving.",
       );
       check(
-        v.sourceFingerprint === taxEvidenceFingerprint(state, v.sourceItemId),
+        v.sourceFingerprint === evidenceFp,
         "Annual wage evidence changed. Review current evidence before saving.",
       );
     }
@@ -162,18 +194,22 @@ export const module: FinanceModule = {
         "Add source evidence or an explanation before reviewing wages.",
       );
     }
-    if (v.status !== "excluded")
+    if (v.status !== "excluded") {
+      const wagesList = wagesMap ? [...wagesMap.values()] : taxWages(state);
+      const employerNorm = v.employer.trim().toLowerCase();
+      const refNorm = v.statementReference.trim().toLowerCase();
       check(
-        !taxWages(state).some(
+        !wagesList.some(
           (w) =>
             w.id !== v.id &&
             w.status !== "excluded" &&
             w.yearId === v.yearId &&
             w.personId === v.personId &&
-            w.employer.trim().toLowerCase() === v.employer.trim().toLowerCase() &&
-            w.statementReference.trim().toLowerCase() === v.statementReference.trim().toLowerCase(),
+            w.employer.trim().toLowerCase() === employerNorm &&
+            w.statementReference.trim().toLowerCase() === refNorm,
         ),
         "This annual statement is already recorded. Correct its existing record, including W-2c changes, instead of counting it twice.",
       );
+    }
   },
 };

@@ -9,10 +9,17 @@ import {
 import { sha256 } from "@noble/hashes/sha2.js";
 import { transactionRecords } from "./transactions.js";
 import type { State } from "./domain.js";
-import type { FinanceModule } from "./finance-types.js";
+import type { FinanceModule, FinanceValidationContext } from "./finance-types.js";
 import { canonical, check, id, object, signedCents, text, timestamp } from "./validation.js";
-import { taxLine, taxPreparationSnapshot, taxRows, type TaxYear } from "./tax-finance.js";
-import { reconciliationCoverage } from "./business-finance.js";
+import {
+  taxLine,
+  taxPreparationSnapshot,
+  taxProjectionInputs,
+  taxRows,
+  type TaxActivity,
+  type TaxYear,
+} from "./tax-finance.js";
+import { reconciliationCoverage } from "./reconciliation.js";
 import {
   PROJECTION_RULES,
   federalRateTax,
@@ -157,29 +164,44 @@ export function projectionContext(
   state: State,
   yearId: string,
   precomputedSnapshot?: ReturnType<typeof taxPreparationSnapshot>,
+  ctx?: FinanceValidationContext,
 ) {
-  const {
-    revision: _revision,
-    references: _references,
-    referencesReviewed: _referencesReviewed,
-    issues: _issues,
-    wageSummary: _wageSummary,
-    scope: _scope,
-    format: _format,
-    ...snapshot
-  } = precomputedSnapshot
-    ? { ...precomputedSnapshot, createdAt: "" }
-    : taxPreparationSnapshot(state, yearId, "");
-  const planVersion = currentPlan(state, snapshot.year.year)?.version;
+  let snapshot: Record<string, unknown>;
+  let yearNum: number;
+  let annualLedger: ReturnType<typeof transactionRecords>;
+  if (precomputedSnapshot) {
+    const {
+      revision: _revision,
+      references: _references,
+      referencesReviewed: _referencesReviewed,
+      issues: _issues,
+      wageSummary: _wageSummary,
+      scope: _scope,
+      format: _format,
+      ...rest
+    } = { ...precomputedSnapshot, createdAt: "" };
+    snapshot = rest;
+    yearNum = precomputedSnapshot.year.year;
+    const prefix = `${yearNum}-`;
+    annualLedger = (
+      ctx ? [...ctx.getTransactionRecords().values()] : transactionRecords(state)
+    ).filter((r) => r.date.startsWith(prefix));
+  } else {
+    const { core, index } = taxProjectionInputs(state, yearId, ctx);
+    snapshot = core;
+    yearNum = core.year.year;
+    const prefix = `${yearNum}-`;
+    annualLedger = [];
+    for (const r of index.records.values()) if (r.date.startsWith(prefix)) annualLedger.push(r);
+  }
+  const planVersion = currentPlan(state, yearNum)?.version;
   return [
     ...sha256(
       new TextEncoder().encode(
         canonical({
           snapshot,
           ...(planVersion ? { planVersion } : {}),
-          annualLedger: transactionRecords(state).filter((r) =>
-            r.date.startsWith(`${snapshot.year.year}-`),
-          ),
+          annualLedger,
         }),
       ),
     ),
@@ -201,7 +223,7 @@ export const module: FinanceModule = {
   entries: () => [],
   accounts: () => [],
   records: () => [],
-  validate(state, event) {
+  validate(state, event, ctx) {
     const v = fields(
       event.value,
       [
@@ -221,14 +243,23 @@ export const module: FinanceModule = {
     id(v.yearId);
     timestamp(v.recordedAt);
     check(v.id !== event.id, "Use a separate projection review operation ID.");
+    const currentVersion = ctx
+      ? (ctx.latestVersionByKey.get(`tax-projection-review:${v.id}`) ?? null)
+      : projectionVersion(state, v.id);
     check(
-      v.beforeVersion === projectionVersion(state, v.id),
+      v.beforeVersion === currentVersion,
       "The projection review changed. Reopen it before saving.",
     );
-    const before = projectionReviews(state).find((r) => r.id === v.id);
+    const reviewsMap = ctx
+      ? (ctx.latestByKind.get("tax-projection-review") as
+          | ReadonlyMap<string, TaxProjectionReview>
+          | undefined)
+      : undefined;
+    const reviews = reviewsMap ? [...reviewsMap.values()] : projectionReviews(state);
+    const before = reviewsMap ? reviewsMap.get(v.id) : reviews.find((r) => r.id === v.id);
     check(!before || before.yearId === v.yearId, "Keep the original projection year.");
     check(
-      !projectionReviews(state).some((r) => r.id !== v.id && r.yearId === v.yearId),
+      !reviews.some((r) => r.id !== v.id && r.yearId === v.yearId),
       "Edit the existing projection review for this year.",
     );
     check(
@@ -236,10 +267,12 @@ export const module: FinanceModule = {
       "Review the installed projection rules before saving.",
     );
     check(
-      v.contextVersion === projectionContext(state, v.yearId),
+      v.contextVersion === projectionContext(state, v.yearId, undefined, ctx),
       "Projection sources changed. Review the current inputs before saving.",
     );
-    const year = taxRows(state, "tax-year").find((y) => y.id === v.yearId)!;
+    const year = ctx
+      ? (ctx.latestByKind.get("tax-year")?.get(v.yearId) as unknown as TaxYear)
+      : taxRows(state, "tax-year").find((y) => y.id === v.yearId)!;
     const scope = v.ruleVersion === PROJECTION_RULES.id ? projectionHousehold(state, year) : null;
     const checks = scope?.checks ?? PROJECTION_CHECKS;
     check(
@@ -253,7 +286,11 @@ export const module: FinanceModule = {
       "Invalid projection scope confirmations.",
     );
     text(v.notes, "Projection review and source notes", 4000);
-    const activities = taxRows(state, "tax-activity").filter((a) => a.yearId === v.yearId);
+    const activities = (
+      ctx
+        ? ([...(ctx.latestByKind.get("tax-activity")?.values() ?? [])] as unknown as TaxActivity[])
+        : taxRows(state, "tax-activity")
+    ).filter((a) => a.yearId === v.yearId);
     check(
       Array.isArray(v.activities) &&
         v.activities.length === activities.length &&

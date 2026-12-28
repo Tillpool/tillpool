@@ -1,8 +1,6 @@
 import { fragmentRoutes, routeLocation } from "./route-location.js";
-import type { Account, DateRange, Entry, Posting, State } from "./domain.js";
+import type { DateRange, State } from "./domain.js";
 import { inRange, validateRange } from "./domain.js";
-import { openingFor, paymentAccount, paymentAccounts } from "./accounts.js";
-import type { FinanceEvent, FinanceModule } from "./finance-types.js";
 import { decimal, parseMoney } from "./money.js";
 import { ownershipAt, percentage, portfolioData } from "./portfolio.js";
 import { exportCsv } from "./exports.js";
@@ -10,328 +8,31 @@ import { summaryCsv } from "./reports.js";
 import { transactionRecords, transactionsCsv } from "./transactions.js";
 import { intakeTransactionIds, workspaceData } from "./workspace.js";
 import { mediaRecord } from "./media.js";
-import { activeReconciliations, statementEntries } from "./reconciliation.js";
-import { importDecisions, rowKey, rowStatus } from "./imports.js";
-import { canonical, check, id, integer, object, text, validDate } from "./validation.js";
+import { reconciliationCoverage } from "./reconciliation.js";
+import {
+  importDecisions,
+  importSourceIndex,
+  rowKey,
+  rowStatus,
+  type SourceIdIndex,
+} from "./imports.js";
+import { check, integer } from "./validation.js";
+import { businessFinanceData, businessLoanOutstanding } from "./business-loans.js";
 
-export interface BusinessLoan {
-  id: string;
-  name: string;
-  lenderBookId: string;
-  borrowerBookId: string;
-  lenderAccountId: string;
-  borrowerAccountId: string;
-  startDate: string;
-  archived: boolean;
-  notes: string;
-}
-export interface BusinessLoanAdvance {
-  id: string;
-  loanId: string;
-  date: string;
-  principal: string;
-  lenderAccountId: string;
-  borrowerAccountId: string;
-  memo: string;
-}
-export interface BusinessLoanRepayment extends BusinessLoanAdvance {
-  advanceId: string;
-  interest: string;
-  total: string;
-}
-export interface BusinessFinanceValues {
-  "business-loan": BusinessLoan;
-  "business-loan-advance": BusinessLoanAdvance;
-  "business-loan-repayment": BusinessLoanRepayment;
-}
-export type BusinessFinanceKind = keyof BusinessFinanceValues;
-const kinds = ["business-loan", "business-loan-advance", "business-loan-repayment"] as const;
-const financialKinds = ["business-loan-advance", "business-loan-repayment"] as const;
+export {
+  advanceOutstanding,
+  businessFinanceData,
+  businessLoanAccounts,
+  businessLoanOutstanding,
+  module,
+  type BusinessFinanceKind,
+  type BusinessFinanceValues,
+  type BusinessLoan,
+  type BusinessLoanAdvance,
+  type BusinessLoanRepayment,
+} from "./business-loans.js";
+
 const active = (state: State, target: string) => !state.voids.some((v) => v.targetId === target);
-
-/** Typed projections of the JSON values; events and their audit IDs remain intact. */
-export function businessFinanceData(state: Pick<State, "financeEvents">) {
-  function values<K extends BusinessFinanceKind>(kind: K): BusinessFinanceValues[K][] {
-    const latest = new Map<string, BusinessFinanceValues[K]>();
-    for (const event of state.financeEvents)
-      if (event.type === kind) {
-        const value = event.value as unknown as BusinessFinanceValues[K];
-        latest.set(value.id, value);
-      }
-    return [...latest.values()];
-  }
-  return {
-    loans: values("business-loan"),
-    advances: values("business-loan-advance"),
-    repayments: values("business-loan-repayment"),
-  };
-}
-export function businessLoanAccounts(loan: BusinessLoan): [Account, Account] {
-  return [
-    {
-      id: `${loan.lenderBookId}.business-loan.${loan.id}.receivable`,
-      bookId: loan.lenderBookId,
-      name: `Business loan receivable: ${loan.id}`,
-      kind: "asset",
-    },
-    {
-      id: `${loan.borrowerBookId}.business-loan.${loan.id}.payable`,
-      bookId: loan.borrowerBookId,
-      name: `Business loan payable: ${loan.id}`,
-      kind: "liability",
-    },
-  ];
-}
-export function advanceOutstanding(
-  state: State,
-  advanceId: string,
-  through?: string,
-  data = businessFinanceData(state),
-  voided = new Set(state.voids.map((v) => v.targetId)),
-): bigint {
-  const advance = data.advances.find((a) => a.id === advanceId);
-  if (!advance || voided.has(advanceId) || (through && advance.date > through)) return 0n;
-  return (
-    parseMoney(advance.principal) -
-    data.repayments
-      .filter(
-        (r) => r.advanceId === advanceId && !voided.has(r.id) && (!through || r.date <= through),
-      )
-      .reduce((n, r) => n + parseMoney(r.principal), 0n)
-  );
-}
-export function businessLoanOutstanding(state: State, loanId: string, through?: string): bigint {
-  const data = businessFinanceData(state),
-    voided = new Set(state.voids.map((v) => v.targetId));
-  return data.advances
-    .filter((a) => a.loanId === loanId)
-    .reduce((n, a) => n + advanceOutstanding(state, a.id, through, data, voided), 0n);
-}
-function exactKeys(value: Record<string, unknown>, keys: string[]) {
-  check(
-    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key)),
-    "Unexpected or missing business finance fields.",
-  );
-}
-function validate(state: State, event: FinanceEvent) {
-  check((kinds as readonly string[]).includes(event.type), "Unknown business finance change.");
-  const value = object(event.value),
-    data = businessFinanceData(state);
-  id(event.id);
-  id(value.id);
-  check(
-    !state.financeEvents.some((e) => e.type !== event.type && e.value.id === value.id),
-    "Record ID belongs to another finance record type.",
-  );
-  if (event.type === "business-loan") {
-    exactKeys(value, [
-      "id",
-      "name",
-      "lenderBookId",
-      "borrowerBookId",
-      "lenderAccountId",
-      "borrowerAccountId",
-      "startDate",
-      "archived",
-      "notes",
-    ]);
-    const loan = value as unknown as BusinessLoan;
-    text(loan.name, "Loan name");
-    text(loan.notes, "Notes", 2000, true);
-    id(loan.lenderBookId);
-    id(loan.borrowerBookId);
-    id(loan.lenderAccountId);
-    id(loan.borrowerAccountId);
-    check(typeof loan.archived === "boolean", "Choose a loan status.");
-    validDate(loan.startDate);
-    check(
-      loan.startDate >= state.openingDate,
-      "Loan start cannot precede the ledger opening date.",
-    );
-    check(
-      loan.lenderBookId !== loan.borrowerBookId &&
-        [loan.lenderBookId, loan.borrowerBookId].every((bookId) =>
-          state.books.some((b) => b.id === bookId && b.kind === "business"),
-        ),
-      "Choose two distinct business books.",
-    );
-    paymentAccount(state, loan.lenderAccountId, loan.lenderBookId, "bank");
-    paymentAccount(state, loan.borrowerAccountId, loan.borrowerBookId, "bank");
-    const prior = data.loans.find((l) => l.id === loan.id);
-    if (prior && data.advances.some((a) => a.loanId === loan.id)) {
-      const route = (l: BusinessLoan) => [
-        l.lenderBookId,
-        l.borrowerBookId,
-        l.lenderAccountId,
-        l.borrowerAccountId,
-        l.startDate,
-      ];
-      check(
-        canonical(route(prior)) === canonical(route(loan)),
-        "A loan with financial history cannot change books, bank accounts, or start date. Create another loan.",
-      );
-    }
-    return;
-  }
-  const repayment = event.type === "business-loan-repayment";
-  exactKeys(value, [
-    "id",
-    "loanId",
-    "date",
-    "principal",
-    "lenderAccountId",
-    "borrowerAccountId",
-    "memo",
-    ...(repayment ? ["advanceId", "interest", "total"] : []),
-  ]);
-  check(value.id === event.id, "Financial record identity must match its operation.");
-  check(
-    !state.financeEvents.some((e) => e.value.id === value.id),
-    "Financial records are immutable. Void and replace them.",
-  );
-  const movement = value as unknown as BusinessLoanRepayment;
-  id(movement.loanId);
-  id(movement.lenderAccountId);
-  id(movement.borrowerAccountId);
-  validDate(movement.date);
-  text(movement.memo, "Memo", 200, true);
-  const principal = parseMoney(text(movement.principal, "Principal", 30));
-  const loan = data.loans.find((l) => l.id === movement.loanId);
-  check(loan, "Choose an existing business loan.");
-  check(movement.date >= loan.startDate, "Movement cannot precede the loan start date.");
-  check(
-    movement.lenderAccountId === loan.lenderAccountId &&
-      movement.borrowerAccountId === loan.borrowerAccountId,
-    "Explicit bank accounts must match the loan definition.",
-  );
-  paymentAccount(state, movement.lenderAccountId, loan.lenderBookId, "bank");
-  paymentAccount(state, movement.borrowerAccountId, loan.borrowerBookId, "bank");
-  if (!repayment) {
-    check(!loan.archived, "Reopen this loan before recording an advance.");
-    check(principal > 0n, "Advance principal must be positive.");
-  } else {
-    id(movement.advanceId);
-    const advance = data.advances.find((a) => a.id === movement.advanceId);
-    check(
-      advance && advance.loanId === loan.id && active(state, advance.id),
-      "Choose an active advance on this loan.",
-    );
-    check(movement.date >= advance.date, "Repayment cannot precede its advance.");
-    const interest = parseMoney(text(movement.interest, "Interest", 30)),
-      total = parseMoney(text(movement.total, "Total", 30));
-    check(
-      total > 0n && principal + interest === total,
-      "Repayment total must equal principal plus explicit interest, down to the cent.",
-    );
-    check(
-      principal <= advanceOutstanding(state, advance.id),
-      "Repayment exceeds this advance's outstanding principal.",
-    );
-  }
-}
-function post(accountId: string, side: Posting["side"], cents: bigint): Posting[] {
-  return cents === 0n ? [] : [{ accountId, side, cents: cents.toString() }];
-}
-function entries(state: State, event: FinanceEvent): Entry[] {
-  if (!(financialKinds as readonly string[]).includes(event.type)) return [];
-  const m = event.value as unknown as BusinessLoanRepayment;
-  const loan = businessFinanceData(state).loans.find((l) => l.id === m.loanId)!;
-  const [receivable, payable] = businessLoanAccounts(loan),
-    principal = parseMoney(m.principal);
-  const repayment = event.type === "business-loan-repayment",
-    interest = repayment ? parseMoney(m.interest) : 0n,
-    total = principal + interest;
-  const make = (bookId: string, postings: Posting[]): Entry => ({
-    id: `${event.id}.${bookId}`,
-    bookId,
-    date: m.date,
-    memo: m.memo.trim() || `${repayment ? "Repayment" : "Advance"}: ${loan.name}`,
-    linkId: event.id,
-    kind: "portfolio",
-    postings,
-  });
-  return repayment
-    ? [
-        make(loan.lenderBookId, [
-          ...post(m.lenderAccountId, "debit", total),
-          ...post(receivable.id, "credit", principal),
-          ...post(`${loan.lenderBookId}.income`, "credit", interest),
-        ]),
-        make(loan.borrowerBookId, [
-          ...post(payable.id, "debit", principal),
-          ...post(`${loan.borrowerBookId}.expense`, "debit", interest),
-          ...post(m.borrowerAccountId, "credit", total),
-        ]),
-      ]
-    : [
-        make(loan.lenderBookId, [
-          ...post(receivable.id, "debit", principal),
-          ...post(m.lenderAccountId, "credit", principal),
-        ]),
-        make(loan.borrowerBookId, [
-          ...post(m.borrowerAccountId, "debit", principal),
-          ...post(payable.id, "credit", principal),
-        ]),
-      ];
-}
-/** Validate every historical void at its operation, even if later changes would mask it. */
-function validateHistory(state: State) {
-  const data = businessFinanceData(state);
-  if (!data.advances.length) return;
-  const order = new Map(state.operations.map((o, i) => [o.id, i]));
-  for (const reversal of state.voids) {
-    const advance = data.advances.find((a) => a.id === reversal.targetId);
-    if (!advance) continue;
-    for (const repayment of data.repayments.filter((r) => r.advanceId === advance.id)) {
-      const voided = state.voids.find((v) => v.targetId === repayment.id);
-      check(
-        voided && order.get(voided.id)! < order.get(reversal.id)!,
-        "Void all dependent loan repayments before voiding the advance.",
-      );
-    }
-  }
-}
-export const module: FinanceModule = {
-  kinds,
-  financialKinds,
-  validate,
-  entries,
-  validateHistory,
-  accounts: (state) => {
-    // Keep accounts for every definition revision, including loans later moved before first use.
-    const accounts = new Map<string, Account>();
-    for (const event of state.financeEvents)
-      if (event.type === "business-loan")
-        for (const account of businessLoanAccounts(event.value as unknown as BusinessLoan))
-          accounts.set(account.id, account);
-    return [...accounts.values()];
-  },
-  records(state) {
-    const events = state.financeEvents.filter((e) =>
-      (financialKinds as readonly string[]).includes(e.type),
-    );
-    if (!events.length) return [];
-    const loanNames = new Map(businessFinanceData(state).loans.map((l) => [l.id, l.name]));
-    return events.map((e) => {
-      const m = e.value as unknown as BusinessLoanRepayment,
-        repayment = e.type === "business-loan-repayment";
-      return {
-        id: e.id,
-        type: repayment ? "repayment" : "transfer",
-        label: repayment ? "Business loan repayment" : "Business loan advance",
-        date: m.date,
-        description: loanNames.get(m.loanId) ?? m.loanId,
-        category:
-          repayment && parseMoney(m.interest) > 0n
-            ? "Loan principal and interest"
-            : "Loan principal",
-        memo: m.memo,
-        reference: repayment ? m.advanceId : m.loanId,
-        cents: parseMoney(repayment ? m.total : m.principal).toString(),
-      };
-    });
-  },
-};
 
 export interface OwnershipAllocation {
   entryId: string;
@@ -521,23 +222,38 @@ export function ownerStatements(state: State, range: DateRange = {}): OwnerState
 /** Text cells are formula-safe. Only internally formatted amounts are numeric cells. */
 type CsvCell = string | { amount: string };
 function csv(rows: CsvCell[][]) {
-  return (
-    rows
-      .map((row) =>
-        row
-          .map((cell) => {
-            const s =
-              typeof cell === "string"
-                ? /^[\s]*[=+@-]|^[\t\r\n]/.test(cell)
-                  ? `'${cell}`
-                  : cell
-                : decimal(cell.amount);
-            return `"${s.replaceAll('"', '""')}"`;
-          })
-          .join(","),
-      )
-      .join("\r\n") + "\r\n"
-  );
+  const lines = new Array<string>(rows.length);
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r]!;
+    let line = "";
+    for (let c = 0; c < row.length; c++) {
+      const cell = row[c]!;
+      let value: string;
+      if (typeof cell === "string") {
+        if (cell.length > 0) {
+          const ch = cell.charCodeAt(0);
+          if (
+            ch === 61 ||
+            ch === 43 ||
+            ch === 64 ||
+            ch === 45 ||
+            ch === 9 ||
+            ch === 10 ||
+            ch === 13
+          )
+            value = `'${cell}`;
+          else if (ch <= 32 || ch >= 127) value = /^[\s]*[=+@-]/.test(cell) ? `'${cell}` : cell;
+          else value = cell;
+        } else value = cell;
+      } else {
+        value = decimal(cell.amount);
+      }
+      if (value.includes('"')) value = value.replaceAll('"', '""');
+      line += (c === 0 ? '"' : ',"') + value + '"';
+    }
+    lines[r] = line;
+  }
+  return `${lines.join("\r\n")}\r\n`;
 }
 const usd = (amount: string): CsvCell => ({ amount });
 export interface EvidenceRow {
@@ -560,61 +276,7 @@ export interface ReviewItem {
   sourceId: string;
   detail: string;
 }
-export interface ReconciliationCoverage {
-  accountId: string;
-  bookId: string;
-  through: string;
-  statementIds: string[];
-  uncoveredMonths: string[];
-  outstandingEntryIds: string[];
-}
-export function reconciliationCoverage(
-  state: State,
-  year: number,
-  book = "all",
-): ReconciliationCoverage[] {
-  integer(year, 1, 9999);
-  const prefix = String(year).padStart(4, "0"),
-    through = `${prefix}-12-31`;
-  return paymentAccounts(state)
-    .filter((a) => (book === "all" || a.bookId === book) && openingFor(state, a).date <= through)
-    .map((a) => {
-      const statements = activeReconciliations(state, a.id),
-        uncoveredMonths: string[] = [],
-        opening = openingFor(state, a).date;
-      for (let month = 1; month <= 12; month++) {
-        const start = `${prefix}-${String(month).padStart(2, "0")}-01`,
-          day = new Date(`${start}T00:00:00Z`);
-        day.setUTCMonth(day.getUTCMonth() + 1);
-        day.setUTCDate(0);
-        const end = day.toISOString().slice(0, 10);
-        if (opening > end) continue;
-        let cursor = opening > start ? opening : start;
-        for (const r of [...statements].sort((x, y) => x.from.localeCompare(y.from))) {
-          if (r.from > cursor || r.through < cursor) continue;
-          const next = new Date(`${r.through}T00:00:00Z`);
-          next.setUTCDate(next.getUTCDate() + 1);
-          cursor = next.toISOString().slice(0, 10);
-        }
-        if (cursor <= end) uncoveredMonths.push(start.slice(0, 7));
-      }
-      return {
-        accountId: a.id,
-        bookId: a.bookId,
-        through:
-          statements
-            .filter((r) => r.from <= through)
-            .map((r) => r.through)
-            .sort()
-            .at(-1) ?? "",
-        statementIds: statements
-          .filter((r) => r.from <= through && r.through >= `${prefix}-01-01`)
-          .map((r) => r.id),
-        uncoveredMonths,
-        outstandingEntryIds: statementEntries(state, a.id, through).map((e) => e.id),
-      };
-    });
-}
+export { reconciliationCoverage, type ReconciliationCoverage } from "./reconciliation.js";
 function evidenceManifest(
   state: State,
   recordIds: Set<string>,
@@ -730,26 +392,33 @@ function evidenceManifest(
     }
   }
   const decisions = importDecisions(state),
-    recordByEntry = new Map(state.entries.map((entry) => [entry.id, entry.linkId])),
+    canceled = new Set(state.voids.map((v) => v.targetId)),
+    entriesById = new Map(state.entries.map((entry) => [entry.id, entry])),
+    sourceIndexes = new Map<string, SourceIdIndex>(),
     historicalRecords = new Map<string, Set<string>>();
   for (const resolution of state.importResolutions)
     for (const action of resolution.actions) {
       if (action.action !== "match" && action.action !== "post") continue;
-      const recordId = recordByEntry.get(action.entryId);
+      const recordId = entriesById.get(action.entryId)?.linkId;
       if (!recordId || !recordIds.has(recordId)) continue;
       const key = `${resolution.batchId}:${action.rowIndex}`,
         records = historicalRecords.get(key) ?? new Set<string>();
       records.add(recordId);
       historicalRecords.set(key, records);
     }
-  for (const batch of state.imports)
+  for (const batch of state.imports) {
+    let sourceIndex = sourceIndexes.get(batch.accountId);
+    if (!sourceIndex) {
+      sourceIndex = importSourceIndex(state, batch.accountId);
+      sourceIndexes.set(batch.accountId, sourceIndex);
+    }
     for (const row of batch.rows) {
       const decision = decisions.get(rowKey(batch, row)),
         entryId =
           decision && (decision.action === "match" || decision.action === "post")
             ? decision.entryId
             : "";
-      const currentRecordId = recordByEntry.get(entryId) ?? "",
+      const currentRecordId = entriesById.get(entryId)?.linkId ?? "",
         records = new Set(historicalRecords.get(`${batch.id}:${row.index}`));
       if (recordIds.has(currentRecordId)) records.add(currentRecordId);
       if (
@@ -758,6 +427,16 @@ function evidenceManifest(
         (currentRecordId || !records.size)
       )
         records.add(currentRecordId);
+      if (!records.size) continue;
+      const statusKind = rowStatus(
+        state,
+        batch,
+        row,
+        decisions,
+        canceled,
+        entriesById,
+        sourceIndex,
+      ).kind;
       for (const recordId of records)
         rows.push({
           ...blank,
@@ -766,9 +445,10 @@ function evidenceManifest(
           sourceType: `bank import ${batch.id}; row ${row.index + 1}`,
           filename: batch.fileName,
           sha256: batch.sha256,
-          status: `${rowStatus(state, batch, row, decisions).kind}${recordId && recordId !== currentRecordId ? "; historical record link" : ""}`,
+          status: `${statusKind}${recordId && recordId !== currentRecordId ? "; historical record link" : ""}`,
         });
     }
+  }
   const coveredRecordIds = new Set(rows.map((r) => r.recordId));
   for (const recordId of recordIds)
     if (!coveredRecordIds.has(recordId))
@@ -893,12 +573,21 @@ export async function buildYearEndPackage(
         detail: item.title,
       });
   const decisions = importDecisions(state);
+  const canceled = new Set(state.voids.map((v) => v.targetId));
+  const entriesById = new Map(state.entries.map((e) => [e.id, e]));
+  const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
+  const sourceIndexes = new Map<string, SourceIdIndex>();
   for (const batch of state.imports) {
-    const bookId = state.accounts.find((a) => a.id === batch.accountId)!.bookId;
+    const bookId = accountsById.get(batch.accountId)!.bookId;
     if (!includeBook(bookId)) continue;
+    let sourceIndex = sourceIndexes.get(batch.accountId);
+    if (!sourceIndex) {
+      sourceIndex = importSourceIndex(state, batch.accountId);
+      sourceIndexes.set(batch.accountId, sourceIndex);
+    }
     for (const row of batch.rows)
       if (inRange(row.date || batch.recordedAt.slice(0, 10), range)) {
-        const status = rowStatus(state, batch, row, decisions);
+        const status = rowStatus(state, batch, row, decisions, canceled, entriesById, sourceIndex);
         if (["pending", "conflict", "rejected"].includes(status.kind))
           review.push({
             kind: `import ${status.kind}`,

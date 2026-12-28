@@ -1,3 +1,5 @@
+import { TrustFields } from "./trust-rental.js";
+import { blankTrust, trustSummary, type TrustReporting } from "../shared/trust-rentals.js";
 import { TaxProjectionPanel } from "./tax-projection.js";
 import { TaxPackagePanel } from "./tax-package.js";
 import { TaxWagesPanel } from "./tax-wages.js";
@@ -5,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entry, State } from "../shared/domain.js";
 import { workspaceData } from "../shared/workspace.js";
 import { transactionRecords } from "../shared/transactions.js";
-import { decimal, money, parseSignedMoney } from "../shared/money.js";
+import { decimal, money, parseMoney, parseSignedMoney } from "../shared/money.js";
 import { TAX_REFERENCES, TAX_REFERENCE_REVIEWED } from "../shared/tax-references.js";
 import { taxInputGuidance } from "../shared/tax-assistance.js";
 import { taxHandoffText } from "../shared/tax-handoff.js";
@@ -75,6 +77,7 @@ const labels: Record<string, string> = {
   "sole-proprietor": "Sole proprietor",
   "single-member-llc": "Individual-owned single-member LLC",
   "direct-property": "Directly owned property",
+  "trust-property": "Trust-owned rental",
   "needs-review": "Needs classification review",
   federal: "U.S. federal",
   missouri: "Missouri",
@@ -169,7 +172,7 @@ function specs(editor: Editor, state: State): Spec[] {
         hint: "Confirm the actual reporting treatment. Co-owned LLC return preparation is deferred.",
         options: choice(
           a.kind === "rental"
-            ? ["direct-property", "single-member-llc", "needs-review"]
+            ? ["direct-property", "trust-property", "single-member-llc", "needs-review"]
             : ["sole-proprietor", "single-member-llc", "needs-review"],
         ),
       },
@@ -178,7 +181,9 @@ function specs(editor: Editor, state: State): Spec[] {
         label: "Ownership and reporting treatment",
         type: "textarea",
         optional: true,
-        hint: "For example, jointly titled to spouses and reported on the joint return. Record the actual treatment; no election is made here.",
+        hint: a.trust
+          ? "Summarize reporting evidence and allocation. Omit names, identifying numbers and legal documents."
+          : "Record the actual ownership and reporting treatment. No election is made here.",
       },
       {
         key: "location",
@@ -280,9 +285,12 @@ function specs(editor: Editor, state: State): Spec[] {
     {
       key: "line",
       label: "Preparation category",
-      options: TAX_LINES.filter((l) => l.schedule === "both" || l.schedule === activity.kind).map(
-        (l) => ({ value: l.id, label: l.label }),
-      ),
+      options: TAX_LINES.filter(
+        (l) =>
+          l.id === w.line ||
+          ((l.schedule === "both" || l.schedule === activity.kind) &&
+            (l.id === "trust-k1-rent") === (activity.trust?.method === "beneficiary")),
+      ).map((l) => ({ value: l.id, label: l.label })),
     },
     {
       key: "amountCents",
@@ -397,6 +405,10 @@ function TaxEditor({
     editor.kind === "tax-payment"
       ? sourceAmount(transactionId, bookId) > 0n
       : sourceAmount(transactionId, bookId) !== 0n;
+  const otherOwner =
+    year?.filingStatus === "joint"
+      ? ws.people.find((p) => year.personIds.includes(p.id) && p.id !== draft.personId)
+      : undefined;
   const draftKind = draft.kind;
   const draftTransactionId = draft.transactionId;
   const records = useMemo(() => {
@@ -543,6 +555,15 @@ function TaxEditor({
               "Review the changed supporting evidence before saving. Your draft is kept.",
             );
           const value = { ...draft };
+          if (editor.kind === "tax-activity") {
+            if (value.classification === "trust-property") {
+              const t = (value.trust as TrustReporting | undefined) ?? blankTrust();
+              value.trust = {
+                ...t,
+                secondId: t.share && parseMoney(t.share) < 10000n ? (otherOwner?.id ?? "") : "",
+              };
+            } else delete value.trust;
+          }
           for (const key of moneyKeys)
             if (Object.hasOwn(value, key))
               value[key] =
@@ -670,7 +691,15 @@ function TaxEditor({
             </Field>
           ),
         )}
-        {linked && (
+        {editor.kind === "tax-activity" && draft.classification === "trust-property" && year && (
+          <TrustFields
+            year={year}
+            trust={(draft.trust as TrustReporting | undefined) ?? blankTrust()}
+            other={otherOwner}
+            change={(value) => change("trust", value)}
+          />
+        )}
+        {linked && draft.line !== "trust-k1-rent" && (
           <div className="tax-source tax-wide">
             <h3>Link existing records</h3>
             <div className="quick-choices" role="group" aria-label="Amount source">
@@ -952,7 +981,13 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
         ...base(),
         activityId: activity.id,
         contextVersion: "",
-        line: line ?? (activity.kind === "rental" ? "rent" : "receipts"),
+        line:
+          line ??
+          (activity.trust?.method === "beneficiary"
+            ? "trust-k1-rent"
+            : activity.kind === "rental"
+              ? "rent"
+              : "receipts"),
         amountCents: "0",
         transactionId: "",
         sourceBookId: "",
@@ -1513,7 +1548,11 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
                     <span>
                       <strong>{a.name}</strong>
                       <small>
-                        Schedule {a.kind === "rental" ? "E · long-term residential" : "C"}
+                        {a.trust
+                          ? "Trust rental"
+                          : a.kind === "rental"
+                            ? "Schedule E · long-term residential"
+                            : "Schedule C"}
                         {a.archived ? " · archived" : ""}
                       </small>
                     </span>
@@ -1545,17 +1584,26 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
                     disabled={disabled || activity.archived}
                     onClick={() => newLine()}
                   >
-                    Add income or expense
+                    {activity.trust?.method === "beneficiary"
+                      ? "Add K-1 rental item"
+                      : "Add income or expense"}
                   </button>
                 </div>
               </div>
+              {activity.trust && (
+                <p className="planning-note">
+                  {trustSummary(activity.trust)}
+                  {activity.trust.method === "beneficiary" &&
+                    " · Report the beneficiary amount only."}
+                </p>
+              )}
               {activity.archived && (
                 <p className="planning-note">
                   Archived. Existing lines remain in totals and exports. Restore this activity to
                   add lines.
                 </p>
               )}
-              {!activity.archived && (
+              {!activity.archived && activity.trust?.method !== "beneficiary" && (
                 <details className="tax-entry-guide">
                   <summary>
                     What should I enter for this{" "}
@@ -1637,7 +1685,7 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
                 Includes drafts and changed sources. {report.needsReview} line(s) need review.
                 Excluded records remain in history.
               </p>
-              {activity.kind === "rental" && (
+              {activity.kind === "rental" && activity.trust?.method !== "beneficiary" && (
                 <details className="tax-property-facts">
                   <summary>Property use and opening history</summary>
                   <dl>

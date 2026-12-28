@@ -1,3 +1,4 @@
+import { trustIssues, trustSummary, validateTrust, type TrustReporting } from "./trust-rentals.js";
 import { currentPlan } from "./household-plan.js";
 import { taxWages, taxWageStale, taxWageSummary, WAGE_BOXES, type TaxWage } from "./tax-wages.js";
 import type { Account, Entry, State } from "./domain.js";
@@ -45,7 +46,13 @@ export interface TaxActivity extends Editable {
   name: string;
   personId: string;
   bookId: string;
-  classification: "sole-proprietor" | "single-member-llc" | "direct-property" | "needs-review";
+  classification:
+    | "sole-proprietor"
+    | "single-member-llc"
+    | "direct-property"
+    | "trust-property"
+    | "needs-review";
+  trust?: TrustReporting;
   location: string;
   ownership: string;
   availableDate: string;
@@ -135,6 +142,12 @@ export const TAX_LINES = [
     group: "expense",
   },
   { id: "cogs", label: "Cost of goods sold · reviewed", schedule: "business", group: "expense" },
+  {
+    id: "trust-k1-rent",
+    label: "Form 1041 Schedule K-1 · box 7 rental real estate",
+    schedule: "rental",
+    group: "income",
+  },
   { id: "rent", label: "Rent received", schedule: "rental", group: "income" },
   { id: "advertising", label: "Advertising", schedule: "rental", group: "expense" },
   { id: "travel", label: "Auto and travel · reviewed", schedule: "rental", group: "expense" },
@@ -728,7 +741,10 @@ function validateSource(
 function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationContext) {
   const kind = event.type as TaxKind,
     p = object(event.value),
-    keys = FIELDS[kind];
+    keys =
+      kind === "tax-activity" && p.classification === "trust-property"
+        ? [...FIELDS[kind], "trust"]
+        : FIELDS[kind];
   check(
     keys && Object.keys(p).length === keys.length && keys.every((k) => Object.hasOwn(p, k)),
     "Invalid tax preparation fields.",
@@ -813,6 +829,12 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
       activities.filter((a) => a.yearId === v.id).every((a) => v.personIds.includes(a.personId)),
       "Keep people associated with existing activities in this profile.",
     );
+    check(
+      activities
+        .filter((a) => a.yearId === v.id && a.trust?.secondId)
+        .every((a) => v.filingStatus === "joint" && v.personIds.includes(a.trust!.secondId)),
+      "Keep both grantor owners on the joint profile or revise the trust reporting first.",
+    );
     return;
   }
   if (kind === "tax-activity") {
@@ -838,9 +860,10 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
       v.classification,
       v.kind === "business"
         ? ["sole-proprietor", "single-member-llc", "needs-review"]
-        : ["direct-property", "single-member-llc", "needs-review"],
+        : ["direct-property", "trust-property", "single-member-llc", "needs-review"],
       "Choose a supported classification or Needs review.",
     );
+    if (v.classification === "trust-property") validateTrust(v, year);
     text(v.location, "Location", 300, true);
     text(v.ownership, "Ownership and reporting notes", 1000, true);
     if (v.availableDate !== "") validDate(v.availableDate);
@@ -860,6 +883,20 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
     const before = activitiesMap
       ? activitiesMap.get(v.id)
       : taxRows(state, "tax-activity").find((a) => a.id === v.id);
+    if (
+      before &&
+      (before.trust?.method === "beneficiary") !== (v.trust?.method === "beneficiary")
+    ) {
+      const papers = ctx
+        ? ([
+            ...(ctx.latestByKind.get("tax-workpaper")?.values() ?? []),
+          ] as unknown as TaxWorkpaper[])
+        : taxRows(state, "tax-workpaper");
+      check(
+        !papers.some((w) => w.activityId === v.id && w.status !== "excluded"),
+        "Exclude existing lines before switching between property and K-1 reporting.",
+      );
+    }
     if (before)
       check(
         before.yearId === v.yearId && before.kind === v.kind && before.bookId === v.bookId,
@@ -908,6 +945,27 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
       line && (line.schedule === "both" || line.schedule === activity.kind),
       "Choose a line for this activity's schedule.",
     );
+    if (w.status !== "excluded") {
+      check(
+        (activity.trust?.method === "beneficiary") === (w.line === "trust-k1-rent"),
+        "Use the K-1 category only for a beneficiary and keep property income and expenses separate.",
+      );
+      if (w.line === "trust-k1-rent") {
+        check(
+          !w.transactionId,
+          "Use a manual K-1 amount from the beneficiary statement, not a distribution.",
+        );
+        const papers = existingMap ? existingMap.values() : taxRows(state, "tax-workpaper");
+        for (const other of papers)
+          check(
+            !("activityId" in other) ||
+              other.id === w.id ||
+              other.activityId !== w.activityId ||
+              other.status === "excluded",
+            "Edit the existing beneficiary rental line instead of counting it twice.",
+          );
+      }
+    }
     if (!w.transactionId || w.status === "excluded") return;
     const year = yearsMap
       ? yearsMap.get(activity.yearId)!
@@ -1089,9 +1147,11 @@ export function taxPreparationIssues(
       issues.push(`${a.name}: personal use needs allocation and loss-limit review.`);
     if (a.classification === "needs-review")
       issues.push(`${a.name}: review the tax classification.`);
+    issues.push(...trustIssues(a, year.year));
     if (!a.ownership.trim()) issues.push(`${a.name}: confirm ownership and reporting treatment.`);
     if (
       a.kind === "rental" &&
+      a.trust?.method !== "beneficiary" &&
       (!a.availableDate ||
         !a.location ||
         a.rentalDays === null ||
@@ -1275,6 +1335,7 @@ export function taxWorkpapersCsv(
       "Reporting member",
       "Reporting member ID",
       "Source book name",
+      "Trust reporting and allocation",
     ],
   ];
   for (const w of snapshot.lines) {
@@ -1295,6 +1356,7 @@ export function taxWorkpapersCsv(
       snapshot.people.find((p) => p.id === a.personId)?.name ?? a.personId,
       a.personId,
       snapshot.books.find((b) => b.id === w.sourceBookId)?.name ?? w.sourceBookId,
+      a.trust ? trustSummary(a.trust) : "",
     ]);
   }
   return csv(rows);

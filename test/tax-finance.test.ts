@@ -1,3 +1,4 @@
+import { blankTrust, rentalShares } from "../src/shared/trust-rentals.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -844,4 +845,109 @@ test("annual payroll corroboration uses exact cents, retained voids and profile 
   assert.match(report, /\[voided\] VOID/);
   assert.doesNotMatch(report, /\[prior\]/);
   validateState(s);
+});
+
+test("reviewed trust owners retain signed exact-cent allocations, evidence and both profile members", async () => {
+  const base = withYear();
+  const a: TaxActivity = {
+    ...activity(base),
+    classification: "trust-property",
+    trust: {
+      method: "grantor",
+      statement: "owner",
+      from: "2026-01-01",
+      through: "2026-12-31",
+      share: "37.5",
+      secondId: "person-2",
+    },
+  };
+  const s = change(base, "tax-activity", a);
+  assert.deepEqual(
+    rentalShares(a, -10004n, 0n).map((r) => r.allowed),
+    [-3752n, -6252n],
+  );
+  assert.deepEqual(
+    rentalShares(a, 10004n, 10003n).map((r) => r.qbi),
+    [3751n, 6252n],
+  );
+  const withRent = change(s, "tax-workpaper", line(s, { line: "rent", amountCents: "120000" }));
+  assert.match(taxWorkpapersCsv(withRent, "year"), /Primary owner 37.5%.*62.50%/);
+  assert.deepEqual(withRent.entries, base.entries);
+  const restored = await decryptBackup(
+    await encryptBackup(withRent, "example-trust-workpaper"),
+    "example-trust-workpaper",
+  );
+  assert.deepEqual(restored, withRent);
+  assert.throws(
+    () =>
+      change(s, "tax-year", {
+        ...taxRows(s, "tax-year")[0]!,
+        beforeVersion: taxVersion(s, "tax-year", "year"),
+        personIds: ["person-1"],
+        filingStatus: "single",
+      }),
+    /both grantor/,
+  );
+  for (const patch of [
+    { share: "0" },
+    { share: "100.01" },
+    { share: "37.555" },
+    { secondId: "person-1" },
+    { secondId: "not-a-member" },
+    { share: "100" },
+    { from: "2025-11-12" },
+    { through: "2026-02-29" },
+    { method: "beneficiary" },
+    { secret: "reject unexpected field" },
+  ])
+    assert.throws(() =>
+      change(base, "tax-activity", { ...a, trust: { ...a.trust!, ...patch } as typeof a.trust }),
+    );
+  assert.throws(
+    () => change(base, "tax-activity", { ...a, classification: "direct-property" }),
+    /fields/,
+  );
+  assert.throws(
+    () => change(base, "tax-activity", { ...a, kind: "business", bookId: "business-a" }),
+    /classification/,
+  );
+  const uncertain = change(base, "tax-activity", { ...a, trust: blankTrust() });
+  assert.match(taxPreparationIssues(uncertain, "year").join(), /trust reporting separately/);
+});
+test("beneficiary rental workpapers accept only a single K-1 item with no underlying property cash", () => {
+  const base = withYear();
+  const a: TaxActivity = {
+    ...activity(base),
+    classification: "trust-property",
+    trust: {
+      ...blankTrust(),
+      method: "beneficiary",
+      statement: "k1",
+      from: "2026-01-01",
+      through: "2026-12-31",
+    },
+  };
+  const s = change(base, "tax-activity", a);
+  const k = line(s, { line: "trust-k1-rent", amountCents: "-3804" });
+  const saved = change(s, "tax-workpaper", k);
+  assert.equal(taxWorkpaperSummary(saved, a.id).net, -3804n);
+  assert.throws(() => change(s, "tax-workpaper", line(s, { line: "rent" })), /beneficiary/);
+  assert.throws(
+    () => change(saved, "tax-workpaper", line(saved, { line: "trust-k1-rent" })),
+    /twice/,
+  );
+  const other = withActivity(base);
+  assert.throws(
+    () => change(other, "tax-workpaper", line(other, { line: "trust-k1-rent" })),
+    /beneficiary/,
+  );
+  const direct = { ...activity(saved), beforeVersion: taxVersion(saved, "tax-activity", a.id) };
+  assert.throws(() => change(saved, "tax-activity", direct), /Exclude existing/);
+  const excluded = change(saved, "tax-workpaper", {
+    ...k,
+    beforeVersion: taxVersion(saved, "tax-workpaper", k.id),
+    status: "excluded",
+  });
+  const updated = change(excluded, "tax-activity", direct);
+  assert.doesNotThrow(() => validateState(updated));
 });

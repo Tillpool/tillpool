@@ -1,3 +1,4 @@
+import { trustSummary } from "./trust-rentals.js";
 import { WAGE_BOXES } from "./tax-wages.js";
 import type { State } from "./domain.js";
 import { portfolioData } from "./portfolio.js";
@@ -106,7 +107,16 @@ export function taxHandoffText(
       `Reporting member ${a.personId} · book ${a.bookId || "unrestricted"} · ${a.classification} · ${a.ownership}`,
       `Entered income ${decimal(income)}, expenses ${decimal(expense)}, net before limitations ${decimal(income - expense)}`,
     );
-    if (a.kind === "rental")
+    if (a.trust)
+      out.push(
+        trustSummary(a.trust),
+        a.trust.method === "beneficiary"
+          ? "Schedule E Part III · beneficiary amount only."
+          : a.trust.method === "grantor"
+            ? "Verify grantor treatment and split the property amounts once."
+            : "Separate fiduciary review required before household attribution.",
+      );
+    if (a.kind === "rental" && a.trust?.method !== "beneficiary")
       out.push(
         `Property: ${a.location || "unknown"} · ready for rent ${a.availableDate || "unknown"} · rental days ${a.rentalDays ?? "unknown"} · personal days ${a.personalDays ?? "unknown"}`,
         `Prior depreciation ${a.priorDepreciationCents === null ? "unknown" : decimal(a.priorDepreciationCents)} · suspended losses ${a.suspendedLossCents === null ? "unknown" : decimal(a.suspendedLossCents)}`,

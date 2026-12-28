@@ -1,3 +1,4 @@
+import { trustSummary } from "./trust-rentals.js";
 import { projectionReviews, taxProjection } from "./tax-projection.js";
 import type { State } from "./domain.js";
 import { buildYearEndPackage, tarArchive, type ArchiveFile } from "./business-finance.js";
@@ -58,7 +59,7 @@ export function filingEntryGuide(vendor: "turbotax" | "freetaxusa", year: number
       "2. Confirm filing status, reporting members, residency, dependents and all other return facts from the original documents. A household-wide book export can contain activity outside one member's return; assign it explicitly rather than importing household totals as taxable income.",
       "3. Enter each employer's final W-2/W-2c annual totals once using annual-wages.csv and the original form. Excluded rows are history. Unknown or changed-source boxes need review. Complete all remaining boxes, states, local rows, benefits and tips from the original. Do not add paycheck gross, net bank deposits or combined paycheck withholding again.",
       "4. Create a separate business interview for each Schedule C activity and its reporting member. Use activity-category-totals.csv with workpapers.csv for its sources/statuses. Totals include drafts and changed sources until corrected. Negative amounts are returns/reductions, not new expenses. General business-costs are unmapped; classify them first. Review rent/lease subcategories, meals/travel limits, inventory/COGS, assets and depreciation separately. Enter documented receipts once; an information form or payout can describe revenue already recorded.",
-      "5. Create each long-term residential rental separately, using its address, ownership, availability/use days and opening history in preparation.json. Transcribe reviewed categories and retain source allocations. Enter prior depreciation, basis and suspended losses from original schedules. The entered net is before loss limitations; do not use it as an allowed loss. Security deposits, principal and capital items need their own treatment.",
+      "5. Check trust statements first. For owner reporting allocate the full property once. Use only the beneficiary K-1 amount in Schedule E Part III for a non-grantor beneficiary. Keep unresolved trust items in separate review. Create each long-term residential rental separately, using its address, ownership, availability/use days and opening history in preparation.json. Transcribe reviewed categories and retain source allocations. Enter prior depreciation, basis and suspended losses from original schedules. The entered net is before loss limitations; do not use it as an allowed loss. Security deposits, principal and capital items need their own treatment.",
       "6. Enter federal and Missouri payments separately from W-2 withholding using payments.csv. Preserve tax year, effective date, type, period and confirmation. Refunds received are not estimated payments; prior-year credits have no new bank movement. Do not enter reserves or add paycheck withholding to W-2 box totals.",
       "7. Compare generated wage boxes, each business's categorized income/expenses, each property's inputs and both authorities' payment/withholding entries against this package. Use cash-ledger reports and source evidence to explain gross-to-net, timing, transfers and manual adjustments. They are corroboration, not a second set of taxable receipts.",
       "8. Review unsupported items, source gaps and target-year instructions before filing. Save the final filing-software return and confirmation separately. This archive is a preparation handoff. Optional projection.json contains a separate bounded planning estimate, not a filing result. The archive is not a filed return or a restorable backup. Original document bytes are not included; retain original forms and an encrypted complete recovery bundle independently.",
@@ -84,6 +85,7 @@ function categoryTotals(snapshot: ReturnType<typeof taxPreparationSnapshot>): st
       "Active USD",
       "Needs review count",
       "Active workpaper IDs",
+      "Trust reporting and allocation",
     ],
   ];
   for (const activity of snapshot.activities) {
@@ -103,6 +105,7 @@ function categoryTotals(snapshot: ReturnType<typeof taxPreparationSnapshot>): st
         decimal(lines.reduce((n, w) => n + BigInt(w.amountCents), 0n)),
         String(lines.filter((w) => w.status !== "reviewed" || w.sourceChanged).length),
         lines.map((w) => w.id).join("; "),
+        activity.trust ? trustSummary(activity.trust) : "",
       ]);
     }
   }

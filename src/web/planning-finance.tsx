@@ -4,7 +4,7 @@ import type { FinanceCommand } from "../shared/finance-types.js";
 import { decimal, money, parseMoney } from "../shared/money.js";
 import {
   actualIncome,
-  budgetMonth,
+  budgetMonths,
   planningRows,
   planningVersion,
   recurringCandidates,
@@ -513,16 +513,33 @@ export function BudgetPage(props: Props) {
     editor.context?.book === book &&
     editor.context?.from === context.from;
   const [archived, setArchived] = useState(false);
-  const budgets = planningRows(state, "category-budget").filter(
-    (b) => b.bookId === book && (archived || !b.archived),
+  const budgets = useMemo(
+    () =>
+      planningRows(state, "category-budget").filter(
+        (b) => b.bookId === book && (archived || !b.archived),
+      ),
+    [state, book, archived],
   );
-  const funding = planningRows(state, "annual-funding").filter(
-    (f) => f.bookId === book && f.year === Number(month.slice(0, 4)) && (archived || !f.archived),
+  const funding = useMemo(
+    () =>
+      planningRows(state, "annual-funding").filter(
+        (f) =>
+          f.bookId === book && f.year === Number(month.slice(0, 4)) && (archived || !f.archived),
+      ),
+    [state, book, month, archived],
   );
-  const smoothing = planningRows(state, "income-smoothing").filter(
-    (f) => f.bookId === book && (archived || !f.archived),
+  const smoothing = useMemo(
+    () =>
+      planningRows(state, "income-smoothing").filter(
+        (f) => f.bookId === book && (archived || !f.archived),
+      ),
+    [state, book, archived],
   );
-  const budgetValues = budgets.map((b) => ({ budget: b, ...budgetMonth(state, b, month) }));
+  const records = useMemo(() => transactionRecords(state), [state]);
+  const budgetValues = useMemo(
+    () => budgetMonths(state, budgets, month, records),
+    [state, budgets, month, records],
+  );
   const included = budgetValues.filter((v) => v.active && !v.budget.archived);
   const total = (key: "available" | "spent" | "remaining") =>
     included.reduce((n, v) => n + v[key], 0n);

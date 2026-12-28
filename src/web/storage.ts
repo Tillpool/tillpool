@@ -8,7 +8,7 @@ import {
   type State,
   type Workspace,
 } from "../shared/domain.js";
-import { verifyReceipts } from "../shared/backup.js";
+import { verifyCommandAttachments, verifyReceipts } from "../shared/backup.js";
 import type { Storage } from "../shared/storage.js";
 import {
   summarizeWorkspace,
@@ -126,10 +126,13 @@ export class BrowserStorage implements Storage {
     return this.write(null, () => ({ slotId: crypto.randomUUID(), state }));
   }
   async execute(slotId: string, command: Command) {
-    const current = await this.load();
-    if (!current || current.slotId !== slotId)
+    if (!command || typeof command !== "object") throw new DomainError("Invalid command.");
+    const activeSlot = await this.readSnapshot(
+      (t) => request(t.objectStore("meta").get("active")) as Promise<string | undefined>,
+    );
+    if (activeSlot !== slotId)
       throw new DomainError("Active workspace changed. Refresh before posting.", "conflict");
-    await verifyReceipts(applyCommand(current.state, command));
+    await verifyCommandAttachments(command);
     return this.write(slotId, (latest) => {
       if (!latest) throw new DomainError("Create a household first.");
       return { slotId, state: applyCommand(latest.state, command) };

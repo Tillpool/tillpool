@@ -2,7 +2,7 @@ import { intakeDraft } from "../shared/secretary.js";
 import { documentDrafts, revisionTarget } from "../shared/document-transactions.js";
 import { AnalysisControls } from "./analysis-controls.js";
 import type { AnalysisJob, AgentFindings } from "../shared/analysis.js";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { canonical, validDate } from "../shared/validation.js";
 import { validateIncomeBreakdown } from "../shared/income-breakdown.js";
@@ -129,6 +129,7 @@ function ReviewDraft({
   sourceKey,
 }: DocumentReviewPanelProps & { sourceKey: string }) {
   const initial = () => initialReviewState({ item, state, initialDraftId }, sourceKey);
+  const payees = useMemo(() => knownPayees(state), [state]);
   const [remembered, remember] = useWorkspaceFormDraft(`document-review:${item.id}`, initial);
   const [seed] = useState(() =>
     remembered.sourceKey === sourceKey &&
@@ -973,7 +974,7 @@ function ReviewDraft({
                 label={draft.kind === "income" ? "Payer" : "Payee"}
                 value={draft.payee}
                 change={(value) => edit("payee", value)}
-                choices={knownPayees(state)}
+                choices={payees}
                 choiceLabel={`Use a saved ${draft.kind === "income" ? "payer" : "payee"}`}
               />
               <div className="two-col">

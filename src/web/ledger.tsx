@@ -2,19 +2,11 @@ import { TodaySummary } from "./today-summary.js";
 import { todaySummary } from "../shared/today-summary.js";
 import { PeriodFilter, periodLabel } from "./period-filter.js";
 import { useEffect, useMemo } from "react";
-import {
-  accountBalance,
-  bookPaymentBalance,
-  money,
-  type BookId,
-  type State,
-  type DateRange,
-} from "../shared/domain.js";
+import { inRange, money, type BookId, type State, type DateRange } from "../shared/domain.js";
 import { filterTransactions, transactionRecords } from "../shared/transactions.js";
-import { ownershipLabel } from "../shared/portfolio.js";
-import { paymentAccounts, openingFor } from "../shared/accounts.js";
+import { ownershipLabel, portfolioData } from "../shared/portfolio.js";
+import { paymentAccounts, paymentType, openingFor } from "../shared/accounts.js";
 import { workspaceData } from "../shared/workspace.js";
-import { invoiceReview } from "../shared/receivables.js";
 import { financialTotals, summaryCsv } from "../shared/reports.js";
 import { defaultRange, type Preferences } from "./preferences.js";
 import type { Route } from "./routes.js";
@@ -82,8 +74,10 @@ export function Overview({
       from: (value.range ?? range).from ?? "",
       through: (value.range ?? range).through ?? "",
     });
-  const end = { through: range.through };
-  const books = state.books.filter((b) => book === "all" || b.id === book);
+  const books = useMemo(
+    () => state.books.filter((b) => book === "all" || b.id === book),
+    [state.books, book],
+  );
   const { income, expense } = useMemo(
     () => financialTotals(state, range, book),
     [state, range, book],
@@ -127,9 +121,68 @@ export function Overview({
     [state, asOf, book],
   );
   const overdueInvoices = useMemo(
-    () => invoiceReview(state, asOf, book === "all" ? "" : book).overdueCount,
-    [state, asOf, book],
+    () => current.attention.filter((item) => item.kind === "invoice").length,
+    [current.attention],
   );
+  const bookSummaries = useMemo(() => {
+    const endRange: DateRange = { through: range.through };
+    const bookIds = new Set(books.map((b) => b.id));
+    const accountRoles = new Map<string, { bookId: string; role: "bank" | "card" | "owner-due" }>();
+    const latestDate = new Map<string, string>();
+    for (const a of state.accounts) {
+      if (!bookIds.has(a.bookId)) continue;
+      const pt = paymentType(a);
+      if (pt) {
+        accountRoles.set(a.id, { bookId: a.bookId, role: pt });
+        const openDate = openingFor(state, a).date;
+        if (openDate > (latestDate.get(a.bookId) ?? "")) latestDate.set(a.bookId, openDate);
+      } else if (a.id === `${a.bookId}.owner-due`) {
+        accountRoles.set(a.id, { bookId: a.bookId, role: "owner-due" });
+      }
+    }
+    const bankByBook = new Map<string, bigint>();
+    const cardByBook = new Map<string, bigint>();
+    const dueByBook = new Map<string, bigint>();
+    for (const e of state.entries) {
+      if (bookIds.has(e.bookId) && e.date > (latestDate.get(e.bookId) ?? ""))
+        latestDate.set(e.bookId, e.date);
+      if (!inRange(e.date, endRange)) continue;
+      for (const p of e.postings) {
+        const info = accountRoles.get(p.accountId);
+        if (!info) continue;
+        const debit = BigInt(p.cents) * (p.side === "debit" ? 1n : -1n);
+        if (info.role === "bank")
+          bankByBook.set(info.bookId, (bankByBook.get(info.bookId) ?? 0n) + debit);
+        else if (info.role === "card")
+          cardByBook.set(info.bookId, (cardByBook.get(info.bookId) ?? 0n) - debit);
+        else dueByBook.set(info.bookId, (dueByBook.get(info.bookId) ?? 0n) - debit);
+      }
+    }
+    const unresolvedByBook = new Map<string, number>();
+    for (const i of current.imports)
+      unresolvedByBook.set(i.bookId, (unresolvedByBook.get(i.bookId) ?? 0) + i.count);
+    const pData = portfolioData(state);
+    const ownerDate = range.through ?? asOf;
+    return books.map((b) => ({
+      book: b,
+      ownerLabel: ownershipLabel(state, b.id, ownerDate, pData),
+      through: range.through || latestDate.get(b.id),
+      unresolved: unresolvedByBook.get(b.id) ?? 0,
+      bank: bankByBook.get(b.id) ?? 0n,
+      card: cardByBook.get(b.id) ?? 0n,
+      ownerDue: dueByBook.get(b.id) ?? 0n,
+    }));
+  }, [state, books, range.through, asOf, current.imports]);
+  const recentRows = useMemo(
+    () =>
+      rows.slice(0, 6).map((r) => ({
+        row: r,
+        template: entryTemplate(state, r.id),
+        isRefund: state.financeEvents.some((e) => e.id === r.id && e.type === "refund"),
+      })),
+    [state, rows],
+  );
+  const booksById = useMemo(() => new Map(state.books.map((b) => [b.id, b.name])), [state.books]);
   const transactionRoute: Route = {
     page: "transactions",
     book,
@@ -374,19 +427,8 @@ export function Overview({
           </RouteLink>
         </div>
         <div className="overview-book-list">
-          {books.map((b) => {
-            const through =
-              range.through ||
-              [
-                ...state.entries.filter((e) => e.bookId === b.id).map((e) => e.date),
-                ...paymentAccounts(state, b.id).map((a) => openingFor(state, a).date),
-              ]
-                .sort()
-                .at(-1);
-            const unresolved = current.imports
-              .filter((i) => i.bookId === b.id)
-              .reduce((n, i) => n + i.count, 0);
-            return (
+          {bookSummaries.map(
+            ({ book: b, ownerLabel, through, unresolved, bank, card, ownerDue }) => (
               <article className="overview-book" key={b.id}>
                 <div className="overview-book-heading">
                   <span className="overview-book-icon">
@@ -401,25 +443,21 @@ export function Overview({
                       {b.name}
                       <Icon kind="chevron" size={14} />
                     </RouteLink>
-                    <p>{ownershipLabel(state, b.id, range.through ?? asOf)}</p>
+                    <p>{ownerLabel}</p>
                   </div>
                 </div>
                 <dl className="overview-book-balances">
                   <div>
                     <dt>In bank</dt>
-                    <dd>{money(bookPaymentBalance(state, b.id, "bank", end))}</dd>
+                    <dd>{money(bank)}</dd>
                   </div>
                   <div>
                     <dt>Card debt</dt>
-                    <dd>{money(bookPaymentBalance(state, b.id, "card", end))}</dd>
+                    <dd>{money(card)}</dd>
                   </div>
                   <div>
                     <dt>Owed to household</dt>
-                    <dd>
-                      {b.kind === "business"
-                        ? money(accountBalance(state, `${b.id}.owner-due`, end))
-                        : "—"}
-                    </dd>
+                    <dd>{b.kind === "business" ? money(ownerDue) : "—"}</dd>
                   </div>
                 </dl>
                 <p className="overview-balance-context">
@@ -432,8 +470,8 @@ export function Overview({
                   account cash projections and omitted assumptions.
                 </p>
               </article>
-            );
-          })}
+            ),
+          )}
         </div>
         <div className="overview-panel-footer">
           <RouteLink
@@ -465,9 +503,9 @@ export function Overview({
             View all transactions <Icon kind="arrow" size={16} />
           </RouteLink>
         </div>
-        {rows.length ? (
+        {recentRows.length ? (
           <ul className="overview-activity">
-            {rows.slice(0, 6).map((r) => (
+            {recentRows.map(({ row: r, template, isRefund }) => (
               <li key={r.id}>
                 <RouteLink
                   className="overview-activity-link"
@@ -477,7 +515,7 @@ export function Overview({
                   <span className="overview-activity-icon">
                     <Icon
                       kind={
-                        state.financeEvents.some((e) => e.id === r.id && e.type === "refund")
+                        isRefund
                           ? "return"
                           : r.type === "income"
                             ? "income"
@@ -497,10 +535,7 @@ export function Overview({
                   <span className="overview-activity-description">
                     <strong>{r.description}</strong>
                     <small>
-                      {r.date} · {r.label} ·{" "}
-                      {r.bookIds
-                        .map((id) => state.books.find((b) => b.id === id)?.name)
-                        .join(" · ")}
+                      {r.date} · {r.label} · {r.bookIds.map((id) => booksById.get(id)).join(" · ")}
                     </small>
                   </span>
                   <span className="overview-activity-amount">
@@ -509,12 +544,12 @@ export function Overview({
                   </span>
                   <Icon kind="chevron" size={16} />
                 </RouteLink>
-                {entryTemplate(state, r.id) && (
+                {template && (
                   <RouteLink
                     className="overview-repeat text-button"
                     route={{
                       page: r.type === "income" ? "income" : "expense",
-                      book: entryTemplate(state, r.id)!.bookId,
+                      book: template.bookId,
                       repeat: r.id,
                     }}
                     navigate={browse}

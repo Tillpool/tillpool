@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  accountBalance,
+  accountBalances,
   decimal,
   money,
   type Account,
@@ -44,6 +44,26 @@ export function AccountsPage({
       trigger.current?.focus();
     }
   }, [create, edit]);
+  const accountSummary = useMemo(() => {
+    const allPayment = paymentAccounts(state);
+    const balances = accountBalances(
+      state,
+      allPayment.map((a) => a.id),
+    );
+    const latestReconciliation = new Map<string, string>();
+    for (const r of activeReconciliations(state)) latestReconciliation.set(r.accountId, r.through);
+    const openings = new Map(allPayment.map((a) => [a.id, openingFor(state, a)]));
+    const byBook = new Map<string, Account[]>();
+    for (const a of allPayment) {
+      let list = byBook.get(a.bookId);
+      if (!list) {
+        list = [];
+        byBook.set(a.bookId, list);
+      }
+      list.push(a);
+    }
+    return { balances, latestReconciliation, openings, byBook };
+  }, [state]);
   return (
     <>
       <div className="page-heading heading-row">
@@ -100,10 +120,10 @@ export function AccountsPage({
             <span>Recorded balances through latest entry · USD</span>
           </div>
           <div className="account-list">
-            {paymentAccounts(state, book.id).map((a) => {
-              const opening = openingFor(state, a),
-                latest = activeReconciliations(state, a.id).at(-1),
-                balance = accountBalance(state, a.id),
+            {(accountSummary.byBook.get(book.id) ?? []).map((a) => {
+              const opening = accountSummary.openings.get(a.id)!,
+                latestThrough = accountSummary.latestReconciliation.get(a.id),
+                balance = accountSummary.balances.get(a.id) ?? 0n,
                 card = paymentType(a) === "card";
               return (
                 <article className="account-card" key={a.id}>
@@ -125,7 +145,7 @@ export function AccountsPage({
                     </div>
                     <div className="account-statement">
                       <small>Reconciled through</small>
-                      <span>{latest?.through ?? "No statement yet"}</span>
+                      <span>{latestThrough ?? "No statement yet"}</span>
                     </div>
                     <RouteLink
                       className="secondary"

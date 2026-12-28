@@ -1,5 +1,4 @@
 import "./finance.css";
-import { intakeDraft } from "../shared/secretary.js";
 import { Navigation } from "./navigation.js";
 import { PAGES, consumeAccessKey, type Page, type Route } from "./routes.js";
 import { RouteNavigationProvider } from "./route-link.js";
@@ -8,7 +7,7 @@ import { SharePage } from "./share.js";
 import { SecretaryProvider } from "./secretary-context.js";
 import type { DocumentProposal } from "../shared/document-review.js";
 import { DocumentStorage } from "./documents.js";
-import { documentDrafts, type EntryCommand } from "../shared/document-transactions.js";
+import type { EntryCommand } from "../shared/document-transactions.js";
 import {
   workspaceData,
   intakeSource,
@@ -28,8 +27,6 @@ import { EntrySaveFeedback } from "./entry-save-feedback.js";
 import { useWorkspaceDraft } from "./workspace-draft.js";
 import { WorkspaceFormDrafts } from "./workspace-form-drafts.js";
 import { Overview } from "./ledger.js";
-import { VoidDialog } from "./corrections.js";
-import { TransferForm } from "./transfers.js";
 import { useOfflineApp } from "./offline.js";
 import {
   DEFAULT_PREFERENCES,
@@ -41,9 +38,18 @@ import {
 } from "./preferences.js";
 import "./styles.css";
 import { Login, SetupForm, UnlockDialog } from "./workspace-access.js";
-import { RepaymentForm } from "./repayment.js";
 
 import { deferredPage } from "./deferred-page.js";
+
+const VoidDialog = deferredPage(() =>
+  import("./corrections.js").then((module) => module.VoidDialog),
+);
+const TransferForm = deferredPage(() =>
+  import("./transfers.js").then((module) => module.TransferForm),
+);
+const RepaymentForm = deferredPage(() =>
+  import("./repayment.js").then((module) => module.RepaymentForm),
+);
 
 const AttentionPage = deferredPage(() =>
   import("./attention.js").then((module) => module.AttentionPage),
@@ -366,10 +372,16 @@ function App({
       let wrapped = inboxLinks.current.get(entry.id);
       if (!wrapped) {
         const source = entryContext.intake;
-        const proposal =
-          entryContext.review ??
-          documentDrafts(source).find((d) => !d.transactionId)?.proposal ??
-          intakeDraft(source, workspace!.state);
+        let proposal = entryContext.review;
+        if (!proposal) {
+          const [{ documentDrafts }, { intakeDraft }] = await Promise.all([
+            import("../shared/document-transactions.js"),
+            import("../shared/secretary.js"),
+          ]);
+          proposal =
+            documentDrafts(source).find((d) => !d.transactionId)?.proposal ??
+            intakeDraft(source, workspace!.state);
+        }
         const record = entry as EntryCommand;
         wrapped = {
           id: entry.id,
@@ -1018,12 +1030,14 @@ function App({
                   openPage(proposal.kind === "income" ? "income" : "expense", proposal.bookId);
                 }}
                 onRecord={(item) => {
-                  const draft = intakeDraft(item, workspace.state);
-                  setEntryContext({ intake: item, returnTo: route });
-                  openPage(
-                    draft.kind === "income" ? "income" : "expense",
-                    draft.bookId || "household",
-                  );
+                  void import("../shared/secretary.js").then(({ intakeDraft }) => {
+                    const draft = intakeDraft(item, workspace.state);
+                    setEntryContext({ intake: item, returnTo: route });
+                    openPage(
+                      draft.kind === "income" ? "income" : "expense",
+                      draft.bookId || "household",
+                    );
+                  });
                 }}
               />
             ) : page === "configuration" ? (

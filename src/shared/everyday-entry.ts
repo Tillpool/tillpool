@@ -1,7 +1,6 @@
 import { decimal, voidFor, type State } from "./domain.js";
 import { paymentAccounts } from "./accounts.js";
 import { categoryNames } from "./workspace.js";
-import { transactionRecords } from "./transactions.js";
 
 export interface EntryTemplate {
   id: string;
@@ -87,23 +86,56 @@ export function merchantSuggestion(
 ) {
   const name = merchant.trim().toLocaleLowerCase();
   if (!name) return;
-  const records = transactionRecords(state)
-    .filter(
-      (r) => !r.voided && r.type === kind && r.description.trim().toLocaleLowerCase() === name,
-    )
-    .sort((a, b) => b.saved - a.saved);
-  for (const r of records) {
-    const template = entryTemplate(state, r.id);
-    if (!template || template.bookId !== bookId || !template.fields.category) continue;
-    const field = kind === "expense" ? "fundingAccountId" : "destinationAccountId";
-    const account = paymentAccounts(state).find(
-      (a) =>
-        a.id === template.fields[field] &&
-        (kind === "expense"
+  const voided = new Set(state.voids.map((v) => v.targetId));
+  const candidates: { id: string; category: string; accountId: string }[] = [];
+  if (bookId === "household") {
+    for (const t of state.householdTransactions) {
+      if (t.type !== kind || voided.has(t.id)) continue;
+      const desc = (t.type === "expense" ? t.payee : t.payer).trim().toLocaleLowerCase();
+      if (desc !== name) continue;
+      candidates.push({
+        id: t.id,
+        category: t.category,
+        accountId: t.type === "expense" ? t.fundingAccountId : t.destinationAccountId,
+      });
+    }
+  } else if (kind === "expense") {
+    for (const p of state.purchases) {
+      if (p.bookId !== bookId || voided.has(p.id)) continue;
+      if (p.payee.trim().toLocaleLowerCase() !== name) continue;
+      candidates.push({ id: p.id, category: p.category, accountId: p.fundingAccountId });
+    }
+  } else {
+    for (const i of state.incomes) {
+      if (i.bookId !== bookId || voided.has(i.id)) continue;
+      if (i.payer.trim().toLocaleLowerCase() !== name) continue;
+      candidates.push({ id: i.id, category: i.category, accountId: i.destinationAccountId });
+    }
+  }
+  if (!candidates.length) return;
+  const order = new Map<string, number>();
+  for (let i = 0; i < state.operations.length; i++) order.set(state.operations[i]!.id, i);
+  candidates.sort((a, b) => (order.get(b.id) ?? 0) - (order.get(a.id) ?? 0));
+  const categoryKind =
+    kind === "expense"
+      ? bookId === "household"
+        ? "personal-expense"
+        : "business-expense"
+      : bookId === "household"
+        ? "household-income"
+        : "business-income";
+  const validCategories = new Set(categoryNames(state, categoryKind));
+  const validAccounts = new Set(
+    paymentAccounts(state)
+      .filter((a) =>
+        kind === "expense"
           ? a.bookId === bookId || a.bookId === "household"
-          : a.bookId === bookId && a.paymentType === "bank"),
-    );
-    if (!account) continue;
-    return { sourceId: r.id, category: template.fields.category, accountId: account.id };
+          : a.bookId === bookId && a.paymentType === "bank",
+      )
+      .map((a) => a.id),
+  );
+  for (const c of candidates) {
+    if (!validCategories.has(c.category) || !validAccounts.has(c.accountId)) continue;
+    return { sourceId: c.id, category: c.category, accountId: c.accountId };
   }
 }

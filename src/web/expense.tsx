@@ -7,7 +7,7 @@ import {
   type IntakeItem,
 } from "../shared/workspace.js";
 import type { PersonalExpenseCategory } from "../shared/household.js";
-import { useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
   MAX_RECEIPT_BYTES,
   money,
@@ -168,7 +168,11 @@ export function ExpenseForm({
       done();
     }
   }
-  const suggestion = merchantSuggestion(state, "expense", draft.bookId, draft.payee);
+  const payees = useMemo(() => knownPayees(state), [state]);
+  const suggestion = useMemo(
+    () => merchantSuggestion(state, "expense", draft.bookId, draft.payee),
+    [state, draft.bookId, draft.payee],
+  );
   const alreadySaved = !!entryDraft.requestId && !!entryTemplate(state, entryDraft.requestId);
   const resume = () => {
     const restored = entryDraft.resume();
@@ -309,7 +313,7 @@ export function ExpenseForm({
                 label="Payee"
                 value={draft.payee}
                 change={(value) => change("payee", value)}
-                choices={knownPayees(state)}
+                choices={payees}
                 choiceLabel="Use a saved payee"
                 placeholder="Who did you pay?"
               />

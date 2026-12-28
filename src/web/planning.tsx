@@ -2,7 +2,7 @@ import { useToday } from "./use-today.js";
 import { RouteLink } from "./route-link.js";
 import { PaychecksPanel } from "./paychecks.js";
 import { portfolioData } from "../shared/portfolio.js";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { money, parseMoney, type State } from "../shared/domain.js";
 import {
   FREQUENCIES,
@@ -1166,6 +1166,7 @@ export function RecurringEditor({
         )?.id ?? "",
     });
   }
+  const payees = useMemo(() => knownPayees(state), [state]);
   return (
     <div className="planning-recurring-editor">
       <div className="two-col">
@@ -1213,7 +1214,7 @@ export function RecurringEditor({
           {
             key: "payee",
             label: draft.kind === "income" ? "Payer" : "Payee",
-            choices: knownPayees(state),
+            choices: payees,
           },
           amountField("amount", "Amount"),
           { key: "frequency", label: "Frequency", options: frequencies },

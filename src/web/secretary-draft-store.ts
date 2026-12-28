@@ -112,9 +112,7 @@ export function parseSecretaryReply(value: unknown) {
   text(value, "Saved reply", 10000, true);
   return value as string;
 }
-export function secretaryDraftScope(local: boolean, slotId: string) {
-  return `${local ? "browser" : "service"}:${id(slotId)}`;
-}
+export { secretaryDraftScope } from "./secretary-context.js";
 export interface SecretaryDraftRecord {
   version: string;
   value: unknown;

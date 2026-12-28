@@ -8,7 +8,7 @@ import {
   type IntakeItem,
 } from "../shared/workspace.js";
 import { type HouseholdIncomeCategory } from "../shared/household.js";
-import { useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
   MAX_RECEIPT_BYTES,
   money,
@@ -183,7 +183,11 @@ export function IncomeForm({
       done();
     }
   }
-  const suggestion = merchantSuggestion(state, "income", draft.bookId, draft.payer);
+  const payees = useMemo(() => knownPayees(state), [state]);
+  const suggestion = useMemo(
+    () => merchantSuggestion(state, "income", draft.bookId, draft.payer),
+    [state, draft.bookId, draft.payer],
+  );
   const alreadySaved = !!entryDraft.requestId && !!entryTemplate(state, entryDraft.requestId);
   const resume = () => {
     const restored = entryDraft.resume();
@@ -345,7 +349,7 @@ export function IncomeForm({
                 label={household ? "Employer or payer" : "Payer or platform"}
                 value={draft.payer}
                 change={(value) => change("payer", value)}
-                choices={knownPayees(state)}
+                choices={payees}
                 choiceLabel="Use a saved payer"
               />
               <Field label="Deposit into">

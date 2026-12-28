@@ -3,13 +3,18 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import type { Workspace } from "../shared/domain.js";
 import type { SecretaryStatus } from "../shared/secretary.js";
-import { secretaryDraftScope } from "./secretary-draft-store.js";
+import { id } from "../shared/validation.js";
+
+export function secretaryDraftScope(local: boolean, slotId: string) {
+  return `${local ? "browser" : "service"}:${id(slotId)}`;
+}
 
 export async function secretaryApi<T>(
   path: string,
@@ -60,7 +65,13 @@ const Context = createContext<Controller>({
 export const useSecretary = () => useContext(Context);
 function useScopedMessage(slot: string | undefined) {
   const [value, setValue] = useState<{ slot?: string; text: string }>();
-  const update = useCallback((text: string) => setValue({ slot, text }), [slot]);
+  const update = useCallback(
+    (text: string) =>
+      setValue((prev) =>
+        prev && prev.slot === slot && prev.text === text ? prev : { slot, text },
+      ),
+    [slot],
+  );
   return [value?.slot === slot ? (value?.text ?? "") : "", update] as const;
 }
 export function SecretaryProvider({
@@ -77,7 +88,11 @@ export function SecretaryProvider({
   children: ReactNode;
 }) {
   const slot = !local && unlocked ? workspace?.slotId : undefined;
-  const [result, setResult] = useState<{ slot: string; status: SecretaryStatus }>();
+  const [result, setResult] = useState<{
+    slot: string;
+    status: SecretaryStatus;
+    key: string;
+  }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useScopedMessage(slot),
     [connectionError, setConnectionError] = useScopedMessage(slot),
@@ -95,79 +110,107 @@ export function SecretaryProvider({
   useEffect(() => {
     if (!slot) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (
+        controller.signal.aborted ||
+        (typeof document !== "undefined" && document.visibilityState === "hidden")
+      )
+        return;
+      timer = setTimeout(() => void poll(), 5000);
+    };
     async function poll() {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const version = generation.current;
       try {
         if (running.current) return;
         const status = await secretaryApi<SecretaryStatus>("status", undefined, controller.signal);
         if (controller.signal.aborted || version !== generation.current) return;
-        setResult({ slot: slot!, status });
+        const key = JSON.stringify(status);
+        setResult((prev) =>
+          prev && prev.slot === slot && prev.key === key ? prev : { slot: slot!, status, key },
+        );
         setConnectionError("");
         if (status.workspaceRevision !== latest.current.revision) latest.current.onRefresh();
       } catch (e) {
         if (!controller.signal.aborted) setConnectionError((e as Error).message);
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 5000);
+        schedule();
       }
     }
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        clearTimeout(timer);
+        timer = undefined;
+      } else {
+        void poll();
+      }
+    };
+    if (typeof document !== "undefined")
+      document.addEventListener("visibilitychange", onVisibility);
     void poll();
     return () => {
       controller.abort();
       clearTimeout(timer);
+      if (typeof document !== "undefined")
+        document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [slot, setConnectionError]);
-  async function action(
-    path: string,
-    body: unknown,
-    success: string,
-    options?: { onError?: (message: string) => void },
-  ) {
-    if (!slot || running.current) return false;
-    running.current = true;
-    generation.current++;
-    setBusy(true);
-    if (!options?.onError) {
-      setError("");
-      setMessage("");
-    }
-    try {
-      const status = await secretaryApi<SecretaryStatus>(path, body);
-      if (latest.current.slot !== slot) return false;
-      setResult({ slot, status });
-      if (status.workspaceRevision !== latest.current.revision) latest.current.onRefresh();
-      setConnectionError("");
-      if (!options?.onError) setMessage(success);
-      return true;
-    } catch (e) {
-      const text = (e as Error).message;
-      if (latest.current.slot === slot) {
-        if (options?.onError) options.onError(text);
-        else setError(text);
-      }
-      return false;
-    } finally {
+  const action = useCallback(
+    async (
+      path: string,
+      body: unknown,
+      success: string,
+      options?: { onError?: (message: string) => void },
+    ) => {
+      if (!slot || running.current) return false;
+      running.current = true;
       generation.current++;
-      running.current = false;
-      setBusy(false);
-    }
-  }
-  const status = result?.slot === slot ? result?.status : undefined;
-  return (
-    <Context.Provider
-      value={{
-        draftScope:
-          unlocked && workspace ? secretaryDraftScope(local, workspace.slotId) : undefined,
-        enabled: !!status?.settings.enabled,
-        status,
-        busy,
-        error: error || connectionError,
-        message,
-        clearFeedback,
-        action,
-      }}
-    >
-      {children}
-    </Context.Provider>
+      setBusy(true);
+      if (!options?.onError) {
+        setError("");
+        setMessage("");
+      }
+      try {
+        const status = await secretaryApi<SecretaryStatus>(path, body);
+        if (latest.current.slot !== slot) return false;
+        setResult({ slot, status, key: JSON.stringify(status) });
+        if (status.workspaceRevision !== latest.current.revision) latest.current.onRefresh();
+        setConnectionError("");
+        if (!options?.onError) setMessage(success);
+        return true;
+      } catch (e) {
+        const text = (e as Error).message;
+        if (latest.current.slot === slot) {
+          if (options?.onError) options.onError(text);
+          else setError(text);
+        }
+        return false;
+      } finally {
+        generation.current++;
+        running.current = false;
+        setBusy(false);
+      }
+    },
+    [slot, setError, setMessage, setConnectionError],
   );
+  const status = result?.slot === slot ? result?.status : undefined;
+  const draftScope =
+    unlocked && workspace ? secretaryDraftScope(local, workspace.slotId) : undefined;
+  const combinedError = error || connectionError;
+  const value = useMemo<Controller>(
+    () => ({
+      draftScope,
+      enabled: !!status?.settings.enabled,
+      status,
+      busy,
+      error: combinedError,
+      message,
+      clearFeedback,
+      action,
+    }),
+    [draftScope, status, busy, combinedError, message, clearFeedback, action],
+  );
+  return <Context.Provider value={value}>{children}</Context.Provider>;
 }

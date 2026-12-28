@@ -177,6 +177,23 @@ export function importMatchPool(
     ),
   };
 }
+export type SourceIdIndex = Map<string, { batch: ImportBatch; row: CsvRow }[]>;
+export function importSourceIndex(state: State, accountId: string): SourceIdIndex {
+  const index: SourceIdIndex = new Map();
+  for (const b of state.imports) {
+    if (b.accountId !== accountId) continue;
+    for (const row of b.rows) {
+      if (!row.sourceId) continue;
+      let list = index.get(row.sourceId);
+      if (!list) {
+        list = [];
+        index.set(row.sourceId, list);
+      }
+      list.push({ batch: b, row });
+    }
+  }
+  return index;
+}
 export function rowStatus(
   state: State,
   batch: ImportBatch,
@@ -184,6 +201,7 @@ export function rowStatus(
   decisions = importDecisions(state),
   canceled = new Set(state.voids.map((v) => v.targetId)),
   entriesById = new Map(state.entries.map((e) => [e.id, e])),
+  sourceIndex?: SourceIdIndex,
 ): {
   kind: "pending" | "linked" | "posted" | "skipped" | "duplicate" | "conflict" | "rejected";
   detail: string;
@@ -196,11 +214,11 @@ export function rowStatus(
       return { kind: own.action === "post" ? "posted" : "linked", detail: e.memo };
   }
   if (row.error) return { kind: "rejected", detail: row.error };
-  if (row.sourceId)
-    for (const b of state.imports) {
-      if (b.accountId !== batch.accountId) continue;
-      for (const other of b.rows) {
-        if (rowKey(b, other) === rowKey(batch, row) || other.sourceId !== row.sourceId) continue;
+  if (row.sourceId) {
+    const peers = sourceIndex?.get(row.sourceId);
+    if (peers) {
+      for (const { batch: b, row: other } of peers) {
+        if (b.id === batch.id && other.index === row.index) continue;
         const d = decisions.get(rowKey(b, other));
         if (
           !d ||
@@ -213,7 +231,26 @@ export function rowStatus(
           detail: `Source ID already used in ${b.fileName}, row ${other.index + 1}.`,
         };
       }
+    } else {
+      for (const b of state.imports) {
+        if (b.accountId !== batch.accountId) continue;
+        for (const other of b.rows) {
+          if (rowKey(b, other) === rowKey(batch, row) || other.sourceId !== row.sourceId) continue;
+          const d = decisions.get(rowKey(b, other));
+          if (
+            !d ||
+            (d.action !== "match" && d.action !== "post") ||
+            canceled.has(entriesById.get(d.entryId)?.linkId ?? "")
+          )
+            continue;
+          return {
+            kind: other.date === row.date && other.cents === row.cents ? "duplicate" : "conflict",
+            detail: `Source ID already used in ${b.fileName}, row ${other.index + 1}.`,
+          };
+        }
+      }
     }
+  }
   return {
     kind: "pending",
     detail:

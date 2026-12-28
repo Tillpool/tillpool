@@ -16,8 +16,7 @@ export type ImportSuggestion = Pick<ReviewRow, "row"> &
     | { action: Extract<ImportReviewAction, { action: "match" }>; entry: Entry }
     | { action: Extract<ImportReviewAction, { action: "skip" }>; duplicate: string }
   );
-const calendarTime = (date: string) => Date.parse(`${date}T00:00:00Z`);
-const week = 7 * 86400000;
+import { dayNumber } from "./validation.js";
 
 /** Draft suggestions only. Consider competing rows from the whole account, even when the UI is filtered. */
 export function suggestImportReview(
@@ -42,7 +41,7 @@ export function suggestImportReview(
         if (entry && !canceled.has(entry.linkId)) continue;
       }
       const dates = openRows.get(row.cents) ?? [];
-      dates.push(calendarTime(row.date));
+      dates.push(dayNumber(row.date));
       openRows.set(row.cents, dates);
       if (row.sourceId) sourceCounts.set(row.sourceId, (sourceCounts.get(row.sourceId) ?? 0) + 1);
     }
@@ -87,15 +86,15 @@ export function suggestImportReview(
       (row.sourceId && (sourceCounts.get(row.sourceId) ?? 0) > 1)
     )
       continue;
-    const date = calendarTime(row.date);
+    const date = dayNumber(row.date);
     const candidates = movements
       .get(row.cents)
-      ?.filter((entry) => Math.abs(calendarTime(entry.date) - date) <= week);
+      ?.filter((entry) => Math.abs(dayNumber(entry.date) - date) <= 7);
     const entry = candidates?.length === 1 ? candidates[0] : undefined;
     if (!entry || entry.date !== row.date || reserved.has(entry.id)) continue;
     const competing = openRows
       .get(row.cents)
-      ?.filter((other) => other >= date && other <= date + week);
+      ?.filter((other) => other >= date && other <= date + 7);
     if (competing?.length !== 1) continue;
     suggestions.push({
       row,

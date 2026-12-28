@@ -1,6 +1,12 @@
-import { returnSources } from "../shared/returns-finance.js";
+import { returnSource } from "../shared/returns-finance.js";
 import { useId, useMemo, useState } from "react";
-import { money, purchaseOutstanding, type Purchase, type State } from "../shared/domain.js";
+import {
+  money,
+  purchaseOutstanding,
+  type Account,
+  type Purchase,
+  type State,
+} from "../shared/domain.js";
 import {
   transactionRecords,
   transactionCategories,
@@ -62,12 +68,17 @@ export function TransactionsPage({
   const effects = useMemo(() => transactionEffects(state, rows, route), [state, rows, route]);
   const totals = useMemo(() => transactionEffectTotals(effects), [effects]);
   const activeCount = useMemo(() => rows.filter((r) => !r.voided).length, [rows]);
-  const selectedAccount = state.accounts.find((a) => a.id === route.account),
+  const booksById = useMemo(() => new Map(state.books.map((b) => [b.id, b.name])), [state.books]);
+  const accountsById = useMemo(
+    () => new Map(state.accounts.map((a) => [a.id, a])),
+    [state.accounts],
+  );
+  const selectedAccount = route.account ? accountsById.get(route.account) : undefined,
     accountRole = selectedAccount ? paymentType(selectedAccount) : undefined,
     bookName =
       !route.book || route.book === "all"
         ? "all books"
-        : (state.books.find((b) => b.id === route.book)?.name ?? "an unavailable book");
+        : (booksById.get(route.book) ?? "an unavailable book");
   const linkedRecord = route.record
     ? records.find((record) => record.id === route.record)
     : undefined;
@@ -627,6 +638,8 @@ export function TransactionsPage({
                     key={r.id}
                     record={r}
                     state={state}
+                    booksById={booksById}
+                    accountsById={accountsById}
                     correct={correct}
                     repay={repay}
                     navigate={navigate}
@@ -665,6 +678,8 @@ export function TransactionsPage({
 function TransactionRow({
   record: r,
   state,
+  booksById,
+  accountsById,
   correct,
   repay,
   navigate,
@@ -675,6 +690,8 @@ function TransactionRow({
 }: {
   record: TransactionRecord;
   state: State;
+  booksById: Map<string, string>;
+  accountsById: Map<string, Account>;
   correct: (id: string) => void;
   repay: (purchase: Purchase) => void;
   navigate: (route: Route) => void;
@@ -685,9 +702,7 @@ function TransactionRow({
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const detailId = useId();
-  const accounts = r.accountIds
-    .map((id) => state.accounts.find((a) => a.id === id))
-    .filter((a) => a?.paymentType);
+  const accounts = r.accountIds.map((id) => accountsById.get(id)).filter((a) => a?.paymentType);
   return (
     <>
       <tr role="row" className={`transaction-row${r.voided ? " voided" : ""}`}>
@@ -710,7 +725,7 @@ function TransactionRow({
           </small>
         </th>
         <td role="cell" className="transaction-accounts">
-          {r.bookIds.map((id) => state.books.find((b) => b.id === id)?.name).join(" · ")}
+          {r.bookIds.map((id) => booksById.get(id)).join(" · ")}
           <small>{accounts.map((a) => a!.name).join(" · ") || "Outside tracked accounts"}</small>
         </td>
         <td role="cell" className="transaction-category">
@@ -798,7 +813,7 @@ function TransactionDetails({
     [];
   const template = useMemo(() => entryTemplate(state, r.id), [state, r.id]);
   const canReturn = useMemo(
-    () => !r.voided && returnSources(state).some((s) => s.id === r.id),
+    () => !r.voided && !!returnSource(state, r.id),
     [state, r.id, r.voided],
   );
   return (

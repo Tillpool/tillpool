@@ -12,6 +12,7 @@ import {
 import {
   importDecisions,
   importRowInRange,
+  importSourceIndex,
   MAX_IMPORT_REVIEW_ROWS,
   unresolvedImportCounts,
   rowStatus,
@@ -750,11 +751,12 @@ function ImportReview({
     const decisions = importDecisions(state);
     const canceled = new Set(state.voids.map((v) => v.targetId));
     const entriesById = new Map(state.entries.map((e) => [e.id, e]));
+    const sourceIndex = importSourceIndex(state, batch.accountId);
     return batch.rows
       .filter((r) => importRowInRange(batch, r, range))
       .map((r) => ({
         row: r,
-        status: rowStatus(state, batch, r, decisions, canceled, entriesById),
+        status: rowStatus(state, batch, r, decisions, canceled, entriesById, sourceIndex),
       }));
   }, [state, batch, range]);
   const statusByIndex = useMemo(

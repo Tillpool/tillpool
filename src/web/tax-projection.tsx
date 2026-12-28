@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { taxRows, type TaxYear } from "../shared/tax-finance.js";
 import { workspaceData } from "../shared/workspace.js";
-import { decimal, money, parseSignedMoney } from "../shared/money.js";
+import { AnnualCreditReview, CreditResults } from "./annual-credit-review.js";
+import { decimal, money, parseMoney, parseSignedMoney } from "../shared/money.js";
 import { PROJECTION_RULES } from "../shared/tax-projection-rules.js";
 import { childIdChoice, type ClaimRow } from "../shared/dependent-credits.js";
 import {
@@ -20,6 +21,7 @@ import { External } from "./plan-fields.js";
 
 type Draft = {
   value: TaxProjectionReview;
+  premiums: string[];
   amounts: Record<string, { allowed: string; qbi: string }>;
 };
 
@@ -53,7 +55,7 @@ function Claims({
                 ))}
               </ul>
             ) : row.person.claim === "no" ? (
-              <span>Excluded from these credits</span>
+              <span>Unclaimed for child and other dependent credits</span>
             ) : change && row.under17 ? (
               <ChildIdentification row={row} checks={checks} change={change} />
             ) : (
@@ -79,8 +81,9 @@ function CreditEffect({ result }: { result: ReturnType<typeof taxProjection> }) 
     <div className="tax-claims">
       <h3>Dependent credits · {money(effect.combinedReductionCents)} combined tax reduction</h3>
       <p>
-        Compared with the same income and filing status before these credits. A smaller federal tax
-        deduction can increase Missouri tax.
+        Includes the Additional Child Tax Credit and any change in Schedule 3-A. Holds EIC,
+        Marketplace credit and filing status fixed. A smaller federal deduction can increase
+        Missouri tax.
       </p>
       <dl className="tax-totals">
         <div>
@@ -92,7 +95,7 @@ function CreditEffect({ result }: { result: ReturnType<typeof taxProjection> }) 
           <dd>{money(effect.otherMaximumCents)}</dd>
         </div>
         <div>
-          <dt>Federal credit used</dt>
+          <dt>Nonrefundable credit used</dt>
           <dd>{money(result.totals.dependentCreditCents)}</dd>
         </div>
         <div>
@@ -105,7 +108,7 @@ function CreditEffect({ result }: { result: ReturnType<typeof taxProjection> }) 
       </dl>
       <p>
         {BigInt(effect.phaseoutCents) > 0n && <>Phaseout · {money(effect.phaseoutCents)}. </>}
-        After phaseout · {money(effect.afterPhaseoutCents)}. Unused at the income tax limit ·{" "}
+        After phaseout · {money(effect.afterPhaseoutCents)}. Unused after both credits ·{" "}
         {money(effect.unusedCents)}.
       </p>
     </div>
@@ -179,6 +182,11 @@ export function TaxProjectionPanel({
     };
     setDraft({
       value,
+      premiums: year.personIds.map((_, i) =>
+        review?.moPremiumsCents?.[i] !== undefined && review.contextVersion === value.contextVersion
+          ? decimal(review.moPremiumsCents[i]!)
+          : "",
+      ),
       amounts: Object.fromEntries(
         value.activities.map((a) => [
           a.activityId,
@@ -231,6 +239,9 @@ export function TaxProjectionPanel({
             <RouteLink route={{ page: "household-plan", year: "2026", planSection: "people" }}>
               Review dependent claims
             </RouteLink>
+            <RouteLink route={{ page: "household-plan", year: "2026", planSection: "coverage" }}>
+              Review Marketplace coverage
+            </RouteLink>
             {household.rows.length > 0 && (
               <RouteLink route={{ page: "household-plan", year: "2026", planSection: "compare" }}>
                 Compare credit scenarios
@@ -246,8 +257,16 @@ export function TaxProjectionPanel({
             setError("");
             if (busy || changedContext || changedRecord) return;
             try {
+              const premiums = draft.premiums.map((s) => s.trim());
+              if (premiums.some(Boolean) && !premiums.every(Boolean))
+                throw new Error(
+                  "Enter reviewed Missouri health premiums for each filer. Use zero for none.",
+                );
               const value = {
                 ...draft.value,
+                ...(premiums.some(Boolean)
+                  ? { moPremiumsCents: premiums.map((s) => parseMoney(s).toString()) }
+                  : {}),
                 activities: draft.value.activities.map((a) => {
                   const source = activities.find((s) => s.id === a.activityId)!;
                   if (source.kind === "business") return a;
@@ -291,6 +310,22 @@ export function TaxProjectionPanel({
               <External to="https://www.irs.gov/pub/irs-pdf/f1040s8.pdf">
                 Schedule 8812 · child and other dependent credits
               </External>
+            </fieldset>
+          )}
+          {!changedContext && year.year === 2026 && (
+            <fieldset className="tax-credit-fields" disabled={busy}>
+              <legend>Annual credits and coverage</legend>
+              <AnnualCreditReview
+                plan={household.plan}
+                rows={household.rows}
+                checks={draft.value.checks}
+                change={(checks) => setDraft({ ...draft, value: { ...draft.value, checks } })}
+                rentals={activities.filter((a) => a.kind === "rental")}
+                showEic={result.showEicReview}
+                filers={year.personIds.map((id) => people.find((p) => p.id === id)?.name ?? id)}
+                premiums={draft.premiums}
+                editPremiums={(premiums) => setDraft({ ...draft, premiums })}
+              />
             </fieldset>
           )}
           {year.filingStatus === "head-of-household" && (
@@ -470,10 +505,12 @@ export function TaxProjectionPanel({
               <dl className="tax-totals tax-balances">
                 {(
                   [
-                    ["federalTaxCents", "Federal income + SE tax"],
+                    ["federalTaxCents", "Federal tax before refundable credits"],
+                    ["refundableCreditsCents", "Federal refundable credits"],
                     ["federalPaidCents", "Federal withholding & payments"],
                     ["federalBalanceCents", "Federal remaining amount"],
-                    ["missouriTaxCents", "Missouri income tax"],
+                    ["missouriTaxBeforeCreditsCents", "Missouri tax before credits"],
+                    ["workingFamilyCreditCents", "Missouri Working Family credit"],
                     ["missouriPaidCents", "Missouri withholding & payments"],
                     ["missouriBalanceCents", "Missouri remaining amount"],
                   ] as const
@@ -484,6 +521,7 @@ export function TaxProjectionPanel({
                   </div>
                 ))}
               </dl>
+              <CreditResults result={result} />
               <CreditEffect result={result} />
               <details>
                 <summary>Calculation and input details</summary>
@@ -496,9 +534,13 @@ export function TaxProjectionPanel({
                       ["halfSeDeductionCents", "Half-SE adjustment"],
                       ["qbiDeductionCents", "Qualified business income deduction"],
                       ["federalTaxableCents", "Federal taxable income"],
-                      ["federalIncomeTaxBeforeCreditsCents", "Federal income tax before credits"],
+                      ["federalIncomeTaxBeforeCreditsCents", "Federal tax on taxable income"],
+                      ["excessAdvanceCents", "Excess Marketplace advance"],
+                      ["dependentCreditCents", "Child and other dependent credits"],
                       ["federalIncomeTaxCents", "Federal income tax after credits"],
                       ["missouriBusinessSubtractionCents", "Missouri business subtraction"],
+                      ["missouriPremiumSubtractionCents", "Missouri premium subtraction"],
+                      ["missouriTaxCents", "Missouri tax after credits"],
                       ["missouriFederalDeductionCents", "Missouri federal tax deduction"],
                       ["missouriAdditionalExemptionCents", "Missouri additional exemption"],
                     ] as const
@@ -557,9 +599,9 @@ export function TaxProjectionPanel({
           </button>
           <p className="quiet">
             This unencrypted review file includes assumptions, inputs, evidence metadata, source
-            history, rule sources, credit confirmations by position, reconciliation gaps and blocked
-            items. It omits planner aliases, support worksheets, original document bytes and cannot
-            restore the workspace.
+            history, rule sources, credit confirmations by position, calculated coverage amounts,
+            reconciliation gaps and blocked items. It omits planner aliases, support worksheets,
+            original document bytes and cannot restore the workspace.
           </p>
           {downloadedRevision !== null && (
             <p role="status">
@@ -575,8 +617,8 @@ export function TaxProjectionPanel({
         <summary>Rule sources and supported cases</summary>
         <p>
           {PROJECTION_RULES.status}. Above-threshold QBI, negative business income/QBI, additional
-          Medicare, excess Social Security withholding, refundable or other credits, Marketplace
-          coverage, other income and other deductions/modifications require separate treatment.
+          Medicare, excess Social Security withholding, shared Marketplace policies, special
+          eligibility cases, other credits, income and deductions require separate treatment.
         </p>
         <ul>
           {PROJECTION_RULES.sources.map((s) => (

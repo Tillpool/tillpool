@@ -15,7 +15,8 @@ manual vendor entry guides is now available; see the reference for its scope.
 The [child and adult dependent plan](dependents.md) sequences annual support
 worksheets, credit review and Missouri projections. Its
 [December 28 research](../research/2026-12-28-dependents.md) includes a joint
-wage example and state guidance to reconcile before calculating refundable credits.
+wage example. The [annual credit worksheets](../research/2026-12-28-annual-credits.md)
+cover ordinary reconciliation and refundable credit interactions.
 
 The [October 24 research](../research/2026-10-24-tax-support.md) records the updated
 scope, official sources, delivery sequence and acceptance cases. The
@@ -227,5 +228,8 @@ The first bounded engine is now delivered as `US-MO-2026.1`; see the
 [scope, authorities and independent release cases](../research/2026-10-30-projection-rules.md).
 It consumes separately reviewed allowed rental amounts. Edition `.3` adds
 [dependent credits and Missouri effects](../reference/tax-preparation.md#dependent-credit-review)
-with [independent examples](../research/2026-12-28-dependents.md#projection-edition-us-mo-20263). Expansion must repeat this gate; the current estimate is not a return
-or an installment/penalty engine.
+with [independent examples](../research/2026-12-28-dependents.md#projection-edition-us-mo-20263).
+Edition `.4` adds
+[Marketplace and refundable credits](../reference/tax-preparation.md#marketplace-and-refundable-credits).
+Further expansion must repeat this gate. Filing and installment calculations
+remain outside this estimate.

@@ -6,9 +6,9 @@ comparisons and an optional summary. The [support forecast](../reference/support
 adds dated cash comparisons, approved and pending aid, savings limits, linked
 premiums, tax reserves and neutral reminders. The
 [2026 projection](../reference/tax-preparation.md#dependent-credit-review)
-uses reviewed dependent claims. Remaining work includes bill matching, care
-and custody evidence, program worksheets, detailed home upkeep and refundable
-tax credits.
+uses reviewed dependent claims, Marketplace coverage, earned income and
+refundable credits. Remaining work includes bill matching, care and custody
+evidence, program worksheets, detailed home upkeep and special tax cases.
 
 Design, December 28, 2026. Start with federal and Missouri rules for tax
 year 2026. Keep other states, multistate calculations and local tax expansion
@@ -140,12 +140,20 @@ and reviewed direct rentals. The filing status and home upkeep test require
 explicit confirmation. A temporary credit comparison can illustrate Schedule
 8812 separately when annual totals are blocked.
 
-### 3. Cover households that the first estimate leaves out
+### 3. Marketplace and refundable credits
+
+Edition `US-MO-2026.4` adds [annual reconciliation, EIC, ACTC and state effects](../reference/tax-preparation.md#marketplace-and-refundable-credits)
+for ordinary cases, with separate [temporary comparisons](../reference/household-planner.md#compare-dependent-credits).
+The [calculation checks](../research/2026-12-28-annual-credits.md) cover the
+published EIC table, Form 8962 percentages and both reconciliation directions.
+Recheck draft materials when final forms are published.
+
+### 4. Remaining review cases
 
 | Priority | Add | Required before showing totals |
 | --- | --- | --- |
-| 1 | Marketplace reconciliation and insurance deductions | Tie Form 8962 to the coverage months and family income. Verify Form 7206, Publication 974, federal credit ordering and Missouri Form 5695. Test both excess advances and additional credits. |
-| 2 | Federal Earned Income Tax Credit, Additional Child Tax Credit and Missouri Working Family Tax Credit | Separate qualifying-child count, earned income, AGI and investment worksheets, refundable credit ordering, Schedule 3-A and state liability limit. Resolve the [Missouri guidance questions](../research/2026-12-28-dependents.md#missouri-decisions) for affected cases. |
+| 1 | Wider insurance coverage | Verify Form 7206 and Publication 974 coordination, split policies, changes in family coverage and exceptions below the poverty line. |
+| 2 | Wider investment and refundable credit coverage | Separate additional income types and resolve the [Missouri guidance questions](../research/2026-12-28-dependents.md#missouri-decisions) where the ordinary calculation is insufficient. |
 | 3 | Work-related child and adult care | Form 2441, provider exclusions, eligible service dates, each spouse's earnings, benefit exclusion, W-2 box 10, taxable excess, prior-year costs and reimbursement checks. Compare employer plan scenarios only with confirmed plan terms. |
 | 4 | Missouri Shared Care, foster care, adoption, 529 and ABLE | Add separate worksheets with current forms, certifications, limits, recapture and ordering as applicable. Keep unsupported interactions with federal education, medical, adoption or insurance credits in review. |
 
@@ -154,7 +162,7 @@ useful workpapers when a full projection is unavailable. Keep competing claims,
 multiple support agreements, separate returns and unusual residency cases in
 review until supported individually.
 
-### 4. Deepen everyday planning during Missouri testing
+### 5. Deepen everyday planning during Missouri testing
 
 The first two items below now have manual inputs and comparisons in Support
 forecast. Eligibility checks, evidence capture, automatic cost matching and

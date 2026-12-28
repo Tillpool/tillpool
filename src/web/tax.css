@@ -511,8 +511,29 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.tax-claims > .field,
+.tax-claims > details,
+.tax-premium-fields {
+  min-width: 0;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.tax-claims > .field select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.tax-balances > div:nth-child(4n) {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--seafoam);
+  color: var(--seafoam-ink);
+}
+.tax-page .tax-balances > div:nth-child(4n) dt {
+  color: inherit;
+}
 @media (min-width: 760px) {
   .tax-balances {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

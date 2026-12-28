@@ -96,9 +96,19 @@ plan. A missing choice prevents an estimate. Conflicting or out-of-scope
 choices fail command validation and replay. Changing the plan invalidates
 the prior review before any position is reused. No ID numbers are stored.
 The checkpoint adds aggregate credit effects only on supported estimates.
-Historical `.1` and `.2` reviews replay with their original scope vocabulary
-and need a new review for current totals. Unknown editions fail validation.
-Older builds reject the new edition. Schema 15 and FINREC03 remain unchanged.
+
+Edition `US-MO-2026.4` adds scoped confirmation codes for Marketplace periods,
+EIC filers and children, passive rental treatment and Schedule 3-A. Positions
+follow the captured order of enrolled Marketplace periods, active people
+and annual rentals respectively. Each group accepts at most one decision.
+Optional `moPremiumsCents` contains one nonnegative reviewed amount per filer
+in annual profile order. These are financial facts retained in review history.
+No names or policy numbers from the planner are copied. The unencrypted
+checkpoint adds `marketplace` and `refundable` details and separates credits
+from tax payments. Blocked results omit monetary output from these sections.
+Earlier `.1`, `.2` and `.3` reviews replay with their original vocabulary and
+need a fresh review for totals. Unknown editions fail validation. Older builds
+reject the new edition. Schema 15 and FINREC03 remain unchanged.
 
 Desktop document storage records `fileNames: "sha256"` in its private
 `document-storage.json` configuration. Physical filenames are hashes of the

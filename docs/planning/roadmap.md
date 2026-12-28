@@ -40,9 +40,10 @@ Next priorities:
    support, income and health coverage. [Support forecast](../reference/support-forecast.md)
    adds multi-year cash changes, assistance, savings and reserve comparisons.
    [Dependent credit review](../reference/tax-preparation.md#dependent-credit-review)
-   now covers 2026 federal nonrefundable child and other dependent credits and
-   Missouri tax effects. Next add [Marketplace reconciliation and refundable credits](dependents.md)
-   and [income worksheets](tax-and-handoff.md#income-worksheets-for-planning).
+   and [Marketplace and refundable credits](../reference/tax-preparation.md#marketplace-and-refundable-credits)
+   cover ordinary 2026 cases with Missouri effects. Next expand insurance
+   coordination, [care credits](dependents.md) and
+   [income worksheets](tax-and-handoff.md#income-worksheets-for-planning).
    Keep regional expansion on hold through
    owner testing. Broader loss support, installment targets and co-owned LLC
    tax preparation remain separate work. Follow the
@@ -108,7 +109,7 @@ limits; this is not a screen-reader or physical disk-pressure certification.
 | First named channel adapter | Deferred until sanitized exports or reviewed public representative fixtures are available. Generic CSV import/matching and gross/fee/net payout bookkeeping are exercised by the complete synthetic monthly browser scenario; no Etsy/Steam schema is invented. |
 | Reviewable 2026 tax handoff | Audited annual wage/withholding facts, explicit Schedule C categories and an annual accountant/manual filing-software archive with source history, checksums and unresolved evidence. Original forms and remaining return facts still require preparer review; no vendor import or filing certification is claimed. |
 | Routine recovery and upgrades | Backup freshness and independent-copy guidance, strict old-format rejection/handling, a documented conversion/rollback gate and an exercised two-installation current-format original-file restore/rollback drill. No arbitrary future-format converter is claimed; it must be implemented and tested before its format-changing release. |
-| Bounded federal/Missouri projection | Versioned 2026 single/joint ordinary-income scope, explicit household/activity review, member SE/QBI and Missouri deductions/allocation, independent worksheet examples, source/revision checkpoints and all-or-nothing unsupported-case blocking. Rental allowances come from a separate reviewed worksheet. |
+| Bounded federal/Missouri projection | Versioned 2026 single, head of household and joint ordinary-income scope, explicit household/activity review, member SE/QBI and Missouri deductions/allocation, independent worksheet examples, source/revision checkpoints and all-or-nothing unsupported-case blocking. Rental allowances come from a separate reviewed worksheet. |
 | Supported browser monthly workflow | Chromium/Firefox × service/browser-only, with desktop/phone layouts, imports/matching/reconciliation/month close, exports/recovery, interruptions, offline storage/quota failure drills and keyboard checks. Native dialogs, screen-reader certification and physical disk-pressure testing remain explicitly outside automated evidence. |
 
 The implementation and references distinguish these delivered capabilities from

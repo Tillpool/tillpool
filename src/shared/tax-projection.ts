@@ -1,16 +1,20 @@
-import { currentPlan, supportSources } from "./household-plan.js";
+import { amount, currentPlan, supportSources } from "./household-plan.js";
 import {
+  additionalChildCredit,
   claimCounts,
   claimRows,
   dependentCredits,
   possibleEic,
   validChildIdChecks,
 } from "./dependent-credits.js";
+import { refundablePortion, workingFamilyCredit } from "./earned-income.js";
+import { marketplacePeriods } from "./marketplace.js";
+import { projectEic, reconcilePremiums, validCreditChoices } from "./projection-credits.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { transactionRecords } from "./transactions.js";
 import type { State } from "./domain.js";
 import type { FinanceModule, FinanceValidationContext } from "./finance-types.js";
-import { canonical, check, id, object, signedCents, text, timestamp } from "./validation.js";
+import { canonical, cents, check, id, object, signedCents, text, timestamp } from "./validation.js";
 import {
   taxLine,
   taxPreparationSnapshot,
@@ -51,7 +55,7 @@ export const PROJECTION_CHECKS = [
   {
     id: "ordinary-tax",
     label:
-      "All dependents and potential earned income credit children are listed in the annual plan, or there are none. I marked potential earned income credit children as children even when unclaimed. No other credits, care benefits, Marketplace reconciliation, investments, other income, AMT preferences, foreign exclusions or taxes, recapture, carryforwards or special taxes apply.",
+      "All dependents and potential earned income credit children are listed in the annual plan, or there are none. I marked potential earned income credit children as children even when unclaimed. All Marketplace policies are recorded. No other credits, care benefits, investments outside these activities, other income, AMT preferences, foreign exclusions or taxes, recapture, carryforwards or special taxes apply.",
   },
   {
     id: "business-scope",
@@ -61,7 +65,7 @@ export const PROJECTION_CHECKS = [
   {
     id: "missouri-scope",
     label:
-      "All reported income is Missouri-source, full-year resident income. No other Missouri additions, subtractions, deductions, credits or other-state allocation apply. Local earnings taxes are outside this federal/state projection.",
+      "All reported income is Missouri-source, full-year resident income. I reviewed qualified health premiums for MO-A line 13. Blank means none apply. No other Missouri adjustments, credits or other-state allocation apply. Local earnings taxes are outside this federal/state projection.",
   },
 ] as const;
 export function projectionHousehold(state: State, year: TaxYear) {
@@ -72,6 +76,13 @@ export function projectionHousehold(state: State, year: TaxYear) {
   const rows = claimRows(plan, sources);
   const claims = rows.filter((r) => r.person.claim === "yes");
   const checks: { id: string; label: string }[] = [...PROJECTION_CHECKS];
+  if (marketplacePeriods(plan).length) {
+    checks.push({
+      id: "marketplace-scope",
+      label:
+        "I checked all Form 1095-A months, payments, corrected benchmarks, tax family, employer offers and other coverage. Each period has one eligibility result. No shared allocations, special exceptions, marriage alternative or self-employed health deduction coordination applies.",
+    });
+  }
   if (rows.length) {
     checks.push({
       id: "dependent-care",
@@ -143,6 +154,7 @@ export interface TaxProjectionReview {
   recordedAt: string;
   checks: string[];
   activities: ProjectionActivity[];
+  moPremiumsCents?: string[];
   notes: string;
 }
 export function projectionReviews(state: Pick<State, "financeEvents">) {
@@ -235,6 +247,7 @@ export const module: FinanceModule = {
         "recordedAt",
         "checks",
         "activities",
+        ...(Object.hasOwn(event.value, "moPremiumsCents") ? ["moPremiumsCents"] : []),
         "notes",
       ],
       "projection review",
@@ -263,7 +276,7 @@ export const module: FinanceModule = {
       "Edit the existing projection review for this year.",
     );
     check(
-      ["US-MO-2026.1", "US-MO-2026.2", PROJECTION_RULES.id].includes(v.ruleVersion),
+      ["US-MO-2026.1", "US-MO-2026.2", "US-MO-2026.3", PROJECTION_RULES.id].includes(v.ruleVersion),
       "Review the installed projection rules before saving.",
     );
     check(
@@ -273,24 +286,45 @@ export const module: FinanceModule = {
     const year = ctx
       ? (ctx.latestByKind.get("tax-year")?.get(v.yearId) as unknown as TaxYear)
       : taxRows(state, "tax-year").find((y) => y.id === v.yearId)!;
-    const scope = v.ruleVersion === PROJECTION_RULES.id ? projectionHousehold(state, year) : null;
-    const checks = scope?.checks ?? PROJECTION_CHECKS;
-    check(
-      Array.isArray(v.checks) &&
-        new Set(v.checks).size === v.checks.length &&
-        v.checks.every((c) => typeof c === "string") &&
-        validChildIdChecks(
-          scope?.rows ?? [],
-          v.checks.filter((c) => !checks.some((s) => s.id === c)),
-        ),
-      "Invalid projection scope confirmations.",
-    );
-    text(v.notes, "Projection review and source notes", 4000);
     const activities = (
       ctx
         ? ([...(ctx.latestByKind.get("tax-activity")?.values() ?? [])] as unknown as TaxActivity[])
         : taxRows(state, "tax-activity")
     ).filter((a) => a.yearId === v.yearId);
+    const current = v.ruleVersion === PROJECTION_RULES.id;
+    const scope =
+      current || v.ruleVersion === "US-MO-2026.3" ? projectionHousehold(state, year) : null;
+    const checks = (scope?.checks ?? PROJECTION_CHECKS).filter(
+      (c) => current || c.id !== "marketplace-scope",
+    );
+    if (Object.hasOwn(v, "moPremiumsCents")) {
+      check(
+        current &&
+          Array.isArray(v.moPremiumsCents) &&
+          v.moPremiumsCents.length === year.personIds.length,
+        "Review Missouri health premiums for each filer.",
+      );
+      for (const premium of v.moPremiumsCents) cents(premium);
+    }
+    check(
+      Array.isArray(v.checks) &&
+        new Set(v.checks).size === v.checks.length &&
+        v.checks.every((c) => typeof c === "string"),
+      "Invalid projection scope confirmations.",
+    );
+    const extra = v.checks.filter((c) => !checks.some((s) => s.id === c));
+    check(
+      current
+        ? validCreditChoices(
+            scope!.rows,
+            scope!.plan,
+            activities.filter((a) => a.kind === "rental"),
+            extra,
+          )
+        : validChildIdChecks(scope?.rows ?? [], extra),
+      "Invalid projection scope confirmations.",
+    );
+    text(v.notes, "Projection review and source notes", 4000);
     check(
       Array.isArray(v.activities) &&
         v.activities.length === activities.length &&
@@ -339,11 +373,8 @@ export function taxProjection(
   const { plan, rows, checks, hasHomeCandidate } = projectionHousehold(state, year);
   if (plan) {
     add(
-      plan.coverage.some((c) => c.kind === "marketplace"),
-      "Marketplace coverage needs separate premium tax credit reconciliation.",
-    );
-    add(
-      (rows.length || plan.filers) && Number(plan.filers) !== year.personIds.length,
+      (rows.length || plan.filers || marketplacePeriods(plan).length) &&
+        Number(plan.filers) !== year.personIds.length,
       "Resolve the household planner filer count.",
     );
   }
@@ -533,23 +564,73 @@ export function taxProjection(
     "Potential Net Investment Income Tax on rental income requires separate treatment.",
   );
   const earned = sum((m) => m.wages + m.profit - m.se.deduction);
+  const premium = reconcilePremiums(plan, year.personIds, agi, currentChecks, issues);
+  const repayment = BigInt(premium?.repaymentCents ?? "0");
+  const netPremium = BigInt(premium?.netCreditCents ?? "0");
+  const eic = projectEic(
+    joint,
+    earned,
+    agi,
+    rows,
+    snapshot.activities.filter((a) => a.kind === "rental"),
+    review?.activities ?? [],
+    currentChecks,
+    issues,
+  );
+  // The planner groups tax-exempt interest with other MAGI additions.
+  // That aggregate cannot also establish Worksheet 1 investment income.
   add(
-    possibleEic(joint, rows, earned, agi),
-    "Potential earned-income credit needs separate federal and Missouri Working Family credit review, including unclaimed children, investment income and Schedule 3-A.",
+    premium && eic.investment !== null && amount(plan!.additions)! > 0n,
+    "Separate filer Marketplace additions before relying on the EIC investment test. Use the temporary worksheet in Household planner for reviewed amounts.",
   );
   const qbiAmount = qbiDeduction(qbi, activeQbi, beforeQbi);
   const taxable = positive(beforeQbi - qbiAmount),
     beforeCredits = federalRateTax(taxable, joint, head);
-  // No other credit or Schedule 8812 income add-back is in scope. SE tax
-  // and withholding cannot increase the line 13 credit limit.
-  const credits = dependentCredits(counts ?? { children: 0, others: 0 }, joint, agi, beforeCredits);
+  // 1040 line 18 includes the Schedule 2 line 3 repayment. SE tax and
+  // withholding never enter the Schedule 8812 nonrefundable credit limit.
+  const capacity = beforeCredits + repayment;
+  const credits = dependentCredits(counts ?? { children: 0, others: 0 }, joint, agi, capacity);
   const creditUsed = credits.used!;
-  add(
-    credits.possibleAdditional,
-    "Possible refundable Additional Child Tax Credit. Review Schedule 8812 Part II and Schedule 3-A before estimating a balance.",
+  const federalIncomeTax = capacity - creditUsed;
+  const totalTax = federalIncomeTax + seTax;
+  const payroll = wages.reduce(
+    (n, w) =>
+      n +
+      BigInt(w.socialSecurityWithholdingCents ?? "0") +
+      BigInt(w.medicareWithholdingCents ?? "0"),
+    0n,
   );
-  const federalIncomeTax = beforeCredits - creditUsed;
-  const moAgis = members.map((m) => wholeDollars(m.agi) - m.moBusinessSubtraction);
+  const alternative = positive(payroll + sum((m) => m.se.deduction) - eic.amount);
+  const actc = additionalChildCredit(
+    credits.children,
+    credits.possibleAdditional,
+    earned,
+    alternative,
+  );
+  const additional = actc.additional!;
+  const portion = refundablePortion(eic.amount, additional, totalTax);
+  const exclude = currentChecks.includes("refund-exclude");
+  add(
+    portion > 0n && !exclude && !currentChecks.includes("refund-receive"),
+    "Review Schedule 3-A for the earned income credit or Additional Child Tax Credit before using the refunded portion.",
+  );
+  const excluded = exclude ? portion : 0n;
+  const refundable = netPremium + eic.amount + additional - excluded;
+
+  // MO-A line 13 / Form 5695 lines 7-17. Standard deduction only. Allocate
+  // the capped whole-dollar amount by the filers' reviewed after-tax shares.
+  const premiums = members.map((_, i) => wholeDollars(BigInt(review?.moPremiumsCents?.[i] ?? "0")));
+  const premiumTotal = premiums.reduce((n, p) => n + p, 0n);
+  const qualified = premiumTotal < wholeDollars(taxable) ? premiumTotal : wholeDollars(taxable);
+  const firstPremium = premiumTotal
+    ? ratio(qualified, premiums[0]!, premiumTotal * 100n) * 100n
+    : 0n;
+  const moAgis = members.map(
+    (m, i) =>
+      wholeDollars(m.agi) -
+      m.moBusinessSubtraction -
+      (i === 0 ? firstPremium : qualified - firstPremium),
+  );
   add(
     moAgis.some((a) => a < 0n),
     "Negative Missouri member income needs separate spouse allocation treatment.",
@@ -558,7 +639,10 @@ export function taxProjection(
   const moExemption = head ? 140000n : 0n;
   const firstShare = moAgi > 0n ? ratio(positive(moAgis[0] ?? 0n), 100n, moAgi) : 100n;
   function missouri(incomeTax: bigint) {
-    const federalDeduction = missouriFederalDeduction(moAgi, incomeTax, joint);
+    // MO-1040 lines 9-11 remove Schedule 2 line 3 and add it back.
+    // Line 9 subtracts EIC and net PTC. It does not subtract ACTC.
+    const base = positive(incomeTax - eic.amount - netPremium);
+    const federalDeduction = missouriFederalDeduction(moAgi, base, joint);
     const moTaxable = positive(moAgi - standard - moExemption - federalDeduction);
     const moMembers = members.map((m, i) => {
       const percent = joint ? (i === 0 ? firstShare : 100n - firstShare) : 100n;
@@ -571,11 +655,26 @@ export function taxProjection(
         taxCents: missouriRateTax(allocated).toString(),
       };
     });
-    const moTax = moMembers.reduce((n, m) => n + BigInt(m.taxCents), 0n);
-    return { federalDeduction, moTaxable, moMembers, moTax };
+    const moBefore = moMembers.reduce((n, m) => n + BigInt(m.taxCents), 0n);
+    const workingFamily = workingFamilyCredit(eic.amount, eic.investment ?? 0n, moBefore);
+    return {
+      federalDeduction,
+      moTaxable,
+      moMembers,
+      moBefore,
+      workingFamily,
+      moTax: moBefore - (workingFamily ?? 0n),
+    };
   }
-  const { federalDeduction, moTaxable, moMembers, moTax } = missouri(federalIncomeTax);
-  const moChange = moTax - missouri(beforeCredits).moTax;
+  const { federalDeduction, moTaxable, moMembers, moBefore, workingFamily, moTax } =
+    missouri(federalIncomeTax);
+  const baseline = missouri(capacity);
+  add(
+    workingFamily === null || baseline.workingFamily === null,
+    "At exactly $4,500 of investment income Missouri guidance differs. Confirm Working Family credit eligibility separately.",
+  );
+  const moChange = moTax - baseline.moTax;
+  const baselineExcluded = exclude ? refundablePortion(eic.amount, 0n, capacity + seTax) : 0n;
   const payments = snapshot.payments.filter((p) => p.status !== "excluded");
   for (const p of payments) {
     add(
@@ -613,16 +712,25 @@ export function taxProjection(
     qbiDeductionCents: qbiAmount.toString(),
     federalTaxableCents: taxable.toString(),
     federalIncomeTaxBeforeCreditsCents: beforeCredits.toString(),
+    excessAdvanceCents: repayment.toString(),
     dependentCreditCents: creditUsed.toString(),
+    netPremiumCreditCents: netPremium.toString(),
+    earnedIncomeCreditCents: eic.amount.toString(),
+    additionalChildCreditCents: additional.toString(),
+    schedule3aExclusionCents: excluded.toString(),
+    refundableCreditsCents: refundable.toString(),
     federalIncomeTaxCents: federalIncomeTax.toString(),
-    federalTaxCents: (federalIncomeTax + seTax).toString(),
+    federalTaxCents: totalTax.toString(),
     federalPaidCents: paid("federal").toString(),
-    federalBalanceCents: (federalIncomeTax + seTax - paid("federal")).toString(),
+    federalBalanceCents: (totalTax - refundable - paid("federal")).toString(),
     missouriAgiCents: moAgi.toString(),
     missouriBusinessSubtractionCents: sum((m) => m.moBusinessSubtraction).toString(),
     missouriFederalDeductionCents: federalDeduction.toString(),
     missouriAdditionalExemptionCents: moExemption.toString(),
     missouriTaxableCents: moTaxable.toString(),
+    missouriPremiumSubtractionCents: qualified.toString(),
+    missouriTaxBeforeCreditsCents: moBefore.toString(),
+    workingFamilyCreditCents: (workingFamily ?? 0n).toString(),
     missouriTaxCents: moTax.toString(),
     missouriPaidCents: paid("missouri").toString(),
     missouriBalanceCents: (moTax - paid("missouri")).toString(),
@@ -636,6 +744,9 @@ export function taxProjection(
     yearId,
     rulePack: PROJECTION_RULES,
     contextFingerprint: context,
+    // Rental treatment is decided in the form. Keep the EIC questions
+    // available when earned income alone leaves room for a credit.
+    showEicReview: possibleEic(joint, rows, earned, 0n),
     status: issues.length ? "blocked" : "estimate",
     issues,
     scope:
@@ -648,6 +759,18 @@ export function taxProjection(
     reconciliation: reconciliationCoverage(state, year.year),
     // No partial liability or balances escape when any unsupported or unresolved input exists.
     totals: issues.length ? null : totals,
+    marketplace: issues.length ? null : premium,
+    refundable: issues.length
+      ? null
+      : {
+          earnedCents: earned.toString(),
+          eicChildren: eic.children,
+          investmentCents: eic.investment?.toString() ?? null,
+          additionalLimitCents: credits.possibleAdditional!.toString(),
+          earningsAllowanceCents: actc.regular!.toString(),
+          payrollAlternativeCents: actc.needsPayroll ? alternative.toString() : null,
+          refundedPortionCents: portion.toString(),
+        },
     dependentCredits:
       issues.length || !counts || !(counts.children + counts.others)
         ? null
@@ -657,9 +780,15 @@ export function taxProjection(
             otherMaximumCents: credits.other.toString(),
             phaseoutCents: credits.reduction.toString(),
             afterPhaseoutCents: credits.available.toString(),
-            unusedCents: credits.remainder!.toString(),
+            unusedCents: (credits.remainder! - additional).toString(),
             missouriTaxChangeCents: moChange.toString(),
-            combinedReductionCents: (creditUsed - moChange).toString(),
+            combinedReductionCents: (
+              creditUsed +
+              additional -
+              excluded +
+              baselineExcluded -
+              moChange
+            ).toString(),
           },
     members: issues.length
       ? []

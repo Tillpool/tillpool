@@ -175,12 +175,60 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("Reviewed allowed credit").fill("120");
         await control("Paid per month").first().fill("25.55");
         await panel.locator(".hp-help").getByText("$120.00", { exact: true }).waitFor();
+        const scenario = control("Credit scenario · Renewal · months 1–3");
+        await scenario.selectOption("eligible");
+        await panel.getByText(/Check Form 1095-A columns/).waitFor();
+        await control("A · Enrollment premium").fill("510");
+        await control("B · Silver benchmark").fill("600");
+        await panel.getByText("$96.00", { exact: true }).waitFor();
+        await scenario.selectOption("ineligible");
+        await panel
+          .locator(".hp-help .hp-metrics")
+          .getByText("$480.00", { exact: true })
+          .last()
+          .waitFor();
+        await scenario.selectOption("eligible");
+        assert.equal(await control("Reviewed allowed credit").inputValue(), "120");
+        await panel.locator("summary").filter({ hasText: "Form 8962" }).click();
+        await panel
+          .locator(".hp-help")
+          .getByText(/283% of poverty/)
+          .scrollIntoViewIfNeeded();
+        await screen("credit");
         await panel.locator("summary").filter({ hasText: "Coverage by month" }).click();
         const calendar = panel.locator(".hp-calendar");
         assert.equal(await calendar.count(), 12);
         assert.match(await calendar.nth(2).innerText(), /25.55/);
         assert.doesNotMatch(await calendar.nth(3).innerText(), /25.55/);
         await narrow();
+        await tab("Compare");
+        await panel
+          .locator("summary")
+          .filter({ hasText: "Compare 2026 Marketplace credits" })
+          .click();
+        await scenario.selectOption("eligible");
+        await control("Claim Sample?").selectOption("no");
+        const table = panel.getByRole("table", { name: "Marketplace credit comparison" });
+        await table.getByText("$96.00", { exact: true }).waitFor();
+        await table.getByText("$174.00", { exact: true }).waitFor();
+        await narrow();
+        await panel
+          .locator("summary")
+          .filter({ hasText: "Estimate 2026 earned income credits" })
+          .click();
+        await control("Qualifying children for EIC").selectOption("3");
+        await control("Annual EIC earnings").fill("60000");
+        await control("EIC investment income").fill("0");
+        await control("Remaining Missouri tax").fill("90");
+        await panel.getByText("$621.00", { exact: true }).waitFor();
+        await panel.getByText("$90.00", { exact: true }).waitFor();
+        await control("EIC investment income").fill("4500");
+        await panel.getByText(/Missouri guidance differs/).waitFor();
+        await narrow();
+        await click("Reset comparison");
+        assert.equal(await scenario.inputValue(), "");
+        assert.equal(await control("Annual EIC earnings").inputValue(), "");
+        await tab("Coverage");
         await click("Discard draft");
         await tab("Compare");
         await control("Claim Sample?").selectOption("no");

@@ -890,3 +890,249 @@ test("a voided support allocation blocks the claim even after a new scope review
     /unavailable/,
   );
 });
+
+const marketplace = {
+  ...newCoverage("annual-policy"),
+  kind: "marketplace" as const,
+  status: "enrolled" as const,
+  label: "Private plan alias",
+  person: "person-1",
+  premium: "410",
+  benchmark: "400",
+  advance: "325",
+  paid: "85",
+  allowed: "89",
+};
+const credited = ["ctc-1", "eic-eligible", "eic-count-1", "ptc-eligible-1", "refund-receive"];
+function annualCase(advance = "325") {
+  return planned(
+    wage(fixture(), "3172500", "person-1", {
+      federalWithholdingCents: "35000",
+      missouriWithholdingCents: "11000",
+    }),
+    [dependent("hidden-nickname", { files: "no" })],
+    { agi: "84000", additions: "0", coverage: [{ ...marketplace, advance }] },
+  );
+}
+test("annual workpaper income reconciles advances before Schedule 8812 and keeps payments separate", async () => {
+  const base = annualCase();
+  const s = confirmed(base, credited);
+  const result = taxProjection(s, "year", now);
+  assert.equal(result.status, "estimate", result.issues.join());
+  const t = result.totals!;
+  assert.equal(result.marketplace?.magiCents, "3172500");
+  assert.equal(result.marketplace?.percent, 150);
+  assert.equal(result.marketplace?.allowedCents, "347100");
+  assert.equal(t.excessAdvanceCents, "42900");
+  assert.equal(t.netPremiumCreditCents, "0");
+  assert.equal(t.federalIncomeTaxBeforeCreditsCents, "162700");
+  assert.equal(t.dependentCreditCents, "205600");
+  assert.equal(t.federalTaxCents, "0");
+  assert.equal(t.additionalChildCreditCents, "14400");
+  assert.equal(t.earnedIncomeCreditCents, "317500");
+  assert.equal(t.refundableCreditsCents, "331900");
+  assert.equal(t.federalPaidCents, "35000");
+  assert.equal(t.federalBalanceCents, "-366900");
+  assert.equal(t.missouriTaxBeforeCreditsCents, "55400");
+  assert.equal(t.workingFamilyCreditCents, "55400");
+  assert.equal(t.missouriTaxCents, "0");
+  assert.equal(t.missouriBalanceCents, "-11000");
+  assert.equal(result.dependentCredits?.combinedReductionCents, "220000");
+  assert.equal(result.dependentCredits?.unusedCents, "0");
+  assert.doesNotMatch(JSON.stringify(result), /hidden-nickname|Private plan alias|annual-policy/);
+  assert.deepEqual(s.entries, base.entries);
+  const restored = await decryptBackup(
+    await encryptBackup(s, "review-credit-recovery"),
+    "review-credit-recovery",
+  );
+  assert.deepEqual(taxProjection(restored, "year", now), result);
+});
+test("net PTC survives the Schedule 3-A exclusion and never changes withholding or the Part I limit", () => {
+  const base = annualCase("200");
+  const run = (outcome: string) =>
+    taxProjection(confirmed(base, [...credited.slice(0, -1), outcome]), "year", now);
+  const result = run("refund-exclude"),
+    t = result.totals!;
+  assert.equal(t.netPremiumCreditCents, "107100");
+  assert.equal(t.excessAdvanceCents, "0");
+  assert.equal(t.dependentCreditCents, "162700");
+  assert.equal(t.additionalChildCreditCents, "57300");
+  assert.equal(t.schedule3aExclusionCents, "374800");
+  assert.equal(t.refundableCreditsCents, "107100");
+  assert.equal(t.federalBalanceCents, "-142100");
+  assert.equal(result.dependentCredits?.combinedReductionCents, "0");
+  const full = run("refund-receive").totals!;
+  assert.equal(full.federalBalanceCents, "-516900");
+  assert.equal(full.workingFamilyCreditCents, t.workingFamilyCreditCents);
+  const ineligible = taxProjection(
+    confirmed(
+      base,
+      credited.map((c) => (c === "ptc-eligible-1" ? "ptc-ineligible-1" : c)),
+    ),
+    "year",
+    now,
+  );
+  assert.equal(ineligible.marketplace?.allowedCents, "0");
+  assert.equal(ineligible.totals?.excessAdvanceCents, "240000");
+  assert.equal(ineligible.totals?.additionalChildCreditCents, "0");
+  assert.equal(ineligible.totals?.federalTaxCents, "182700");
+});
+test("reviewed unclaimed EIC child, passive rent, federal and state limits remain independent", () => {
+  const base = planned(activity(wage(fixture(), "3172500"), "rental", "2000000"), [
+    dependent("not-claimed", { claim: "no", own: "80000", age: "21", student: "yes" }),
+  ]);
+  function run(allowed: string, choice = "passive-1") {
+    const first = review(
+      confirmed(base, ["eic-eligible", "eic-count-1", "refund-receive", choice]),
+    );
+    first.activities[0]!.allowedRentalCents = allowed;
+    return taxProjection(ready(base, { ...first, beforeVersion: null }), "year", now);
+  }
+  const r = run("100000");
+  assert.equal(r.refundable?.eicChildren, 1);
+  assert.equal(r.refundable?.investmentCents, "100000");
+  assert.equal(r.refundable?.earnedCents, "3172500");
+  assert.equal(r.dependentCredits, null);
+  assert.equal(r.totals?.earnedIncomeCreditCents, "301500");
+  assert.equal(r.totals?.missouriFederalDeductionCents, "0");
+  assert.equal(r.totals?.workingFamilyCreditCents, "60100");
+  assert.equal(run("450000").totals, null);
+  assert.match(run("450000").issues.join(), /\$4,500/);
+  assert.equal(run("450001").totals?.workingFamilyCreditCents, "0");
+  assert.equal(run("450001", "nonpassive-1").refundable?.investmentCents, "0");
+  assert.ok(Number(run("1220000").totals?.earnedIncomeCreditCents) > 0);
+  assert.equal(run("1220001").totals?.earnedIncomeCreditCents, "0");
+  assert.equal(run("1220001").totals?.workingFamilyCreditCents, "0");
+  assert.equal(run("-100000").totals?.earnedIncomeCreditCents, "317500");
+  assert.equal(run("-100000").refundable?.investmentCents, "0");
+  assert.equal(
+    taxProjection(confirmed(base, ["eic-eligible", "eic-count-1", "refund-receive"]), "year", now)
+      .totals,
+    null,
+  );
+});
+test("sufficient total tax leaves no 3-A adjustment, and the Missouri federal deduction subtracts only EIC and net PTC", () => {
+  const base = planned(wage(fixture(), "4200000"), [dependent("unclaimed", { claim: "no" })], {
+    additions: "0",
+    coverage: [{ ...marketplace, advance: "50" }],
+  });
+  const r = taxProjection(
+    confirmed(base, ["eic-eligible", "eic-count-1", "ptc-eligible-1"]),
+    "year",
+    now,
+  );
+  assert.equal(r.status, "estimate", r.issues.join());
+  assert.equal(r.totals?.earnedIncomeCreditCents, "152900");
+  assert.equal(r.totals?.federalTaxCents, "286000");
+  assert.equal(r.totals?.netPremiumCreditCents, "42400");
+  assert.equal(r.totals?.missouriFederalDeductionCents, "22700");
+  assert.equal(r.refundable?.refundedPortionCents, "0");
+});
+test("earnings omit rentals, include ordinary business income after half SE and support childless EIC", () => {
+  const s = activity(wage(fixture(), "1000000"), "business", "200000");
+  const r = taxProjection(confirmed(s, ["eic-eligible", "refund-receive"]), "year", now);
+  assert.equal(r.refundable?.earnedCents, "1185870");
+  assert.equal(r.totals?.earnedIncomeCreditCents, "58600");
+  assert.equal(r.totals?.selfEmploymentTaxCents, "28259");
+  assert.equal(r.totals?.federalBalanceCents, "-30341");
+  assert.equal(
+    taxProjection(confirmed(s, ["eic-ineligible"]), "year", now).totals?.earnedIncomeCreditCents,
+    "0",
+  );
+});
+test("three-child payroll alternative combines both filers and subtracts EIC before the limit", () => {
+  const s = planned(
+    wage(
+      wage(fixture(true), "150000", "person-1", {
+        socialSecurityWithholdingCents: "9300",
+        medicareWithholdingCents: "2175",
+      }),
+      "100000",
+      "person-2",
+      { socialSecurityWithholdingCents: "6200", medicareWithholdingCents: "1450" },
+    ),
+    ["one", "two", "three"].map((k) => dependent(k)),
+  );
+  const common = ["ctc-1", "ctc-2", "ctc-3", "refund-receive"];
+  const run = (options: string[]) =>
+    taxProjection(confirmed(s, [...common, ...options]), "year", now);
+  const r = run(["eic-ineligible"]);
+  assert.equal(r.refundable?.payrollAlternativeCents, "19125");
+  assert.equal(r.totals?.additionalChildCreditCents, "19125");
+  assert.equal(r.dependentCredits?.unusedCents, "640875");
+  const withEic = run(["eic-eligible", "eic-count-1", "eic-count-2", "eic-count-3"]);
+  assert.equal(withEic.refundable?.payrollAlternativeCents, "0");
+  assert.equal(withEic.totals?.additionalChildCreditCents, "0");
+});
+test("Form 5695 caps reviewed premiums at taxable income and allocates across joint filers", () => {
+  const s = wage(wage(fixture(true), "1800000"), "1800000", "person-2");
+  const r = taxProjection(ready(s, { moPremiumsCents: ["300000", "100000"] }), "year", now);
+  assert.equal(r.totals?.missouriPremiumSubtractionCents, "380000");
+  assert.equal(r.totals?.missouriAgiCents, "3220000");
+  assert.deepEqual(
+    r.missouriMembers.map((m) => m.agiCents),
+    ["1515000", "1705000"],
+  );
+  for (const moPremiumsCents of [[], ["0"], ["-1", "0"], ["", "0"], ["2.50", "0"]])
+    assert.throws(() => ready(s, { moPremiumsCents }));
+});
+test("missing credit and coverage reviews, known conflicts and source corrections withhold all new results", () => {
+  const s = annualCase();
+  const blocked = (state: State) => {
+    const r = taxProjection(state, "year", now);
+    assert.equal(r.status, "blocked");
+    for (const part of [r.totals, r.marketplace, r.refundable, r.dependentCredits])
+      assert.equal(part, null);
+    assert.deepEqual(r.members, []);
+    assert.deepEqual(r.missouriMembers, []);
+    return r.issues.join();
+  };
+  for (const key of credited)
+    blocked(
+      confirmed(
+        s,
+        credited.filter((c) => c !== key),
+      ),
+    );
+  blocked(confirmed(s, ["odc-1", ...credited.slice(1)]));
+  const reviewed = confirmed(s, credited);
+  const p = currentPlan(s, 2026)!.plan;
+  const ambiguous = planned(s, p.people, { coverage: p.coverage, additions: "55" });
+  assert.match(blocked(confirmed(ambiguous, credited)), /filer Marketplace additions/);
+  const changed = planned(reviewed, p.people, {
+    additions: "0",
+    coverage: [{ ...marketplace, advance: "9" }],
+  });
+  assert.match(blocked(changed), /sources changed/);
+  for (const coverage of [
+    [{ ...marketplace, person: "person-2" }],
+    [
+      marketplace,
+      { ...newCoverage("offer"), label: "Offer", person: "person-1", status: "enrolled" as const },
+    ],
+    [{ ...marketplace, benchmark: "" }],
+  ])
+    blocked(confirmed(planned(s, p.people, { coverage, additions: "0" }), credited));
+  for (const invalid of [
+    "passive-1",
+    "ptc-eligible-2",
+    "ptc-ineligible-1",
+    "eic-ineligible",
+    "eic-omit-1",
+    "refund-exclude",
+    "eic-count-2",
+    "eic-count-01",
+  ])
+    assert.throws(() => confirmed(s, [...credited, invalid]), /scope confirmations/);
+  const old = planned(wage(fixture(), "7000000"), [dependent("history")]);
+  const historical = ready(old, {
+    ...review(confirmed(old, ["ctc-1"])),
+    beforeVersion: null,
+    ruleVersion: "US-MO-2026.3",
+  });
+  validateState(historical);
+  assert.match(blocked(historical), /rules changed/);
+  assert.equal(taxProjection(confirmed(historical, ["ctc-1"]), "year", now).status, "estimate");
+  assert.throws(() => ready(old, { ruleVersion: "US-MO-2026.3", moPremiumsCents: ["0"] }));
+  assert.throws(() => ready(old, { ruleVersion: "US-MO-2026.3", checks: ["eic-eligible"] }));
+});

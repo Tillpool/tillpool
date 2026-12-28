@@ -20,7 +20,8 @@ Open **Preview a summary without names** before downloading a separate text
 summary. It includes financial figures and review topics, including unsaved
 edits. It omits aliases, source IDs and transaction descriptions. The usual tax
 handoff includes a reminder and excludes the private worksheet. A reviewed tax projection can include aggregate
-credit counts and amounts and confirmation codes by list position.
+credit counts, coverage periods and amounts, household income and confirmation
+codes by list position. Keep all copies private.
 
 For a longer scenario, save the people and coverage you want to use and open
 [Support forecast](support-forecast.md). It uses saved aliases and lets you
@@ -93,8 +94,15 @@ review enrolled premiums. The timeline shows only entered periods.
 - For enrolled Marketplace policies, compare Form 1095-A advances with an
   independently reviewed allowed monthly amount. Positive differences suggest
   potential repayment. Replace corrected periods in place. Overlapping enrolled
-  Marketplace periods withhold combined amounts. Tillpool does not calculate
-  the allowed credit, allocate shared policies or file Form 8962.
+  Marketplace periods withhold combined amounts.
+- For **2026**, enter Form 1095-A columns A, B and C per month. Split at
+  changes in amounts or eligibility. Use **Estimate the 2026 premium tax
+  credit** to choose eligibility assumptions and open the calculation.
+  Compare additional credit with excess to repay and check the 400% income
+  limit. Manual amounts stay separate. Temporary decisions clear on leaving
+  the tab. The [annual projection](tax-preparation.md#marketplace-and-refundable-credits)
+  requires a separate review against tax workpapers. Shared allocations,
+  exceptions and filing remain outside the tool.
 - **Compare** temporarily changes assumed claims and shows the effect of new
   costs, contributions and lost pay from the selected month through December.
   Available savings divided by a constant positive monthly draw gives whole
@@ -125,6 +133,21 @@ Marketplace or earned income credit review blocks an annual balance.
   can leave the usable total unchanged. **Reset comparison** or leaving the
   tab clears the trial. The illustration is excluded from exports, cash forecasts
   and annual tax balances.
+
+Open **Compare 2026 Marketplace credits** with at least one active person
+and enrolled coverage. Change a claim above it to see how the tax family,
+household income, income limit and reconciliation change. Use one set of
+coverage assumptions only when the insured group and benchmark stay the same.
+A claim change that moves someone covered outside the tax family needs a
+separate allocation review.
+
+**Estimate 2026 earned income credits** works before annual workpapers are
+complete. Enter a separately reviewed child count, earnings and investment
+income. Use the filer AGI under Income. Enter remaining Missouri tax before
+payments to estimate the Working Family credit when eligible. Changing a
+claim alone does not change the EIC count. These comparisons never stack
+automatically. A repayment can change the child credit limit and a Schedule
+3-A exclusion can change the refunded amount.
 
 See the [dependency research](../research/2026-12-28-dependents.md),
 [coverage rules and sources](../research/2026-12-28-health-coverage.md),

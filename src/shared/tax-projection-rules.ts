@@ -1,10 +1,64 @@
 /** Annual planning rules, not return tax tables or an installment/penalty engine. */
 export const PROJECTION_RULES = {
-  id: "US-MO-2026.3",
+  id: "US-MO-2026.4",
   year: 2026,
   reviewed: "2026-12-28",
-  status: "2026 annual planning; final return interviews and forms not certified",
+  status: "2026 planning with provisional Form 8962 instructions and draft Schedule 3-A",
   sources: [
+    {
+      title: "IRS Form 1040 (2026), lines 16–33",
+      url: "https://www.irs.gov/pub/irs-pdf/f1040.pdf",
+      sha256: "b9c7d6f6027374fdd5dc4688bd9c8b1098084fabe719910aa2607c8e897ee2ef",
+    },
+    {
+      title: "IRS Schedule 2 (2026), excess advances",
+      url: "https://www.irs.gov/pub/irs-pdf/f1040s2.pdf",
+      sha256: "f77ecdf5d4cd5096e544e4f93c3263bbb0bd444f4dc20b08c627b6d01190ae88",
+    },
+    {
+      title: "IRS Schedule 3 (2026), net premium tax credit",
+      url: "https://www.irs.gov/pub/irs-pdf/f1040s3.pdf",
+      sha256: "86c6d0c15c80a287c61cbc01fa9c15690aaa4bec6f4d5a918eef2c3b1703f92c",
+    },
+    {
+      title: "IRS Schedule 3-A (2026 draft), refunded portion",
+      url: "https://www.irs.gov/pub/irs-dft/f1040s3a--dft.pdf",
+      sha256: "787e1ae1eaa3e23a184074d0f437f6b2a8fe3f01290f366201f14eeecc82b8db",
+    },
+    {
+      title: "IRS Schedule 8812 instructions (2026), credit limit and earnings",
+      url: "https://www.irs.gov/pub/irs-pdf/i1040s8.pdf",
+      sha256: "8be36c33bc2a1607e5cbf6665d41e6cba1e83927b4c903490c31725166009105",
+    },
+    {
+      title: "IRS Form 8962 (2026), premium tax credit reconciliation",
+      url: "https://www.irs.gov/pub/irs-pdf/f8962.pdf",
+      sha256: "19388aeb13202fbffcc118935845fdf8d5499d17e832a4476997e65a3a8cca53",
+    },
+    {
+      title: "IRS Form 8962 instructions (2026 draft), Tables 1-1 and 2",
+      url: "https://www.irs.gov/pub/irs-dft/i8962--dft.pdf",
+      sha256: "06eb732540186302b2146e0ac61d86e39e4c9d28dc8b05969043e940797459fe",
+    },
+    {
+      title: "IRS Revenue Procedure 2025-25, 2026 applicable percentages",
+      url: "https://www.irs.gov/pub/irs-drop/rp-25-25.pdf",
+      sha256: "ba950034c6d6d7f6ca70b9dc94754d923acc34f3d5646593fd12340fb6b67697",
+    },
+    { title: "26 USC §32, earned income credit", url: "https://uscode.house.gov/us/usc/t26/s32/" },
+    {
+      title: "Missouri Working Family Tax Credit (2026), lines 1–10",
+      url: "https://dor.mo.gov/forms/MO-WFTC_2026.pdf",
+      sha256: "89d5b0557cbff582e064b36f94e4fef11b1407d29a76b2d0de1461e11e87d1ec",
+    },
+    {
+      title: "Missouri Working Family Tax Credit FAQ, investment limit",
+      url: "https://dor.mo.gov/faq/taxation/individual/missouri-working-family-tax-credit.html",
+    },
+    {
+      title: "RSMo 143.177, Working Family credit",
+      url: "https://www.revisor.mo.gov/main/OneSection.aspx?section=143.177",
+    },
     {
       title: "IRS Net Investment Income Tax, rental income and MAGI thresholds (unsupported gate)",
       url: "https://www.irs.gov/individuals/net-investment-income-tax",
@@ -39,7 +93,7 @@ export const PROJECTION_RULES = {
       url: "https://revisor.mo.gov/main/OneSection.aspx?section=143.022",
     },
     {
-      title: "Missouri MO-1040 instructions (2026), lines 9–21 and tax chart",
+      title: "Missouri MO-1040 instructions (2026), lines 9–21, MO-A, Form 5695 and tax chart",
       url: "https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf",
       sha256: "2c5cdf7d47b740dd3423c735e375271bd19ce744647d8aa8204eab4151bf84b8",
     },
@@ -61,9 +115,14 @@ export const PROJECTION_RULES = {
       url: "https://uscode.house.gov/us/usc/t26/s2/",
     },
     {
-      title: "IRS Publication 596 (2026), earned income credit screening",
+      title: "IRS Publication 596 (2026), earned income table and investment worksheet",
       url: "https://www.irs.gov/pub/irs-prior/p596--2026.pdf",
       sha256: "b849a1a05a4f99dc45923eb490a7ef70badc6f58024b9fb5be9f4ef68e52fa22",
+    },
+    {
+      title: "IRS Publication 596 (2024), Missouri investment income cross-check",
+      url: "https://www.irs.gov/pub/irs-prior/p596--2024.pdf",
+      sha256: "e422d1fa90fe8b6eef48b6b2b474dc7081f7d092f932bec0b93e5cfb77ba00e6",
     },
     {
       title: "IRS refundable credit and Schedule 3-A review",
@@ -75,7 +134,7 @@ export const PROJECTION_RULES = {
     },
   ],
   rounding:
-    "All source values retain cents. Rate products round half up to cents. The combined child and other dependent credit phaseout rounds positive excess income up to each $1,000. Missouri AGI, deductions and allocated taxable income round half up to dollars; spouse shares round to whole percentages, totaling 100%. Missouri chart tax rounds to dollars. Federal annual rate schedules are used, not filing tax tables. Differences from filing software are expected.",
+    "All source values retain cents. Rate products round half up to cents. The combined child and other dependent credit phaseout rounds positive excess income up to each $1,000. Missouri AGI, deductions and allocated taxable income round half up to dollars; spouse shares round to whole percentages, totaling 100%. Missouri chart tax rounds to dollars. Federal income tax uses rate schedules. EIC uses the published $50 bands. Form 8962 checks the 400% cutoff before truncation, then rounds annual and monthly contributions to whole dollars. Missouri premium shares use exact proportions with whole-dollar allocations. Differences from filing software are expected.",
 } as const;
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 export const positive = (n: bigint) => (n > 0n ? n : 0n);

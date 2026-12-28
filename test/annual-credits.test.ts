@@ -162,3 +162,25 @@ test("required-filer dependent income and addbacks change Form 8962, missing fac
   p.year = 2027;
   assert.equal(run().detail, null);
 });
+
+test("a linked person cannot be counted twice or moved outside the tax family by a trial claim", () => {
+  const p = policy(),
+    c = p.coverage[0]!;
+  p.people = [{ ...newDependent("dependent"), member: "person-3", claim: "yes", files: "no" }];
+  c.person = "person-3";
+  const run = () => marketplaceReconciliation(p, 3130000n, ["eligible"]);
+  assert.equal(run().detail?.incomeCeilingCents, "8460000");
+  assert.equal(run().detail?.roomToCeilingCents, "5330000");
+  p.coverage.push({
+    ...newCoverage("other"),
+    person: "dependent",
+    kind: "medicaid",
+    status: "enrolled",
+  });
+  assert.match(run().issues.join(), /overlaps/);
+  p.coverage[1]!.status = "declined";
+  p.people[0]!.claim = "no";
+  assert.match(run().issues.join(), /outside this tax family/);
+  c.status = "declined";
+  assert.match(run().issues.join(), /declined/);
+});

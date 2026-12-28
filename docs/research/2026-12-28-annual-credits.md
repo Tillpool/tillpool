@@ -71,7 +71,19 @@ cases where the state reference to [January 2021 law](https://www.revisor.mo.gov
 and the form's use of current EIC agree. The [state FAQ](https://dor.mo.gov/faq/taxation/individual/missouri-working-family-tax-credit.html)
 and form differ at exactly $4,500 of investment income. Leave affected
 balances open there. Other state credits and separate health premium
-deductions require their own review.
+deductions require their own review. For Schedule E, Missouri specifies
+[the 2024 investment worksheet](https://www.irs.gov/pub/irs-prior/p596--2024.pdf).
+Both worksheet versions include net positive passive income on line 13 and
+exclude amounts already counted as earned. The ordinary model allows no
+other investment sources.
+
+For [MO-A line 13 and Form 5695](https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf),
+use reviewed after-tax premiums per filer. Cap the sum at federal taxable
+income and apportion that amount by the filers’ shares. Round the first
+allocation to dollars and assign the remainder to the second filer. The
+standard deduction scope excludes federal itemized premium adjustments.
+Keep Social Security premium withholding, self-employed health deductions
+and complex allocations in separate review.
 
 ## Reproducible cross-checks
 

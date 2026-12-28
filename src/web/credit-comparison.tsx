@@ -1,9 +1,20 @@
 import { useState } from "react";
 import { claimRows, creditIllustration } from "../shared/dependent-credits.js";
-import { incomeTotal, type HouseholdPlan, type SupportSources } from "../shared/household-plan.js";
+import {
+  eicIncomeLimit,
+  earnedIncomeCredit,
+  workingFamilyCredit,
+} from "../shared/earned-income.js";
+import { wholeDollars } from "../shared/tax-projection-rules.js";
+import {
+  amount,
+  incomeTotal,
+  type HouseholdPlan,
+  type SupportSources,
+} from "../shared/household-plan.js";
 import { money } from "../shared/money.js";
 import { ChildIdentification } from "./child-identification.js";
-import { External, fields } from "./plan-fields.js";
+import { External, fields, Metric } from "./plan-fields.js";
 
 const empty = { capacity: "", earned: "", alternative: "" };
 const usd = (v: bigint | null | undefined) => (v == null ? "—" : money(v));
@@ -157,6 +168,87 @@ export function CreditComparison({
         projections.
       </p>
       <External to="https://www.irs.gov/pub/irs-pdf/f1040s8.pdf">Open IRS Schedule 8812</External>
+    </details>
+  );
+}
+
+// EIC qualification can differ from both the plan and trial claim lists.
+// Keep the worksheet usable with reviewed amounts before annual books close.
+export function EarnedCreditScenario({ plan }: { plan: HouseholdPlan }) {
+  const [values, setValues] = useState({
+    children: "",
+    earnings: "",
+    investment: "",
+    remaining: "",
+  });
+  const { input, pick } = fields(values, (patch) => setValues({ ...values, ...patch }));
+  const agi = incomeTotal(plan),
+    earned = amount(values.earnings),
+    investment = amount(values.investment),
+    remaining = amount(values.remaining);
+  const joint = plan.filers === "2",
+    count = Number(values.children);
+  const eic =
+    plan.filers && values.children && agi !== null && earned !== null && investment !== null
+      ? earnedIncomeCredit(joint, count, earned, agi, investment)
+      : null;
+  const stateCredit =
+    eic !== null && remaining !== null && investment !== null
+      ? workingFamilyCredit(eic, investment, wholeDollars(remaining))
+      : null;
+  return (
+    <details className="hp-detail">
+      <summary>Estimate 2026 earned income credits</summary>
+      <p>
+        Use the filer count and AGI under Income. Assume eligible single, head of household or joint
+        filers aged 25–64, timely work-valid SSNs, and the same qualifying credit under Missouri
+        rules. Review{" "}
+        <External to="https://www.irs.gov/pub/irs-prior/p596--2026.pdf">Publication 596</External>{" "}
+        before choosing children. A change in who you claim above does not automatically change EIC.
+      </p>
+      <div className="hp-grid">
+        {pick("children", "Qualifying children for EIC", {
+          "": "Choose a count",
+          "0": "None",
+          "1": "One",
+          "2": "Two",
+          "3": "Three or more",
+        })}
+        {input(
+          "earnings",
+          "Annual EIC earnings",
+          "Ordinary wages plus business profit less half SE tax. Exclude rental income.",
+        )}
+        {input(
+          "investment",
+          "EIC investment income",
+          "Use the reviewed Worksheet 1 total, including net passive income. Enter zero for none.",
+        )}
+        {input(
+          "remaining",
+          "Remaining Missouri tax",
+          "Optional. Use MO-WFTC line 9 before payments.",
+        )}
+      </div>
+      <div className="hp-totals" role="status">
+        <Metric name="Filer AGI" value={usd(agi)} />
+        <Metric
+          name="Earned income and AGI must each be below"
+          value={plan.filers && values.children ? money(eicIncomeLimit(joint, count)) : "—"}
+        />
+        <Metric name="Federal EIC" value={usd(eic)} />
+        <Metric name="Working Family credit" value={usd(stateCredit)} />
+      </div>
+      {investment === 450000n && !!eic && stateCredit === null && (
+        <p className="hp-warn">
+          Missouri guidance differs at $4,500 of investment income. Review eligibility separately.
+        </p>
+      )}
+      <p>
+        Federal EIC stops above $12,200 of investment income. The state credit has a separate $4,500
+        limit and cannot exceed remaining Missouri tax. This temporary estimate stops before
+        Schedule 3-A. A dash means more information is needed.
+      </p>
     </details>
   );
 }

@@ -40,7 +40,8 @@ import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import { download, Field, PageTitle, today, type Submission } from "./ui.js";
 import { External, fields, Metric } from "./plan-fields.js";
-import { CreditComparison } from "./credit-comparison.js";
+import { PremiumScenario } from "./premium-credit.js";
+import { CreditComparison, EarnedCreditScenario } from "./credit-comparison.js";
 import "./planning.css";
 import "./household-plan.css";
 
@@ -756,8 +757,9 @@ function CoveragePage({ p, edit, state }: Editor) {
           </section>
         );
       })}
+      <PremiumScenario key={p.year} plan={p} />
       <section className="panel hp-help">
-        <h2>Marketplace review</h2>
+        <h2>Marketplace review · manual amounts</h2>
         {totals.count > 0 && (
           <>
             <div className="hp-line">
@@ -765,7 +767,7 @@ function CoveragePage({ p, edit, state }: Editor) {
               <b>{totals.overlap ? "—" : usd(totals.advance)}</b>
             </div>
             <div className="hp-line">
-              <span>Advance less allowed</span>
+              <span>Advance less reviewed credit</span>
               <b>{usd(totals.excess)}</b>
             </div>
             {totals.overlap ? (
@@ -856,8 +858,12 @@ function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) 
         same.
       </p>
       {p.year === 2026 && people.length > 0 && (
-        <CreditComparison key={reset} plan={p} trial={alt} sources={sources} />
+        <>
+          <CreditComparison key={reset} plan={p} trial={alt} sources={sources} />
+          <PremiumScenario key={"premiums-" + reset} plan={p} trial={alt} />
+        </>
       )}
+      {p.year === 2026 && <EarnedCreditScenario key={"eic-" + reset} plan={p} />}
       <div className="hp-divider" />
       <h2>Monthly cash impact</h2>
       <p>

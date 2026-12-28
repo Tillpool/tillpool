@@ -32,6 +32,7 @@ export function marketplaceReconciliation(
   plan: HouseholdPlan,
   agi: bigint | null,
   eligibility: PremiumEligibility[],
+  filers?: string[],
 ) {
   const issues: string[] = [];
   const periods = marketplacePeriods(plan);
@@ -41,6 +42,12 @@ export function marketplaceReconciliation(
     )
   )
     issues.push("Resolve pending or unknown Marketplace enrollment in Household planner.");
+  if (
+    plan.coverage.some(
+      (c) => c.kind === "marketplace" && c.status === "declined" && (amount(c.advance) ?? 0n) > 0n,
+    )
+  )
+    issues.push("Resolve the advance payment on declined Marketplace coverage.");
   if (!periods.length) return { issues, detail: null };
   if (plan.year !== 2026)
     return { issues: ["Marketplace reconciliation supports 2026 only."], detail: null };
@@ -76,6 +83,32 @@ export function marketplaceReconciliation(
     const prefix = "Marketplace period " + (i + 1) + " · ";
     const from = Number(c.from),
       through = Number(c.through);
+    // A linked workspace member and a plan dependent can be the same
+    // covered person. Match both references before checking other coverage.
+    if (c.person) {
+      const dependent = plan.people.find((d) => d.key === c.person || d.member === c.person);
+      const personKeys = new Set([c.person, dependent?.key, dependent?.member].filter(Boolean));
+      if (
+        !filers?.includes(c.person) &&
+        (dependent ? dependent.archived || dependent.claim !== "yes" : !!filers)
+      )
+        issues.push(prefix + "Coverage outside this tax family needs separate allocation review.");
+      if (
+        eligibility[i] === "eligible" &&
+        plan.coverage.some(
+          (other) =>
+            personKeys.has(other.person) &&
+            other.status === "enrolled" &&
+            ["employer", "medicaid", "medicare"].includes(other.kind) &&
+            Number(other.from) <= through &&
+            from <= Number(other.through),
+        )
+      )
+        issues.push(
+          prefix +
+            "Other enrolled coverage overlaps for this person. Review or split those months.",
+        );
+    }
     if (through < from) issues.push(prefix + "Check the coverage dates.");
     for (let m = from; m <= through; m++) {
       if (seen.has(m)) {
@@ -167,6 +200,8 @@ export function marketplaceReconciliation(
       size,
       magiCents: magi.toString(),
       povertyCents: poverty.toString(),
+      incomeCeilingCents: (4n * poverty).toString(),
+      roomToCeilingCents: (4n * poverty - magi).toString(),
       percent,
       basisPoints: rate,
       annualContributionCents: annualContribution?.toString() ?? null,

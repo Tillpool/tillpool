@@ -9,6 +9,8 @@ import { chromium, firefox } from "playwright";
 import { appServer } from "../build/src/server/http.js";
 import { SQLiteStore } from "../build/src/server/store.js";
 import { applyCommand, createState } from "../build/src/shared/domain.js";
+import { blankPlan, newCoverage, newDependent } from "../build/src/shared/household-plan.js";
+import { WAGE_BOXES, taxWageContext } from "../build/src/shared/tax-wages.js";
 import { taxContextVersion } from "../build/src/shared/tax-finance.js";
 import { PROJECTION_CHECKS } from "../build/src/shared/tax-projection.js";
 import { downloadBytes, localWorkspace, readTar, seedBrowser } from "./browser-test-utils.mjs";
@@ -161,6 +163,118 @@ post("tax-year", {
   notes: "Synthetic profile",
   sourceItemId: "",
 });
+const originalYear = state;
+post("tax-wage", {
+  ...Object.fromEntries(WAGE_BOXES.map((b) => [b.key, "0"])),
+  id: "annual-wage",
+  beforeVersion: null,
+  yearId: "year",
+  personId: "person-1",
+  employer: "Example employer",
+  statementReference: "Example",
+  statementKind: "original",
+  status: "reviewed",
+  federalWagesCents: "3172500",
+  missouriWagesCents: "3172500",
+  socialSecurityWagesCents: "3172500",
+  medicareWagesCents: "3172500",
+  federalWithholdingCents: "35000",
+  contextVersion: taxWageContext(state, "year"),
+  sourceItemId: "",
+  sourceFingerprint: "",
+  notes: "Reviewed synthetic form",
+});
+post("household-plan", {
+  ...blankPlan(2026),
+  filers: "1",
+  agi: "84000",
+  additions: "0",
+  people: [
+    {
+      ...newDependent("private-id"),
+      name: "Hidden Student",
+      relation: "child",
+      age: "9",
+      stay: "full",
+      claim: "yes",
+      otherClaim: "no",
+      general: "yes",
+      files: "no",
+      paid: "100",
+      reimbursed: "0",
+      lodging: "0",
+      own: "0",
+      savings: "0",
+      others: "0",
+    },
+  ],
+  coverage: [
+    {
+      ...newCoverage("private-policy"),
+      label: "Hidden Silver",
+      kind: "marketplace",
+      status: "enrolled",
+      person: "person-1",
+      premium: "410",
+      benchmark: "400",
+      advance: "325",
+      paid: "85",
+    },
+  ],
+});
+const creditCase = state;
+state = originalYear;
+
+async function checkAnnualCredits(page, panel, engine, mode) {
+  if (mode === "browser") await seedBrowser(page, creditCase);
+  else {
+    const current = await store.load();
+    await store.restore(creditCase, current.slotId, current.state.revision);
+  }
+  await page.goto(base + (mode === "browser" ? "/local/" : "/") + "?page=taxes&year=2026");
+  await panel.getByRole("button", { name: "Set up projection review", exact: true }).click();
+  const field = (name) => panel.getByLabel(name, { exact: true });
+  for (const check of await panel.locator(".tax-projection-checks input").all())
+    await check.check();
+  await field("Credit ID check · Hidden Student").selectOption("ctc");
+  await field("Period 1 · Hidden Silver · months 1–12").selectOption("ptc-eligible-1");
+  await field("Filer eligibility for EIC").selectOption("eic-eligible");
+  await field("EIC child 1 · Hidden Student").selectOption("eic-count-1");
+  await field("Schedule 3-A outcome").selectOption("refund-receive");
+  await field("Qualified premiums · Alex (USD)").fill("1020");
+  await field("Projection review and source notes").fill(
+    "Reviewed synthetic premiums and eligibility",
+  );
+  await page.setViewportSize({ width: 320, height: 800 });
+  const narrow = async () =>
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await narrow();
+  await panel.getByRole("button", { name: "Save projection review", exact: true }).click();
+  await panel.getByText("−$3,669.00", { exact: true }).waitFor();
+  await panel.locator("summary").filter({ hasText: "Form 8962" }).click();
+  await panel.getByText(/150% of poverty/).waitFor();
+  await narrow();
+  await panel.screenshot({ path: join(evidence, engine + "-" + mode + "-annual-mobile.png") });
+  await page.setViewportSize({ width: 1100, height: 850 });
+  await page.reload();
+  await panel.getByText("−$3,669.00", { exact: true }).waitFor();
+  await panel.screenshot({ path: join(evidence, engine + "-" + mode + "-annual.png") });
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download annual tax archive", exact: true }).click();
+  const files = readTar(await downloadBytes(await pending));
+  const r = JSON.parse(files.get("projection.json"));
+  assert.equal(r.totals.additionalChildCreditCents, "14400");
+  assert.equal(r.totals.earnedIncomeCreditCents, "317500");
+  assert.equal(r.totals.missouriPremiumSubtractionCents, "102000");
+  assert.equal(r.totals.workingFamilyCreditCents, "50600");
+  assert.equal(r.marketplace.repaymentCents, "42900");
+  for (const text of files.values())
+    assert.doesNotMatch(String(text), /Hidden Student|Hidden Silver|private-policy|private-id/);
+  await panel.getByRole("button", { name: "Review projection inputs", exact: true }).click();
+  assert.equal(await field("Schedule 3-A outcome").inputValue(), "");
+  assert.equal(await field("Qualified premiums · Alex (USD)").inputValue(), "1020.00");
+}
+
 for (const kind of ["business", "rental"]) {
   post("tax-activity", {
     id: kind,
@@ -456,9 +570,10 @@ try {
               false,
             );
           }
+          await checkAnnualCredits(page, panel, engine, mode);
           assert.deepEqual(errors, []);
           console.log(
-            `${engine} ${browser.version()} ${mode}: projection scope, exact estimate, dependent review, credit comparison, exports, reload, narrow layout and stale draft passed`,
+            `${engine} ${browser.version()} ${mode}: projection scope, exact estimate, dependent review, credit comparison, Form 8962, EIC, ACTC, Missouri credits, exports, reload, narrow layout and stale draft passed`,
           );
         } finally {
           await context.close();

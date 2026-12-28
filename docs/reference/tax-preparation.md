@@ -362,7 +362,7 @@ zero. The app does not determine rental loss allowances, depreciation or QBI
 eligibility. Before-limit workpaper net remains visible separately in the source
 snapshot. Rentals with personal use/services or negative QBI need separate review.
 
-The versioned `US-MO-2026.3` engine calculates ordinary federal rates, member-specific
+The versioned `US-MO-2026.4` engine calculates ordinary federal rates, member-specific
 SE and half-SE adjustments, bounded QBI including the 2026 active-business minimum,
 Missouri business subtraction, Missouri's federal-income-tax deduction and spouse
 allocation. It subtracts reviewed annual W-2 income-tax withholding and reviewed
@@ -373,7 +373,7 @@ projected tax still to cover; negative amounts mean projected overpayments.
 No installment timing, safe-harbor target, penalties or refund promise is provided.
 
 Incomplete scope, draft/changed facts, unsupported year/status/residency,
-above-threshold QBI, potential earned-income credit, business losses, negative
+above-threshold QBI, unresolved credit choices, business losses, negative
 member income, additional Medicare or excess Social Security withholding block
 **all liability and balance results**. Uncovered reconciliation months remain
 visible evidence gaps, not a claim of ledger completeness. Confirm annual employer,
@@ -386,7 +386,10 @@ and [2026 credit examples and authorities](../research/2026-12-28-dependents.md#
 workspace/revision, rule year/edition/sources, exact included/excluded input facts,
 evidence metadata/history, assumptions, review identity, reconciliation gaps and
 blocked items. A supported credit estimate includes aggregate counts, limits,
-credit used and the Missouri and combined changes. Review history includes
+credit used and the Missouri and combined changes. The file also includes
+the EIC and refundable worksheets, reviewed state premium amounts, household
+income for Form 8962, enrolled period totals and coverage decisions when
+applicable. Treat the file as private. Review history includes
 confirmation codes by position in the active list, without ID numbers. Blocked
 checkpoints have null totals, null credit results and no member tax outputs.
 Original document bytes are omitted. When a projection review exists, the annual
@@ -413,7 +416,7 @@ checkpoint. Both browser builds share the same calculator and validators.
    enter annual sources and choose **Jump to federal & Missouri projection**.
    Check the list of people. Archived people are omitted and a **No** claim
    earns neither dependent credit. A child can still matter for earned income
-   credit screening. List all possible earned income credit children, including
+   credit eligibility. List all possible earned income credit children, including
    those you will not claim, under the child relationship.
 3. Open the projection review. For each claimed qualifying child under 17
    choose the timely ID type. Confirm the separate filer and dependent ID
@@ -437,19 +440,74 @@ checkpoint. Both browser builds share the same calculator and validators.
    Review older children against the appropriate child or relative tests.
    The estimator never converts a failed child test into a relative claim.
 
-The displayed reduction holds filing status, income and payments fixed. It
-compares tax before and after the credits, recalculating Missouri's deduction
-and spouse allocation each time. The nonrefundable amount cannot pay SE tax.
-A smaller federal income tax deduction can raise Missouri tax. The combined
-change is separate from amounts withheld or already paid.
+The dependent credit comparison holds income, filing status, premium credit,
+EIC and payments fixed. It recalculates the nonrefundable and additional child
+credits, Schedule 3-A adjustment and Missouri effects. A smaller federal deduction
+can raise Missouri tax. The nonrefundable credit cannot pay SE tax.
 
-Unresolved claims, missing identification checks, possible Additional Child
-Tax Credit (ACTC), possible earned income credit, Marketplace periods and
-unsupported care or state credits require review. Affected cases have no annual
-liability or balance estimate. To explore a credit alone use
-[the temporary comparison](household-planner.md#compare-dependent-credits).
-Changing a saved annual plan requires a fresh projection review, even if the
-names and amounts appear unchanged.
+### Marketplace and refundable credits
+
+Use **Household planner → Coverage** for a quick estimate. For a complete
+projection, save the plan and open **Tax preparation → Businesses & rentals →
+2026 federal & Missouri projection**. Reopen the review after any plan change.
+The [2026 worksheets and authorities](../research/2026-12-28-annual-credits.md)
+describe the calculation and its provisional sources.
+
+1. **Check Marketplace income.** The projection uses annual tax workpaper AGI.
+   Supply the same filer count, filer additions, claim decisions and required
+   dependent filing information in the planner. Enter zero for known zero.
+   The planner AGI field only drives the temporary scenarios.
+2. **Review Form 1095-A.** Enter each enrolled policy period once. Split at
+   every change to A (enrollment premium), B (correct Silver benchmark),
+   C (advance credit), covered people or eligibility. Check premium payment,
+   minimum coverage, employer offers even if declined and any Marketplace
+   determination. Select eligible or ineligible for each period. A paid premium,
+   advance or affordability comparison cannot establish eligibility. For
+   household coverage confirm the entire period has a single treatment.
+3. **Check the reconciliation.** An unchanged eligible full-year policy uses
+   annual totals. Other supported periods use the monthly calculation.
+   Advances above the allowed credit increase tax before the child credit
+   limit. A net premium credit increases refundable credits. Reviewed monthly
+   credits and premiums paid stay separate. No repayment cap is applied.
+   Resolve overlapping policies, shared allocations, a marriage alternative,
+   below-poverty exceptions and self-employed health insurance coordination
+   outside this projection.
+4. **Review EIC independently.** The income screen includes potential children
+   even if unclaimed. Verify all filer tests and review each child separately,
+   including the age or disability, residence, joint return, qualifying
+   relationship, SSN and competing claim rules. Dependency support does not
+   determine this count. Never enter SSNs or dates of birth. Ordinary wages
+   and business profit less half SE tax supply earned income. Allowed rental
+   income enters AGI. For EIC classify each rental for the passive investment
+   worksheet separately from QBI and material participation. If Marketplace
+   filer additions could include tax-exempt interest, the aggregate alone
+   cannot support the investment test. Use **Household planner → Compare**
+   with independently reviewed totals.
+5. **Review refundable amounts.** The Additional Child Tax Credit (ACTC) uses
+   the unused combined credit, per-child cap and earned income test. With
+   three or more qualifying children the payroll alternative can increase it.
+   Follow Schedule 3-A filing requirements for EIC and ACTC. When their total
+   exceeds total tax, choose the reviewed Schedule 3-A outcome in Tillpool.
+   The excluded portion reduces refundable credits. It leaves net premium
+   credit and payments alone. No citizenship or immigration details are needed.
+6. **Check Missouri.** Confirm ordinary cases where Missouri's January 2021
+   reference and current federal EIC agree. The Working Family credit is capped
+   at remaining state tax. The state form and FAQ differ at $4,500 of investment
+   income, so affected estimates remain open. For Schedule E, check both the
+   federal Worksheet 1 and the 2024 version Missouri specifies. If claiming
+   qualified after-tax health premiums, enter each filer's separately reviewed
+   Form 5695 line 7, including zero if appropriate. Exclude subsidies, pretax
+   payments, reimbursements and amounts already deducted federally. The
+   subtraction is limited to federal taxable income. Leave all blank only
+   when no subtraction applies.
+
+The federal remaining amount subtracts net refundable credits and reviewed
+withholding and payments from total tax. Missouri remaining subtracts the
+Working Family credit and state payments from Missouri tax before credits.
+Neither amount changes cash, payments, workpapers or forecasts. Unsupported
+care benefits, other credits and unresolved choices withhold annual totals.
+Use the [temporary comparisons](household-planner.md#compare-dependent-credits)
+to explore individual credits while annual facts are incomplete.
 
 ### Projection correction: US-MO-2026.2
 
@@ -458,7 +516,7 @@ $250,000 joint AGI for separate Net Investment Income Tax treatment, even when
 Medicare wages/SE earnings are below their separate threshold. Material
 participation alone does not establish an exception. The rule source is the
 [IRS NIIT reference](https://www.irs.gov/individuals/net-investment-income-tax).
-Historical `US-MO-2026.1` and `.2` reviews remain valid audit records and restore
-unchanged. The current `.3` rules require a fresh review.
+Historical `US-MO-2026.1`, `.2` and `.3` reviews remain valid audit records and
+restore unchanged. The current `.4` rules require a fresh review.
 No record normalization or installed-data conversion is performed. Saving or
 canceling wage/projection editors now returns keyboard focus to their entry button.

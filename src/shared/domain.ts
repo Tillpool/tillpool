@@ -668,15 +668,50 @@ export function validateReceipt(value: unknown): Receipt {
   check(atob(result.data).length === result.size, "Receipt length does not match its contents.");
   return result;
 }
+function cloneStateForMutation(input: State): State {
+  return {
+    ...input,
+    books: [...input.books],
+    accounts: [...input.accounts],
+    purchases: [...input.purchases],
+    repayments: [...input.repayments],
+    incomes: [...input.incomes],
+    householdTransactions: [...input.householdTransactions],
+    imports: [...input.imports],
+    importResolutions: [...input.importResolutions],
+    transfers: [...input.transfers],
+    accountChanges: [...input.accountChanges],
+    reconciliations: [...input.reconciliations],
+    reconciliationReopens: [...input.reconciliationReopens],
+    voids: [...input.voids],
+    entries: [...input.entries],
+    receipts: [...input.receipts],
+    operations: [...input.operations],
+    people: [...input.people],
+    workspaceChanges: [...input.workspaceChanges],
+    portfolioEvents: [...input.portfolioEvents],
+    financeEvents: [...input.financeEvents],
+  };
+}
 export function applyCommand(input: State, command: Command): State {
-  return apply(input, command, true, undefined, true);
+  return apply(input, command, true, undefined, "deep");
+}
+/** Apply a command to an already-validated immutable snapshot, returning the validated state and its JSON. */
+export function applyValidatedCommand(
+  input: State,
+  command: Command,
+): { state: State; serialized: string; unchanged: boolean } {
+  const next = apply(input, command, false, undefined, "shallow");
+  if (next === input) return { state: input, serialized: "", unchanged: true };
+  const validated = validateStateInternal(next);
+  return { state: validated.state, serialized: validated.serialized, unchanged: false };
 }
 function apply(
   input: State,
   command: Command,
   validate: boolean,
   preservedIncomeChannel?: string,
-  clone = true,
+  clone: "deep" | "shallow" | "none" = "deep",
 ): State {
   if (validate) input = validateState(input);
   const raw = object(command);
@@ -745,10 +780,15 @@ function apply(
       "Records changed. Refresh and review your draft before posting.",
       "conflict",
     );
-  let state = clone ? structuredClone(input) : input;
+  let state =
+    clone === "deep"
+      ? structuredClone(input)
+      : clone === "shallow"
+        ? cloneStateForMutation(input)
+        : input;
   if (raw.type === "document-entry") {
     state = applyDocumentEntry(state, raw.id as string, payload, (current, child, channel) =>
-      apply(current, child, false, channel, false),
+      apply(current, child, false, channel, "none"),
     );
     state.operations.find((o) => o.id === raw.id)!.fingerprint = fingerprint;
     state.workspaceChanges.find((c) => c.id === raw.id)!.documentCommand =
@@ -830,7 +870,7 @@ function apply(
           { ...a.posting, id: recordId, expectedRevision: state.revision },
           false,
           undefined,
-          false,
+          "none",
         );
         review.actions.push({ ...a, entryId: postingEntry(state, batch, row, recordId).id });
       } else review.actions.push(a);
@@ -966,7 +1006,8 @@ function apply(
     check(r.date >= p.date, "A repayment cannot be dated before its purchase.");
     state.repayments.push(r);
     state.entries.push(...repaymentEntries(r, p));
-    p.repaidCents = (BigInt(p.repaidCents) + n).toString();
+    const purchaseIndex = state.purchases.indexOf(p);
+    state.purchases[purchaseIndex] = { ...p, repaidCents: (BigInt(p.repaidCents) + n).toString() };
   } else if (raw.type === "transfer") {
     const type = payload.type as TransferType;
     check(TRANSFER_TYPES.includes(type), "Select a supported transfer type.");
@@ -1028,8 +1069,12 @@ function apply(
     state.entries.push(...reversalEntries(v, originals));
     const repayment = state.repayments.find((r) => r.id === targetId);
     if (repayment) {
-      const linked = state.purchases.find((p) => p.id === repayment.purchaseId)!;
-      linked.repaidCents = activeRepaid(state, linked.id).toString();
+      const linkedIndex = state.purchases.findIndex((p) => p.id === repayment.purchaseId);
+      const linked = state.purchases[linkedIndex]!;
+      state.purchases[linkedIndex] = {
+        ...linked,
+        repaidCents: activeRepaid(state, linked.id).toString(),
+      };
     }
   } else throw new DomainError("Unknown command.");
   state.operations.push({ id: raw.id as string, fingerprint });
@@ -1118,6 +1163,12 @@ function unique<T>(values: T[], getId: (v: T) => string) {
   }
 }
 export function validateState(value: unknown): State {
+  return validateStateInternal(value).state;
+}
+export function validateStateSerialized(value: unknown): { state: State; serialized: string } {
+  return validateStateInternal(value);
+}
+function validateStateInternal(value: unknown): { state: State; serialized: string } {
   const s = object(value);
   check(
     s.schemaVersion === SCHEMA_VERSION && s.currency === "USD",
@@ -1550,14 +1601,15 @@ export function validateState(value: unknown): State {
     }
   }
   check(state.entries.length === expected.length, "Incomplete posting history.");
+  const serialized = JSON.stringify(state);
   check(
-    withinMaxStateBytes(JSON.stringify(state)),
+    withinMaxStateBytes(serialized),
     "Dataset exceeds this slice's 8 MB limit. Export a backup before adding more receipts.",
   );
   validateWorkspace(state);
   validateReconciliationHistory(state);
   validateImports(state);
-  return state;
+  return { state, serialized };
 }
 export interface DateRange {
   from?: string;

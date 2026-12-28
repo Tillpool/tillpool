@@ -8,8 +8,8 @@ import {
 import { inboxApprovalKey, type InboxFilingGrant } from "../shared/inbox-approval.js";
 import { addInboxReply, validateInboxReplyRequest } from "../shared/inbox-replies.js";
 import type { MediaService } from "./media.js";
-import { mediaRecord } from "../shared/media.js";
-import { DatabaseSync } from "node:sqlite";
+import { mediaRecord, type MediaRecord } from "../shared/media.js";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { chmodSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -115,6 +115,13 @@ interface Config {
 }
 export class SecretaryService {
   private db: DatabaseSync;
+  private stmtConfig: StatementSync;
+  private stmtTemplates: StatementSync;
+  private stmtReports: StatementSync;
+  private stmtRetries: StatementSync;
+  private stmtAttempts: StatementSync;
+  private stmtInstructionReports: StatementSync;
+  private stmtQueuedTasks: StatementSync;
   private active?: { workspace: string; itemId: string };
   private activeTask?: { workspace: string; id: string };
   private phase = "";
@@ -144,6 +151,24 @@ export class SecretaryService {
     );
     this.db.exec(
       "CREATE TABLE IF NOT EXISTS queued_tasks (workspace TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(workspace,id)); CREATE TABLE IF NOT EXISTS queue_requests (workspace TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(workspace,id))",
+    );
+    this.db.exec(
+      "CREATE INDEX IF NOT EXISTS idx_reports_workspace ON reports(workspace); CREATE INDEX IF NOT EXISTS idx_templates_workspace ON templates(workspace); CREATE INDEX IF NOT EXISTS idx_instruction_reports_workspace ON instruction_reports(workspace);",
+    );
+    this.stmtConfig = this.db.prepare("SELECT payload FROM config WHERE workspace=?");
+    this.stmtTemplates = this.db.prepare(
+      "SELECT payload FROM templates WHERE workspace=? ORDER BY rowid DESC",
+    );
+    this.stmtReports = this.db.prepare(
+      "SELECT json_remove(payload,'$.review','$.drafts') AS payload FROM reports WHERE workspace=? ORDER BY rowid DESC LIMIT 100",
+    );
+    this.stmtRetries = this.db.prepare("SELECT item FROM retries WHERE workspace=?");
+    this.stmtAttempts = this.db.prepare("SELECT item,fingerprint FROM attempts WHERE workspace=?");
+    this.stmtInstructionReports = this.db.prepare(
+      "SELECT payload FROM instruction_reports WHERE workspace=? ORDER BY rowid DESC LIMIT 20",
+    );
+    this.stmtQueuedTasks = this.db.prepare(
+      "SELECT payload FROM queued_tasks WHERE workspace=? AND (json_extract(payload,'$.state') IN ('active','paused') OR id IN (SELECT id FROM queued_tasks WHERE workspace=? AND json_extract(payload,'$.state') IN ('cancelled','completed') ORDER BY rowid DESC LIMIT 20)) ORDER BY rowid DESC",
     );
     for (const row of this.db
       .prepare(
@@ -195,9 +220,7 @@ export class SecretaryService {
     }
   }
   private config(workspace: string): Config {
-    const row = this.db.prepare("SELECT payload FROM config WHERE workspace=?").get(workspace) as
-      | { payload: string }
-      | undefined;
+    const row = this.stmtConfig.get(workspace) as { payload: string } | undefined;
     if (!row) return { settings: defaultSecretarySettings(), revision: 0 };
     const config = JSON.parse(row.payload) as Config;
     config.settings = validateSecretarySettings(config.settings);
@@ -234,20 +257,14 @@ export class SecretaryService {
         .run(workspace, JSON.stringify(config));
   }
   private templates(workspace: string): SecretaryTemplate[] {
-    return (
-      this.db
-        .prepare("SELECT payload FROM templates WHERE workspace=? ORDER BY rowid DESC")
-        .all(workspace) as { payload: string }[]
-    ).map((r) => JSON.parse(r.payload));
+    return (this.stmtTemplates.all(workspace) as { payload: string }[]).map((r) =>
+      JSON.parse(r.payload),
+    );
   }
   private reports(workspace: string): SecretaryReport[] {
-    return (
-      this.db
-        .prepare(
-          "SELECT json_remove(payload,'$.review','$.drafts') AS payload FROM reports WHERE workspace=? ORDER BY rowid DESC LIMIT 100",
-        )
-        .all(workspace) as { payload: string }[]
-    ).map((r) => JSON.parse(r.payload));
+    return (this.stmtReports.all(workspace) as { payload: string }[]).map((r) =>
+      JSON.parse(r.payload),
+    );
   }
   private report(workspace: string, report: SecretaryReport) {
     if (!this.closed && !this.dbClosed)
@@ -258,31 +275,26 @@ export class SecretaryService {
         .run(report.id, workspace, JSON.stringify(report));
   }
   private retrySet(workspace: string) {
-    return new Set(
-      (
-        this.db.prepare("SELECT item FROM retries WHERE workspace=?").all(workspace) as {
-          item: string;
-        }[]
-      ).map((r) => r.item),
-    );
+    return new Set((this.stmtRetries.all(workspace) as { item: string }[]).map((r) => r.item));
   }
   private pending(workspace: Workspace) {
     const retries = this.retrySet(workspace.slotId);
     // All attempt fingerprints are retained even when the visible report list is bounded.
     const attempted = new Set(
-      (
-        this.db
-          .prepare("SELECT item,fingerprint FROM attempts WHERE workspace=?")
-          .all(workspace.slotId) as { item: string; fingerprint: string }[]
-      ).map((r) => `${r.item}:${r.fingerprint}`),
+      (this.stmtAttempts.all(workspace.slotId) as { item: string; fingerprint: string }[]).map(
+        (r) => `${r.item}:${r.fingerprint}`,
+      ),
     );
+    const mediaById = new Map<string, MediaRecord>();
+    for (const change of workspace.state.workspaceChanges)
+      if (change.type === "media") mediaById.set(change.value.id, change.value);
     return workspaceData(workspace.state).inbox.filter(
       (item) =>
         item.status === "new" &&
         (item.draftControl?.owner !== "user" || retries.has(item.id)) &&
         secretaryCanProcess(item) &&
         (retries.has(item.id) ||
-          !attempted.has(`${item.id}:${inboxFingerprint(item, workspace.state)}`)),
+          !attempted.has(`${item.id}:${inboxFingerprint(item, workspace.state, mediaById)}`)),
     );
   }
   private async workspace() {
@@ -298,6 +310,7 @@ export class SecretaryService {
       active = this.active?.workspace === w.slotId;
     const window = this.runWindow(c);
     const draining = this.draining(c);
+    const pendingCount = this.pending(w).length;
     return {
       workspaceRevision: w.state.revision,
       settings: c.settings,
@@ -318,13 +331,13 @@ export class SecretaryService {
                   : "Waiting for the next scheduled session"
                 : !c.session && c.settings.mode === "daily" && c.completedDay === window.session
                   ? "Finished today's queue"
-                  : this.pending(w).length
+                  : pendingCount
                     ? this.phaseWorkspace === w.slotId && this.phase
                       ? this.phase
                       : "Waiting to process the inbox"
                     : "Inbox is up to date",
       ...(active ? { activeItemId: this.active!.itemId } : {}),
-      pending: this.pending(w).length,
+      pending: pendingCount,
       reports: this.reports(w.slotId)
         .slice(0, 100)
         .map(({ review: _review, ...report }) => report),
@@ -337,13 +350,9 @@ export class SecretaryService {
     };
   }
   private instructionReports(workspace: string): SecretaryTaskReport[] {
-    return (
-      this.db
-        .prepare(
-          "SELECT payload FROM instruction_reports WHERE workspace=? ORDER BY rowid DESC LIMIT 20",
-        )
-        .all(workspace) as { payload: string }[]
-    ).map((r) => JSON.parse(r.payload));
+    return (this.stmtInstructionReports.all(workspace) as { payload: string }[]).map((r) =>
+      JSON.parse(r.payload),
+    );
   }
   private saveInstructionReport(workspace: string, report: SecretaryTaskReport) {
     if (this.closed || this.dbClosed) return;
@@ -368,13 +377,9 @@ export class SecretaryService {
     return row ? JSON.parse(row.payload) : undefined;
   }
   private queuedTasks(workspace: string): SecretaryQueuedTask[] {
-    return (
-      this.db
-        .prepare(
-          "SELECT payload FROM queued_tasks WHERE workspace=? AND (json_extract(payload,'$.state') IN ('active','paused') OR id IN (SELECT id FROM queued_tasks WHERE workspace=? AND json_extract(payload,'$.state') IN ('cancelled','completed') ORDER BY rowid DESC LIMIT 20)) ORDER BY rowid DESC",
-        )
-        .all(workspace, workspace) as { payload: string }[]
-    ).map((row) => JSON.parse(row.payload));
+    return (this.stmtQueuedTasks.all(workspace, workspace) as { payload: string }[]).map((row) =>
+      JSON.parse(row.payload),
+    );
   }
   async enqueue(value: unknown) {
     const submission = validateSecretaryQueueSubmission(value),

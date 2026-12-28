@@ -5,7 +5,9 @@ import { mkdtemp, writeFile, rm, mkdir, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { text as streamText } from "node:stream/consumers";
+import { gunzipSync } from "node:zlib";
 import { appServer } from "../src/server/http.js";
 import { MemorySessions } from "../src/server/sessions.js";
 import { SQLiteStore } from "../src/server/store.js";
@@ -457,6 +459,114 @@ test("a missing web build does not leave the static server stuck after the build
     assert.deepEqual(await page(), { status: 200, text: "First build" });
     await writeFile(join(web, "index.html"), "Second build");
     assert.deepEqual(await page(), { status: 200, text: "Second build" });
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    await once(server, "close");
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("HTTP server negotiates gzip, supports ETag 304 and SQLiteStore invalidates cache on external edits", async () => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-http-perf-"));
+  const web = join(root, "web");
+  const dbPath = join(root, "ledger.sqlite");
+  await mkdir(join(web, "assets"), { recursive: true });
+  const scriptBody = `export const data = ${JSON.stringify("a".repeat(4096))};\n`;
+  await writeFile(join(web, "assets", "bundle.js"), scriptBody);
+  const store = new SQLiteStore(dbPath);
+  const key = "b".repeat(32);
+  const server = appServer(store, key, web);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
+  try {
+    // Raw HTTP checks to inspect Content-Encoding and compressed bytes directly.
+    const rawGet = (path: string, headers: Record<string, string> = {}) =>
+      new Promise<{
+        status: number;
+        headers: Record<string, string | string[] | undefined>;
+        body: Buffer;
+      }>((resolve, reject) => {
+        const req = request(`${base}${path}`, { headers }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              headers: res.headers,
+              body: Buffer.concat(chunks),
+            }),
+          );
+        });
+        req.on("error", reject);
+        req.end();
+      });
+
+    const gzRes = await rawGet("/assets/bundle.js", { "Accept-Encoding": "gzip, deflate" });
+    assert.equal(gzRes.status, 200);
+    assert.equal(gzRes.headers["content-encoding"], "gzip");
+    assert.equal(gzRes.headers["vary"], "Accept-Encoding");
+    assert.ok(gzRes.body.length < Buffer.byteLength(scriptBody) / 4);
+    assert.equal(gunzipSync(gzRes.body).toString("utf8"), scriptBody);
+    const etag = gzRes.headers["etag"] as string;
+    assert.ok(etag);
+
+    const notModified = await rawGet("/assets/bundle.js", {
+      "Accept-Encoding": "gzip",
+      "If-None-Match": etag,
+    });
+    assert.equal(notModified.status, 304);
+    assert.equal(notModified.body.length, 0);
+
+    const rejectedGzip = await rawGet("/assets/bundle.js", { "Accept-Encoding": "gzip;q=0" });
+    assert.equal(rejectedGzip.status, 200);
+    assert.equal(rejectedGzip.headers["content-encoding"], undefined);
+    assert.equal(rejectedGzip.body.toString("utf8"), scriptBody);
+
+    const headRes = await fetch(`${base}/assets/bundle.js`, { method: "HEAD" });
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.headers.get("content-length"), String(Buffer.byteLength(scriptBody)));
+
+    // Workspace JSON compression and external SQLite modification cache invalidation.
+    const login = await fetch(`${base}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tillpool-Request": "1" },
+      body: JSON.stringify({ key }),
+    });
+    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    await login.arrayBuffer();
+    const created = await store.create({
+      name: "Cache Test Home",
+      mainBalance: "100",
+      mainCardBalance: "0",
+      people: ["Alex"],
+      businesses: [{ name: "Studio", owner: "Alex", balance: "50", cardBalance: "0" }],
+    });
+    const wsGz = await rawGet("/api/workspace", {
+      Cookie: cookie,
+      "Accept-Encoding": "gzip",
+    });
+    assert.equal(wsGz.status, 200);
+    assert.equal(wsGz.headers["content-encoding"], "gzip");
+    assert.deepEqual(JSON.parse(gunzipSync(wsGz.body).toString("utf8")), created);
+
+    // External modification through a second SQLite connection must invalidate SQLiteStore's cache.
+    const external = new DatabaseSync(dbPath);
+    try {
+      const modified = structuredClone(created.state);
+      modified.name = "Externally Updated Home";
+      external
+        .prepare("UPDATE datasets SET state=? WHERE slot=?")
+        .run(JSON.stringify(modified), created.slotId);
+    } finally {
+      external.close();
+    }
+    const reloaded = await store.load();
+    assert.equal(reloaded?.state.name, "Externally Updated Home");
   } finally {
     server.close();
     server.closeAllConnections();

@@ -94,8 +94,23 @@ interface StoredJob {
   runnerConfig?: RunnerConfig;
   job: AnalysisJob;
 }
-export const inboxFingerprint = (item: IntakeItem, state?: State) =>
-  createHash("sha256")
+export const inboxFingerprint = (
+  item: IntakeItem,
+  state?: State,
+  mediaById?: Map<string, import("../shared/media.js").MediaRecord>,
+) => {
+  let media: import("../shared/media.js").MediaRecord[] | undefined;
+  if (state && item.documents.length) {
+    const records = item.documents.map(
+      (d) =>
+        mediaById?.get(d.id) ??
+        (mediaById
+          ? { id: d.id, permanent: false, updatedAt: "", reason: "" }
+          : mediaRecord(state, d.id)),
+    );
+    if (records.some((r) => r.updatedAt)) media = records;
+  }
+  return createHash("sha256")
     .update(
       JSON.stringify({
         id: item.id,
@@ -105,15 +120,14 @@ export const inboxFingerprint = (item: IntakeItem, state?: State) =>
         bookId: item.bookId,
         personId: item.personId,
         documents: item.documents,
-        ...(state && item.documents.some((d) => mediaRecord(state, d.id).updatedAt)
-          ? { media: item.documents.map((d) => mediaRecord(state, d.id)) }
-          : {}),
+        ...(media ? { media } : {}),
         ...(item.instructions ? { instructions: item.instructions } : {}),
         ...(item.replies !== undefined ? { replies: item.replies } : {}),
         ...(item.draftControl ? { draftVersion: item.draftControl.version } : {}),
       }),
     )
     .digest("hex");
+};
 const unfinished = (job: AnalysisJob) => job.status === "queued" || job.status === "running";
 export class AnalysisJobError extends DomainError {
   constructor(readonly job: AnalysisJob) {

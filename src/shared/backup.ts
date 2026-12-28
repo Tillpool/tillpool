@@ -4,6 +4,7 @@ import {
   MAX_STATE_BYTES,
   validateReceipt,
   validateState,
+  type Command,
   type Receipt,
   type State,
 } from "./domain.js";
@@ -46,11 +47,53 @@ export async function makeReceipt(
 }
 export async function verifyReceipts(state: State): Promise<void> {
   for (const source of state.imports)
-    if ((await checksum(new TextEncoder().encode(source.sourceText))) !== source.sha256)
+    if ((await checksum(encoder.encode(source.sourceText))) !== source.sha256)
       throw new DomainError(`CSV checksum failed: ${source.fileName}`);
   for (const r of state.receipts)
     if ((await checksum(fromBase64(r.data))) !== r.sha256)
       throw new DomainError(`Receipt checksum failed: ${r.name}`);
+}
+/** Verify only newly supplied CSV or receipt bytes on a live command before persisting. */
+export async function verifyCommandAttachments(command: Command): Promise<void> {
+  if (!command || typeof command !== "object") return;
+  const raw = command as { type?: unknown; payload?: unknown };
+  const payload =
+    raw.payload && typeof raw.payload === "object"
+      ? (raw.payload as Record<string, unknown>)
+      : null;
+  if (!payload) return;
+  if (raw.type === "import-file") {
+    if (typeof payload.sourceText === "string" && typeof payload.sha256 === "string") {
+      if ((await checksum(encoder.encode(payload.sourceText))) !== payload.sha256)
+        throw new DomainError(
+          `CSV checksum failed: ${typeof payload.fileName === "string" ? payload.fileName : ""}`,
+        );
+    }
+    return;
+  }
+  let rawReceipt: unknown;
+  if (
+    raw.type === "purchase" ||
+    raw.type === "income" ||
+    raw.type === "household-income" ||
+    raw.type === "personal-expense"
+  ) {
+    rawReceipt = payload.receipt;
+  } else if (raw.type === "document-entry") {
+    const entry =
+      payload.entry && typeof payload.entry === "object"
+        ? (payload.entry as { payload?: unknown })
+        : null;
+    const entryPayload =
+      entry?.payload && typeof entry.payload === "object"
+        ? (entry.payload as Record<string, unknown>)
+        : null;
+    rawReceipt = entryPayload?.receipt;
+  }
+  if (!rawReceipt) return;
+  const r = validateReceipt(rawReceipt);
+  if ((await checksum(fromBase64(r.data))) !== r.sha256)
+    throw new DomainError(`Receipt checksum failed: ${r.name}`);
 }
 async function key(
   password: string,

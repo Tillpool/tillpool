@@ -16,6 +16,7 @@ import { once } from "node:events";
 import { constants } from "node:fs";
 import { open, realpath, type FileHandle } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
+import { createGzip, gzipSync } from "node:zlib";
 import {
   DomainError,
   MAX_STATE_BYTES,
@@ -23,12 +24,32 @@ import {
   validateState,
   type Command,
   type Setup,
+  type Workspace,
 } from "../shared/domain.js";
 import type { Storage } from "../shared/storage.js";
 import { MemorySessions, type Sessions } from "./sessions.js";
 
 const hash = (s: string) => createHash("sha256").update(s).digest();
 class RequestTooLarge extends Error {}
+const GZIP_ACCEPT_RE = /(?:^|,)\s*gzip(?:\s*;\s*q=(?!0(?:\.0+)?(?:\s*,|$))[\d.]+)?(?:\s*,|$)/i;
+const COMPRESSIBLE_EXTS = new Set([
+  ".html",
+  ".js",
+  ".mjs",
+  ".wasm",
+  ".css",
+  ".json",
+  ".svg",
+  ".webmanifest",
+]);
+const MIN_COMPRESS_BYTES = 1024;
+const MAX_CACHED_STATIC_BYTES = 2 * 1024 * 1024;
+const MAX_STATIC_CACHE_ENTRIES = 32;
+
+function acceptsGzip(req: IncomingMessage): boolean {
+  const header = req.headers["accept-encoding"];
+  return typeof header === "string" && GZIP_ACCEPT_RE.test(header);
+}
 
 export function appServer(
   store: Storage,
@@ -49,6 +70,47 @@ export function appServer(
   let analysisRunning = false;
   let resolvedWebRoot: Promise<string> | undefined;
   const attempts = new Map<string, { count: number; start: number }>();
+  let cachedWorkspaceGzip: { key: string; bytes: Buffer } | null = null;
+  const staticGzipCache = new Map<string, Buffer>();
+  const sendWorkspace = (req: IncomingMessage, res: ServerResponse, workspace: Workspace) => {
+    const serialized = store.serializeWorkspace?.(workspace);
+    if (serialized)
+      sendRawJson(req, res, 200, serialized, `${workspace.slotId}:${workspace.state.revision}`);
+    else sendJson(req, res, 200, workspace);
+  };
+  const sendJson = (req: IncomingMessage, res: ServerResponse, status: number, value: unknown) => {
+    sendRawJson(req, res, status, JSON.stringify(value));
+  };
+  const sendRawJson = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    status: number,
+    raw: string,
+    workspaceKey?: string,
+  ) => {
+    res.setHeader("Content-Type", "application/json");
+    if (raw.length >= MIN_COMPRESS_BYTES) {
+      res.setHeader("Vary", "Accept-Encoding");
+      if (acceptsGzip(req)) {
+        let compressed: Buffer;
+        if (workspaceKey && cachedWorkspaceGzip?.key === workspaceKey) {
+          compressed = cachedWorkspaceGzip.bytes;
+        } else {
+          compressed = gzipSync(Buffer.from(raw, "utf8"), { level: 3 });
+          if (workspaceKey) cachedWorkspaceGzip = { key: workspaceKey, bytes: compressed };
+        }
+        res.setHeader("Content-Encoding", "gzip");
+        res.setHeader("Content-Length", compressed.length);
+        res.writeHead(status);
+        res.end(compressed);
+        return;
+      }
+    }
+    const buf = Buffer.from(raw, "utf8");
+    res.setHeader("Content-Length", buf.length);
+    res.writeHead(status);
+    res.end(buf);
+  };
   return createServer((req, res) => {
     void handle(req, res).catch((error) => {
       if (res.headersSent) {
@@ -150,7 +212,7 @@ export function appServer(
       }
       if (!unlocked(res, token)) return;
       if (media && req.method === "GET" && url.pathname === "/api/media/status") {
-        json(res, 200, await media.status());
+        sendJson(req, res, 200, await media.status());
         return;
       }
       const analysisRoute = /^\/api\/analysis\/jobs\/([a-f0-9-]+)(?:\/(cancel))?$/.exec(
@@ -158,12 +220,12 @@ export function appServer(
       );
       if (secretary && req.method === "GET") {
         if (url.pathname === "/api/secretary/status") {
-          json(res, 200, await secretary.status());
+          sendJson(req, res, 200, await secretary.status());
           return;
         }
         const report = /^\/api\/secretary\/reports\/([a-zA-Z0-9-]+)$/.exec(url.pathname);
         if (report) {
-          json(res, 200, await secretary.reportDetails(report[1]!));
+          sendJson(req, res, 200, await secretary.reportDetails(report[1]!));
           return;
         }
       }
@@ -173,11 +235,11 @@ export function appServer(
           return;
         }
         if (url.pathname === "/api/analysis/jobs") {
-          json(res, 200, await analysis.list(url.searchParams.get("itemId")));
+          sendJson(req, res, 200, await analysis.list(url.searchParams.get("itemId")));
           return;
         }
         if (analysisRoute && !analysisRoute[2]) {
-          json(res, 200, await analysis.get(analysisRoute[1]!));
+          sendJson(req, res, 200, await analysis.get(analysisRoute[1]!));
           return;
         }
       }
@@ -244,7 +306,11 @@ export function appServer(
         return;
       }
       if (url.pathname === "/api/workspace" && req.method === "GET") {
-        json(res, 200, await store.load());
+        if (store.loadWorkspaceJson) {
+          const snap = await store.loadWorkspaceJson();
+          if (!snap) sendRawJson(req, res, 200, "null");
+          else sendRawJson(req, res, 200, snap.json, `${snap.slotId}:${snap.revision}`);
+        } else sendJson(req, res, 200, await store.load());
         return;
       }
       if (
@@ -252,7 +318,7 @@ export function appServer(
         url.pathname === "/api/workspace-history" &&
         store.workspaceHistory
       ) {
-        json(res, 200, await store.workspaceHistory());
+        sendJson(req, res, 200, await store.workspaceHistory());
         return;
       }
       const workspaceCopy = /^\/api\/workspace-history\/([^/]+)$/.exec(url.pathname);
@@ -263,7 +329,7 @@ export function appServer(
         } catch {
           throw new DomainError("Invalid retained copy ID.");
         }
-        json(res, 200, await store.readWorkspaceCopy(slotId));
+        sendJson(req, res, 200, await store.readWorkspaceCopy(slotId));
         return;
       }
       if (!post) {
@@ -453,9 +519,9 @@ export function appServer(
         res.setHeader("Set-Cookie", `${cookieName}=${cookie}; Max-Age=0`);
         json(res, 200, { ok: true });
       } else if (url.pathname === "/api/create")
-        json(res, 200, await store.create(b.setup as Setup));
+        sendWorkspace(req, res, await store.create(b.setup as Setup));
       else if (url.pathname === "/api/command")
-        json(res, 200, await store.execute(b.slotId as string, b.command as Command));
+        sendWorkspace(req, res, await store.execute(b.slotId as string, b.command as Command));
       else if (url.pathname === "/api/restore") {
         const state = validateState(b.state),
           activate = () =>
@@ -466,12 +532,12 @@ export function appServer(
             );
         if (b.verifyDocuments === true) {
           if (!documents) throw new DomainError("Complete recovery requires document storage.");
-          json(
+          sendWorkspace(
+            req,
             res,
-            200,
             await documents.withVerifiedDocuments(retainedMediaDocuments(state), activate),
           );
-        } else json(res, 200, await activate());
+        } else sendWorkspace(req, res, await activate());
       } else json(res, 404, { error: "Unknown API request." });
       return;
     }
@@ -526,7 +592,7 @@ export function appServer(
       return;
     }
     try {
-      const entry = await asset.stat();
+      const entry = await asset.stat({ bigint: true });
       if (!entry.isFile()) {
         res.writeHead(404);
         res.end();
@@ -542,18 +608,57 @@ export function appServer(
         ".svg": "image/svg+xml",
         ".webmanifest": "application/manifest+json",
       };
+      const ext = extname(file);
+      const size = Number(entry.size);
       const rel = file.slice(root.length + 1);
-      res.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream");
-      res.setHeader(
-        "Cache-Control",
+      const cacheControl =
         rel.startsWith(`assets${sep}`) || rel.startsWith(`local${sep}assets${sep}`)
           ? "public, max-age=31536000, immutable"
-          : "no-cache",
-      );
-      res.setHeader("Content-Length", entry.size);
-      res.writeHead(200);
-      if (req.method === "HEAD") res.end();
-      else await pipeline(asset.createReadStream(), res);
+          : "no-cache";
+      const etag = `W/"${size}-${entry.mtimeNs}"`;
+      const compressible = COMPRESSIBLE_EXTS.has(ext) && size >= MIN_COMPRESS_BYTES;
+      res.setHeader("Cache-Control", cacheControl);
+      res.setHeader("ETag", etag);
+      if (compressible) res.setHeader("Vary", "Accept-Encoding");
+      if (req.headers["if-none-match"] === etag) {
+        res.writeHead(304);
+        res.end();
+        return;
+      }
+      res.setHeader("Content-Type", types[ext] ?? "application/octet-stream");
+      if (req.method === "HEAD") {
+        res.setHeader("Content-Length", size);
+        res.writeHead(200);
+        res.end();
+      } else if (compressible && acceptsGzip(req)) {
+        if (size <= MAX_CACHED_STATIC_BYTES) {
+          const cacheKey = `${file}:${entry.ino}:${size}:${entry.mtimeNs}`;
+          let compressed = staticGzipCache.get(cacheKey);
+          if (compressed) {
+            staticGzipCache.delete(cacheKey);
+            staticGzipCache.set(cacheKey, compressed);
+          } else {
+            compressed = gzipSync(await asset.readFile(), { level: 6 });
+            if (staticGzipCache.size >= MAX_STATIC_CACHE_ENTRIES) {
+              const oldest = staticGzipCache.keys().next().value;
+              if (oldest !== undefined) staticGzipCache.delete(oldest);
+            }
+            staticGzipCache.set(cacheKey, compressed);
+          }
+          res.setHeader("Content-Encoding", "gzip");
+          res.setHeader("Content-Length", compressed.length);
+          res.writeHead(200);
+          res.end(compressed);
+        } else {
+          res.setHeader("Content-Encoding", "gzip");
+          res.writeHead(200);
+          await pipeline(asset.createReadStream(), createGzip({ level: 4 }), res);
+        }
+      } else {
+        res.setHeader("Content-Length", size);
+        res.writeHead(200);
+        await pipeline(asset.createReadStream(), res);
+      }
     } finally {
       await asset.close();
     }

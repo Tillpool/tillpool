@@ -254,7 +254,8 @@ export function applyAccountCommand(
         name,
         recordedAt,
       };
-      a.name = name;
+      const idx = state.accounts.indexOf(a);
+      state.accounts[idx] = { ...a, name };
     } else {
       check(type === "account-opening", "Unknown account command.");
       const before = openingFor(state, a),

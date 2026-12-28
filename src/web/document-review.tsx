@@ -159,6 +159,7 @@ function ReviewDraft({
   const [saveNotice, setSaveNotice] = useState("");
   const availableDrafts = documentDrafts(item);
   const [activeDraftId, setActiveDraftId] = useState(() => seed.activeDraftId);
+  const unsavedDraftId = useRef<string | undefined>(undefined);
   const activeDraft = availableDrafts.find((d) => d.id === activeDraftId);
   const [loadedProposal, setLoadedProposal] = useState(() => seed.loadedProposal);
   const proposal = activeDraft?.transactionId ? activeDraft.proposal : loadedProposal;
@@ -526,7 +527,8 @@ function ReviewDraft({
     if (draftChanged || activeDraft?.transactionId || disabled) return;
     setError("");
     setSaveNotice("");
-    const draftId = activeDraftId || crypto.randomUUID();
+    // The workspace may already have saved this draft if the response was lost.
+    const draftId = activeDraftId || (unsavedDraftId.current ??= crypto.randomUUID());
     const savedProposal: DocumentProposal = {
       ...draft,
       draftId,
@@ -539,6 +541,7 @@ function ReviewDraft({
     };
     const saved = await onSaveDraft?.(savedProposal);
     if (saved !== false) {
+      unsavedDraftId.current = undefined;
       setActiveDraftId(draftId);
       setLoadedProposal(savedProposal);
       setSaveNotice("Draft saved for later.");

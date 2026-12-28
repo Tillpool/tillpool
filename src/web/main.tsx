@@ -18,6 +18,7 @@ import {
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type BookId, type Command, type Purchase, type Workspace } from "../shared/domain.js";
+import { canonical } from "../shared/validation.js";
 import { AuthenticationError, BrowserStorage, ServiceStorage } from "./storage.js";
 import { today, Icon, type Submission } from "./ui.js";
 import { EntryBookChooser, implicitEntryRoute } from "./entry-book.js";
@@ -958,7 +959,9 @@ function App({
                 run={run}
                 onReviewed={(item, proposal) => {
                   if (proposal.revision) {
-                    const key = `revision:${item.id}:${proposal.draftId ?? ""}:${JSON.stringify(proposal.revision)}`;
+                    // Only an identical retry may reuse a request. Corrected fields need a new one.
+                    const source = intakeSource(item);
+                    const key = `revision:${canonical([source, proposal])}`;
                     let wrapped = inboxLinks.current.get(key);
                     if (!wrapped) {
                       wrapped = {
@@ -967,7 +970,7 @@ function App({
                         type: "document-entry",
                         payload: {
                           itemId: item.id,
-                          source: intakeSource(item),
+                          source,
                           draftId: proposal.draftId ?? crypto.randomUUID(),
                           recordedAt: new Date().toISOString(),
                           actor: "user",

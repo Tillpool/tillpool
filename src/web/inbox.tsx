@@ -409,7 +409,7 @@ export function InboxPage({
             onSaveDraft={async (proposal) => {
               const drafts = documentDrafts(reviewItem);
               const entry = { id: proposal.draftId!, proposal, transactionId: "" };
-              const signature = canonical([reviewItem.id, entry]);
+              const signature = canonical([reviewItem, entry]);
               if (saveDraftPending.current?.signature !== signature) {
                 const value = {
                   ...reviewItem,
@@ -696,6 +696,12 @@ function InboxItem({
   onEditingChange?: (editing: boolean) => void;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const addPending = useRef<{
+    source: string;
+    id: string;
+    value: IntakeItem;
+    draftId: string;
+  } | null>(null);
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
   }, [item.id]);
@@ -1227,12 +1233,9 @@ function InboxItem({
                 className="secondary"
                 disabled={busy || editing || documentDrafts(item).length >= 50}
                 onClick={async () => {
-                  const signature = canonical([item.id, documentDrafts(item).length, "add-draft"]);
-                  if (
-                    pendingRef.current?.type !== "workspace-change" ||
-                    pendingRef.current.payload.kind !== "intake" ||
-                    !pendingRef.current.id.startsWith(`add:${signature.slice(0, 16)}:`)
-                  ) {
+                  // Reuse the request after a lost response, but never for a changed item.
+                  const source = canonical(item);
+                  if (addPending.current?.source !== source) {
                     const draftId = crypto.randomUUID();
                     const proposal = {
                       ...intakeDraft(
@@ -1260,19 +1263,17 @@ function InboxItem({
                         { id: draftId, proposal, transactionId: "" },
                       ],
                     };
-                    pendingRef.current = {
-                      id: `add:${signature.slice(0, 16)}:${crypto.randomUUID()}`,
-                      expectedRevision: state.revision,
-                      type: "workspace-change",
-                      payload: { kind: "intake", value },
-                    };
+                    addPending.current = { source, id: crypto.randomUUID(), value, draftId };
                   }
-                  const command = pendingRef.current;
-                  const value = command.payload.value as IntakeItem;
-                  const draftId = documentDrafts(value).at(-1)!.id;
-                  const ok = await submit({ ...command, expectedRevision: state.revision });
+                  const { id, value, draftId } = addPending.current;
+                  const ok = await submit({
+                    id,
+                    expectedRevision: state.revision,
+                    type: "workspace-change",
+                    payload: { kind: "intake", value },
+                  });
                   if (ok) {
-                    pendingRef.current = null;
+                    addPending.current = null;
                     onReview(value, draftId);
                   }
                 }}

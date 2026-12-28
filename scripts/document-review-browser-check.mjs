@@ -1,10 +1,11 @@
-// Temporary manual review state uses disposable synthetic records; no inference or posting.
+// Manual document review uses disposable synthetic records and no host agent.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, firefox } from "playwright";
 import { createState, applyCommand } from "../build/src/shared/domain.js";
+import { revisionTarget } from "../build/src/shared/document-transactions.js";
 import { intakeDraft } from "../build/src/shared/secretary.js";
 import { workspaceData } from "../build/src/shared/workspace.js";
 import { SQLiteStore } from "../build/src/server/store.js";
@@ -25,7 +26,20 @@ let fixture = createState(
   "review-forms",
   "2026-11-17T12:00:00.000Z",
 );
-for (const id of ["review-first", "review-second", "review-long"]) {
+fixture = applyCommand(fixture, {
+  id: "original-expense",
+  expectedRevision: fixture.revision,
+  type: "personal-expense",
+  payload: {
+    date: "2026-11-17",
+    payee: "Synthetic Corner Store",
+    amount: "18.00",
+    category: "Groceries",
+    fundingAccountId: "household.bank",
+    memo: "",
+  },
+});
+for (const id of ["review-first", "review-second", "review-long", "review-correction"]) {
   const item = {
     id,
     title: id === "review-first" ? "First synthetic receipt" : "Second synthetic receipt",
@@ -54,6 +68,27 @@ for (const id of ["review-first", "review-second", "review-long"]) {
         memo: `Saved draft ${n + 1}`,
       },
     }));
+  if (id === "review-correction") {
+    item.title = "Correction with receipt";
+    item.status = "reviewed";
+    const draftId = "correction-draft";
+    item.drafts = [
+      {
+        id: draftId,
+        transactionId: "",
+        proposal: {
+          ...intakeDraft(item, fixture),
+          draftId,
+          category: "Groceries",
+          revision: {
+            targetId: "original-expense",
+            expectedRecord: revisionTarget(fixture, "original-expense").expectedRecord,
+            reason: "Correct the recorded total from the receipt",
+          },
+        },
+      },
+    ];
+  }
   fixture = applyCommand(fixture, {
     id: `capture-${id}`,
     expectedRevision: fixture.revision,
@@ -114,6 +149,18 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
           page.locator(".sidebar").getByRole("link", { name, exact: true }).click();
         const snapshot = async () =>
           local ? (await page.evaluate(localWorkspace)).state : (await store.load()).state;
+        const loseSaveResponse = () =>
+          page.route(
+            "**/api/command",
+            async (route) => {
+              assert.equal((await route.fetch()).status(), 200);
+              await route.abort();
+            },
+            { times: 1 },
+          );
+        const lostResponse = page
+          .getByRole("alert")
+          .filter({ hasText: "Could not reach the service" });
         await panel.getByRole("button", { name: "Use payee", exact: true }).click();
         await amount.fill("19.25");
         await memo.fill("Unfinished review while checking accounts");
@@ -195,9 +242,17 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
           await unlock.getByRole("button", { name: "Unlock workspace", exact: true }).click();
           await unlock.waitFor({ state: "hidden" });
           assert.equal(await amount.inputValue(), "25.55");
+          await loseSaveResponse();
+          await panel.getByRole("button", { name: "Save draft for later", exact: true }).click();
+          await lostResponse.waitFor();
         }
         await panel.getByRole("button", { name: "Save draft for later", exact: true }).click();
         await panel.getByLabel("Transaction draft", { exact: true }).waitFor();
+        assert.equal(
+          workspaceData(await snapshot()).inbox.find((item) => item.id === "review-first").drafts
+            .length,
+          1,
+        );
         await page.reload();
         await amount.waitFor();
         assert.equal(await amount.inputValue(), "25.55", "An explicit saved draft survives reload");
@@ -313,9 +368,55 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await amount.fill("26.00");
         assert.equal(await findings.getByRole("button", { pressed: true }).count(), 0);
         assert.deepEqual(await snapshot(), current);
+
+        await page.goto(`${root}?page=inbox&item=review-long`);
+        const add = page.getByRole("button", { name: "Add transaction", exact: true });
+        if (!local) {
+          await loseSaveResponse();
+          await add.click();
+          await lostResponse.waitFor();
+        }
+        await add.click();
+        await amount.waitFor();
+        const addedDrafts = workspaceData(await snapshot()).inbox.find(
+          (item) => item.id === "review-long",
+        ).drafts;
+        assert.equal(addedDrafts.length, 1);
+        assert.equal(addedDrafts[0].transactionId, "");
+
+        await page.goto(`${root}?page=inbox&item=review-correction&inboxDetail=prepare`);
+        const revise = panel.getByRole("button", { name: "Apply reviewed revision", exact: true });
+        if (!local) {
+          await page.route(
+            "**/api/command",
+            (request) => request.fulfill({ status: 409, json: { error: "Synthetic conflict" } }),
+            { times: 1 },
+          );
+          await amount.fill("18.25");
+          await ack.check();
+          await revise.click();
+          await page.getByRole("alert").filter({ hasText: "Synthetic conflict" }).waitFor();
+        }
+        await amount.fill("18.40");
+        await ack.check();
+        await revise.click();
+        await panel.getByRole("button", { name: "Already saved", exact: true }).waitFor();
+        const revised = await snapshot();
+        const [draft] = workspaceData(revised).inbox.find(
+          (item) => item.id === "review-correction",
+        ).drafts;
+        assert.equal(draft.proposal.amount, "18.40");
+        assert.equal(
+          revised.voids.filter((entry) => entry.targetId === "original-expense").length,
+          1,
+        );
+        assert.equal(
+          revised.householdTransactions.find((entry) => entry.id === draft.transactionId).cents,
+          "1840",
+        );
         assert.deepEqual(errors, []);
         console.log(
-          `${engine} ${mode}: review fields/evidence, separate items and selected drafts, close/history, reset, save/reload, source/workspace isolation and narrow layout passed`,
+          `${engine} ${mode}: review fields and evidence, navigation, save and reload, workspace isolation, narrow layout, adding a draft and applying a revision passed`,
         );
       } catch (error) {
         await page.screenshot({

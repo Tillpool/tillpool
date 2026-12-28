@@ -8,8 +8,9 @@ publication an explicit maintainer decision.
 Tracked documentation should describe product behavior, supported limits and
 portable setup. Keep actual household facts, exports, documents, credentials,
 machine addresses and operational logs in private storage. `.local/` is ignored
-for optional operator instructions; `.basaltwater/` is ignored for local agent
-configuration and run records. Neither belongs in release archives.
+for optional operator instructions. `.basaltwater/` is ignored for local agent
+configuration and run records, except for the tracked `cleanup.json` rules used
+in [CONTRIBUTING](../../CONTRIBUTING.md). Neither directory belongs in release archives.
 
 Use synthetic fixtures with fictional identifiers. The committed
 `test/fixtures/current-backup.tillpool` is intentional synthetic test data;
@@ -49,8 +50,8 @@ Publishing source does not update a running service or authorize a new deploymen
 ## GitHub Pages
 
 The [Pages workflow](../../.github/workflows/pages.yml) builds the browser-only edition into
-`dist/pages/` and tests that directory at a project subpath on pull requests and pushes to
-`main`. A manual run on `main` also uploads the tested directory as a Pages artifact.
+`dist/pages/` and tests that directory at a project subpath on pushes to `main`.
+A manual run on `main` also uploads the tested directory as a Pages artifact.
 While the repository is private, this provides a release rehearsal without enabling Pages.
 
 After the maintainer approves the source and history for publication:

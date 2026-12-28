@@ -8,15 +8,23 @@ results describe the named release, not every later revision.
 
 ## Records and monthly work
 
-- [Income entry](reference/income-entry.md), [household deposits and spending](reference/household-records.md),
+- [Today summary](reference/today.md),
+  [attention and calendar](reference/attention-and-calendar.md) and
+  [record search](reference/record-search.md).
+- [Everyday entry and recovery](reference/everyday-entry.md),
+  [income entry](reference/income-entry.md),
+  [household deposits and spending](reference/household-records.md),
   [transactions](reference/transactions.md) and [corrections and reports](reference/corrections-and-reports.md).
 - [Transfers and openings](reference/transfers-and-openings.md),
   [accounts and reconciliation](reference/accounts-and-reconciliation.md) and
   [bank/card CSV review](reference/csv-imports.md).
 - [Refunds and monthly close](reference/refunds-and-monthly-review.md),
   [budgets and recurring tracking](reference/budgets-and-recurring-tracking.md),
-  [debts and net worth](reference/debts-and-net-worth.md).
-- [Multi-business planning, ownership and invoices](reference/portfolio.md) and
+  [debts and net worth](reference/debts-and-net-worth.md),
+  [debt payoff scenarios](reference/debt-payoff.md) and
+  [goal progress](reference/goal-progress.md).
+- [Multi-business planning, ownership and invoices](reference/portfolio.md),
+  [invoice documents and reminder drafts](reference/invoice-documents.md) and
   [business reports and year-end packages](reference/business-reports-and-year-end.md).
 - [Annual tax preparation, wages, handoffs and bounded projections](reference/tax-preparation.md).
 
@@ -54,7 +62,8 @@ results describe the named release, not every later revision.
   [frontend strategy](planning/frontend-strategy.md) and
   [data/deployment architecture](planning/data-and-deployment.md).
 - [Monthly workflows](planning/workflows.md), [import design](planning/imports.md),
-  [household financial modules](planning/household-expansion.md) and
+  [household financial modules](planning/household-expansion.md),
+  [daily finance improvements](planning/daily-finance-improvements.md) and
   [tax/handoff plan](planning/tax-and-handoff.md).
 - [Document intelligence](planning/document-intelligence.md),
   [storage/media targets](planning/storage-and-media-maintenance.md) and
@@ -75,6 +84,7 @@ results describe the named release, not every later revision.
 - [Browser storage](research/2026-10-12-browser-storage.md),
   [TypeScript/Node stack research](research/2026-10-12-stack.md) and
   [superseded Go UI exploration](research/2026-10-12-go-ui.md).
-- [Archived primary-source manifest](research/primary/manifest.json).
+- [Archived primary-source manifest](research/primary/manifest.json) and
+  [retired build-glob mitigation](reference/glob-mitigation.md).
 - [October 13 audit](reference/audit-2026-10-13.md), whose historical compatibility
   claims are superseded by the current-format reference.

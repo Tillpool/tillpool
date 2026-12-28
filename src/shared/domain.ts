@@ -1,5 +1,11 @@
 import { refundDueReduction } from "./returns-finance.js";
-import { applyFinance, financeAccounts, financialEvent, validateFinance } from "./finance.js";
+import {
+  applyFinance,
+  financeAccounts,
+  financialEvent,
+  isFinancialKind,
+  validateFinance,
+} from "./finance.js";
 import type { FinanceCommand, FinanceEvent } from "./finance-types.js";
 import {
   applyPortfolio,
@@ -13,6 +19,7 @@ import {
   categoryNames,
   validateWorkspace,
   validateWorkspaceValue,
+  workspaceData,
   type Person,
   type WorkspaceChange,
   type WorkspaceCommand,
@@ -38,6 +45,7 @@ import {
   validateHouseholdTransaction,
   type HouseholdTransaction,
   type HouseholdCommand,
+  type HouseholdValidationContext,
 } from "./household.js";
 import {
   DomainError,
@@ -55,6 +63,7 @@ import { parseMoney, parseSignedMoney } from "./money.js";
 import {
   paymentAccount,
   paymentAccounts,
+  paymentType,
   initialOpeningEntries,
   validateAccounts,
   applyAccountCommand,
@@ -452,15 +461,28 @@ export function transferAccounts(
     ? { from: "household.bank", to: `${t.bookId}.bank` }
     : { from: `${t.bookId}.bank`, to: "household.bank" };
 }
-function validateTransferRoute(state: State, t: Transfer): void {
+function validateTransferRoute(
+  state: State,
+  t: Transfer,
+  accountsById?: Map<string, Account>,
+): void {
   const route = { from: t.fromAccountId, to: t.toAccountId };
+  const checkAcc = (accountId: string, bookId: BookId, type: PaymentType) => {
+    if (accountsById) {
+      const a = accountsById.get(accountId);
+      check(
+        a && a.bookId === bookId && paymentType(a) === type,
+        "Choose a bank/card account in the correct book.",
+      );
+    } else paymentAccount(state, accountId, bookId, type);
+  };
   if (t.type === "card-payment" || t.type === "bank-transfer") {
-    paymentAccount(state, route.from, t.bookId, "bank");
-    paymentAccount(state, route.to, t.bookId, t.type === "card-payment" ? "card" : "bank");
+    checkAcc(route.from, t.bookId, "bank");
+    checkAcc(route.to, t.bookId, t.type === "card-payment" ? "card" : "bank");
   } else {
     check(t.bookId !== "household", "Owner funding and withdrawals require a business book.");
-    paymentAccount(state, route.from, t.type === "owner-funding" ? "household" : t.bookId, "bank");
-    paymentAccount(state, route.to, t.type === "owner-funding" ? t.bookId : "household", "bank");
+    checkAcc(route.from, t.type === "owner-funding" ? "household" : t.bookId, "bank");
+    checkAcc(route.to, t.type === "owner-funding" ? t.bookId : "household", "bank");
   }
   check(route.from !== route.to, "Choose two different accounts.");
 }
@@ -647,13 +669,14 @@ export function validateReceipt(value: unknown): Receipt {
   return result;
 }
 export function applyCommand(input: State, command: Command): State {
-  return apply(input, command, true);
+  return apply(input, command, true, undefined, true);
 }
 function apply(
   input: State,
   command: Command,
   validate: boolean,
   preservedIncomeChannel?: string,
+  clone = true,
 ): State {
   if (validate) input = validateState(input);
   const raw = object(command);
@@ -722,10 +745,10 @@ function apply(
       "Records changed. Refresh and review your draft before posting.",
       "conflict",
     );
-  let state = structuredClone(input);
+  let state = clone ? structuredClone(input) : input;
   if (raw.type === "document-entry") {
     state = applyDocumentEntry(state, raw.id as string, payload, (current, child, channel) =>
-      apply(current, child, false, channel),
+      apply(current, child, false, channel, false),
     );
     state.operations.find((o) => o.id === raw.id)!.fingerprint = fingerprint;
     state.workspaceChanges.find((c) => c.id === raw.id)!.documentCommand =
@@ -805,6 +828,8 @@ function apply(
         state = apply(
           state,
           { ...a.posting, id: recordId, expectedRevision: state.revision },
+          false,
+          undefined,
           false,
         );
         review.actions.push({ ...a, entryId: postingEntry(state, batch, row, recordId).id });
@@ -1011,9 +1036,86 @@ function apply(
   state.revision += 1;
   return validate ? validateState(state) : state;
 }
+function postingsEqual(want: Posting[], actual: Posting[]): boolean {
+  if (want.length !== actual.length) return false;
+  for (let i = 0; i < want.length; i++) {
+    const w = want[i]!,
+      a = actual[i]!;
+    if (
+      Object.keys(a).length !== 3 ||
+      a.accountId !== w.accountId ||
+      a.side !== w.side ||
+      a.cents !== w.cents
+    )
+      return false;
+  }
+  return true;
+}
+function entriesEqual(want: Entry, actual: Entry): boolean {
+  return (
+    Object.keys(actual).length === 7 &&
+    actual.id === want.id &&
+    actual.bookId === want.bookId &&
+    actual.date === want.date &&
+    actual.memo === want.memo &&
+    actual.linkId === want.linkId &&
+    actual.kind === want.kind &&
+    postingsEqual(want.postings, actual.postings)
+  );
+}
+function openingEntriesEqual(want: Entry, actual: Entry): boolean {
+  if (
+    Object.keys(actual).length !== 7 ||
+    actual.id !== want.id ||
+    actual.bookId !== want.bookId ||
+    actual.date !== want.date ||
+    actual.linkId !== want.linkId ||
+    actual.kind !== want.kind ||
+    want.postings.length !== actual.postings.length
+  )
+    return false;
+  const wp = [...want.postings].sort((a, b) => a.accountId.localeCompare(b.accountId));
+  const ap = [...actual.postings].sort((a, b) => a.accountId.localeCompare(b.accountId));
+  return postingsEqual(wp, ap);
+}
+function withinMaxStateBytes(serialized: string): boolean {
+  if (serialized.length > MAX_STATE_BYTES) return false;
+  // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes.
+  if (serialized.length * 3 <= MAX_STATE_BYTES) return true;
+  let bytes = 0;
+  for (let i = 0; i < serialized.length; i++) {
+    const code = serialized.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+    if (bytes > MAX_STATE_BYTES) return false;
+  }
+  return true;
+}
+function paymentAccountFromMap(
+  accountsById: Map<string, Account>,
+  accountId: unknown,
+  bookId?: BookId,
+  type?: PaymentType,
+): Account {
+  const a = typeof accountId === "string" ? accountsById.get(accountId) : undefined;
+  check(
+    a && paymentType(a) && (!bookId || a.bookId === bookId) && (!type || paymentType(a) === type),
+    "Choose a bank/card account in the correct book.",
+  );
+  return a;
+}
 function unique<T>(values: T[], getId: (v: T) => string) {
-  for (const value of values) object(value);
-  check(new Set(values.map(getId)).size === values.length, "Duplicate record IDs.");
+  const seen = new Set<string>();
+  for (const value of values) {
+    object(value);
+    const key = getId(value);
+    check(!seen.has(key), "Duplicate record IDs.");
+    seen.add(key);
+  }
 }
 export function validateState(value: unknown): State {
   const s = object(value);
@@ -1097,25 +1199,30 @@ export function validateState(value: unknown): State {
   unique(state.entries, (e) => e.id);
   unique(state.receipts, (r) => r.id);
   unique(state.operations, (o) => o.id);
-  const records = [
-    ...state.purchases,
-    ...state.repayments,
-    ...incomes,
-    ...householdTransactions,
-    ...imports,
-    ...importResolutions,
-    ...transfers,
-    ...voids,
-    ...accountChanges,
-    ...reconciliations,
-    ...reconciliationReopens,
-    ...state.workspaceChanges,
-    ...state.portfolioEvents,
-    ...state.financeEvents,
+  const recordGroups: readonly (readonly { id: string }[])[] = [
+    state.purchases,
+    state.repayments,
+    incomes,
+    householdTransactions,
+    imports,
+    importResolutions,
+    transfers,
+    voids,
+    accountChanges,
+    reconciliations,
+    reconciliationReopens,
+    state.workspaceChanges,
+    state.portfolioEvents,
+    state.financeEvents,
   ];
+  let totalRecords = 0;
+  const allRecordIds = new Set<string>();
+  for (const group of recordGroups) {
+    totalRecords += group.length;
+    for (const r of group) allRecordIds.add(r.id);
+  }
   check(
-    state.operations.length === records.length &&
-      new Set(records.map((r) => r.id)).size === records.length,
+    state.operations.length === totalRecords && allRecordIds.size === totalRecords,
     "Change history does not match the recorded transactions.",
   );
   const expectedAccounts = new Map<string, AccountKind>();
@@ -1149,12 +1256,13 @@ export function validateState(value: unknown): State {
     state.accounts.length === expectedAccounts.size,
     "Account definitions do not match expected books and history.",
   );
+  const booksById = new Map(state.books.map((b) => [b.id, b]));
   for (const a of state.accounts) {
     object(a);
     check(
       expectedAccounts.get(a.id) === a.kind &&
         a.id.startsWith(`${a.bookId}.`) &&
-        state.books.some((b) => b.id === a.bookId),
+        booksById.has(a.bookId),
       "Invalid account definition.",
     );
     text(a.name, "Account name", 200);
@@ -1173,7 +1281,6 @@ export function validateState(value: unknown): State {
   const order = new Map(state.operations.map((o, index) => [o.id, index]));
   const receiptIds = new Set(state.receipts.map((r) => r.id));
   const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
-  const booksById = new Map(state.books.map((b) => [b.id, b]));
   const voidedTargets = new Set(voids.map((v) => v.targetId));
   const voidsByTarget = new Map(voids.map((v) => [v.targetId, v]));
   const repaidByPurchase = new Map<string, bigint>();
@@ -1188,9 +1295,26 @@ export function validateState(value: unknown): State {
         (repaidByPurchase.get(r.purchaseId) ?? 0n) + BigInt(cents(r.cents, true)),
       );
   }
-  const businessExpenseCategories = new Set(categoryNames(state, "business-expense", true));
-  const businessIncomeCategories = new Set(categoryNames(state, "business-income", true));
-  const channels = new Set(categoryNames(state, "channel", true));
+  const wsData = workspaceData(state);
+  const businessExpenseCategories = new Set<string>();
+  const businessIncomeCategories = new Set<string>();
+  const channels = new Set<string>();
+  const householdIncomeCategories = new Set<string>();
+  const personalExpenseCategories = new Set<string>();
+  for (const c of wsData.categories) {
+    if (c.scope === "business-expense") businessExpenseCategories.add(c.name);
+    else if (c.scope === "business-income") businessIncomeCategories.add(c.name);
+    else if (c.scope === "channel") channels.add(c.name);
+    else if (c.scope === "household-income") householdIncomeCategories.add(c.name);
+    else if (c.scope === "personal-expense") personalExpenseCategories.add(c.name);
+  }
+  const householdCtx: HouseholdValidationContext = {
+    operationIds: order,
+    accountsById,
+    householdIncomeCategories,
+    personalExpenseCategories,
+    peopleIds: new Set(wsData.people.map((p) => p.id)),
+  };
   const purchasesById = new Map<string, Purchase>();
   for (const p of state.purchases) {
     object(p);
@@ -1211,7 +1335,7 @@ export function validateState(value: unknown): State {
         BigInt(p.businessCents) + BigInt(p.personalCents) === BigInt(p.totalCents),
       "Purchase allocation is inconsistent.",
     );
-    const funding = paymentAccount(state, p.fundingAccountId);
+    const funding = paymentAccountFromMap(accountsById, p.fundingAccountId);
     check(
       funding.bookId === "household" || funding.bookId === p.bookId,
       "Invalid funding account.",
@@ -1244,8 +1368,8 @@ export function validateState(value: unknown): State {
       p && p.fundingAccountId.startsWith("household.") && order.has(r.id),
       "Invalid repayment reference.",
     );
-    paymentAccount(state, r.destinationAccountId, "household");
-    paymentAccount(state, r.sourceAccountId, p.bookId, "bank");
+    paymentAccountFromMap(accountsById, r.destinationAccountId, "household");
+    paymentAccountFromMap(accountsById, r.sourceAccountId, p.bookId, "bank");
     check(r.date >= p.date, "A repayment cannot be dated before its purchase.");
     expected.push(...repaymentEntries(r, p));
   }
@@ -1268,7 +1392,7 @@ export function validateState(value: unknown): State {
       BigInt(i.feesCents) + BigInt(i.netCents) === BigInt(i.grossCents),
       "Income amounts are inconsistent.",
     );
-    paymentAccount(state, i.destinationAccountId, i.bookId, "bank");
+    paymentAccountFromMap(accountsById, i.destinationAccountId, i.bookId, "bank");
     check(
       Array.isArray(i.receiptIds) && i.receiptIds.length <= 1 && order.has(i.id),
       "Invalid income references.",
@@ -1280,7 +1404,7 @@ export function validateState(value: unknown): State {
     expected.push(...incomeEntries(i));
   }
   for (const t of householdTransactions) {
-    validateHouseholdTransaction(state, t);
+    validateHouseholdTransaction(state, t, householdCtx);
     for (const receiptId of t.receiptIds) {
       check(receiptIds.has(receiptId), "Missing household evidence.");
       usedReceipts.add(receiptId);
@@ -1304,7 +1428,7 @@ export function validateState(value: unknown): State {
       typeof t.fromAccountId === "string" && typeof t.toAccountId === "string",
       "Invalid transfer account references.",
     );
-    validateTransferRoute(state, t);
+    validateTransferRoute(state, t, accountsById);
     expected.push(...transferEntries(t));
   }
   expected.push(...validatePortfolio(state), ...validateFinance(state));
@@ -1317,7 +1441,7 @@ export function validateState(value: unknown): State {
   }
   const zeroEntryVoidableIds = new Set<string>([
     ...state.portfolioEvents.filter((e) => e.type === "invoice-payment").map((e) => e.id),
-    ...state.financeEvents.filter((e) => financialEvent(state, e.id)).map((e) => e.id),
+    ...state.financeEvents.filter((e) => isFinancialKind(e.type)).map((e) => e.id),
   ]);
   const entryVoidableIds = new Set<string>([
     ...state.purchases.map((r) => r.id),
@@ -1417,25 +1541,17 @@ export function validateState(value: unknown): State {
     check(total === 0n, "An entry is not balanced.");
     const want = expectedById.get(e.id);
     if (e.kind === "opening") {
-      const monetary = (entry: Entry) => ({
-        ...entry,
-        memo: "",
-        postings: [...entry.postings].sort((a, b) => a.accountId.localeCompare(b.accountId)),
-      });
-      check(
-        want && canonical(monetary(want)) === canonical(monetary(e)),
-        "Invalid opening balance postings or date.",
-      );
+      check(want && openingEntriesEqual(want, e), "Invalid opening balance postings or date.");
     } else {
       check(
-        want && canonical(want) === canonical(e),
+        want && entriesEqual(want, e),
         "Posting history does not match the purchase or repayment or income.",
       );
     }
   }
   check(state.entries.length === expected.length, "Incomplete posting history.");
   check(
-    new TextEncoder().encode(JSON.stringify(state)).length <= MAX_STATE_BYTES,
+    withinMaxStateBytes(JSON.stringify(state)),
     "Dataset exceeds this slice's 8 MB limit. Export a backup before adding more receipts.",
   );
   validateWorkspace(state);
@@ -1463,11 +1579,42 @@ export function accountBalance(state: State, accountId: string, range: DateRange
   const a = state.accounts.find((a) => a.id === accountId);
   check(a, "Unknown account.");
   const sign = a.kind === "liability" || a.kind === "equity" || a.kind === "income" ? -1n : 1n;
-  return state.entries
-    .filter((e) => inRange(e.date, range))
-    .flatMap((e) => e.postings)
-    .filter((p) => p.accountId === accountId)
-    .reduce((sum, p) => sum + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) * sign, 0n);
+  let total = 0n;
+  for (const e of state.entries) {
+    if (!inRange(e.date, range)) continue;
+    for (const p of e.postings)
+      if (p.accountId === accountId) total += BigInt(p.cents) * (p.side === "debit" ? 1n : -1n);
+  }
+  return total * sign;
+}
+export function accountBalances(
+  state: State,
+  accountIds: Iterable<string>,
+  range: DateRange = {},
+): Map<string, bigint> {
+  validateRange(range);
+  const signs = new Map<string, bigint>();
+  const totals = new Map<string, bigint>();
+  const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
+  for (const id of accountIds) {
+    const a = accountsById.get(id);
+    check(a, "Unknown account.");
+    signs.set(id, a.kind === "liability" || a.kind === "equity" || a.kind === "income" ? -1n : 1n);
+    totals.set(id, 0n);
+  }
+  if (!totals.size) return totals;
+  for (const e of state.entries) {
+    if (!inRange(e.date, range)) continue;
+    for (const p of e.postings) {
+      const sign = signs.get(p.accountId);
+      if (sign !== undefined)
+        totals.set(
+          p.accountId,
+          totals.get(p.accountId)! + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n) * sign,
+        );
+    }
+  }
+  return totals;
 }
 export function bookPaymentBalance(
   state: State,
@@ -1475,8 +1622,17 @@ export function bookPaymentBalance(
   type: PaymentType,
   range: DateRange = {},
 ): bigint {
-  return paymentAccounts(state, bookId, type).reduce(
-    (sum, a) => sum + accountBalance(state, a.id, range),
-    0n,
-  );
+  validateRange(range);
+  const accounts = paymentAccounts(state, bookId, type);
+  if (!accounts.length) return 0n;
+  if (accounts.length === 1) return accountBalance(state, accounts[0]!.id, range);
+  const ids = new Set(accounts.map((a) => a.id));
+  const sign = type === "card" ? -1n : 1n;
+  let total = 0n;
+  for (const e of state.entries) {
+    if (!inRange(e.date, range)) continue;
+    for (const p of e.postings)
+      if (ids.has(p.accountId)) total += BigInt(p.cents) * (p.side === "debit" ? 1n : -1n);
+  }
+  return total * sign;
 }

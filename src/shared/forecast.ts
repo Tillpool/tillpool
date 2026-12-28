@@ -47,10 +47,11 @@ export function forecast(state: State, options: ForecastOptions) {
     else if (event.date <= end) events.push(event);
   };
   // Entries include reversals: summing their bank postings preserves scheduled voids exactly once.
-  for (const entry of state.entries.filter((e) => e.date > options.asOf && e.date <= end)) {
-    const cents = entry.postings
-      .filter((p) => bankIds.has(p.accountId))
-      .reduce((n, p) => n + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n), 0n);
+  for (const entry of state.entries) {
+    if (entry.date <= options.asOf || entry.date > end) continue;
+    let cents = 0n;
+    for (const p of entry.postings)
+      if (bankIds.has(p.accountId)) cents += BigInt(p.cents) * (p.side === "debit" ? 1n : -1n);
     if (cents)
       events.push({
         id: `recorded:${entry.id}`,

@@ -1,8 +1,8 @@
-import { accountBalance, type State } from "./domain.js";
+import { accountBalances, type State } from "./domain.js";
 import { openingFor, paymentAccounts } from "./accounts.js";
 import { unresolvedImportCounts } from "./imports.js";
 import { monthEnd } from "./period-close.js";
-import { activeReconciliations, statementEntries } from "./reconciliation.js";
+import { activeReconciliations } from "./reconciliation.js";
 import {
   filterTransactions,
   transactionEffects,
@@ -10,6 +10,15 @@ import {
   transactionRecords,
 } from "./transactions.js";
 import { workspaceData } from "./workspace.js";
+
+const MOVEMENT_KINDS = new Set([
+  "purchase",
+  "income",
+  "repayment",
+  "transfer",
+  "household",
+  "portfolio",
+]);
 
 /** Derived review aids only; acknowledgments and financial history remain unchanged. */
 export function monthlyReviewSummary(state: State, book: string, month: string) {
@@ -31,9 +40,39 @@ export function monthlyReviewSummary(state: State, book: string, month: string) 
   }
   const active = activeReconciliations(state),
     inbox = workspaceData(state).inbox.filter((i) => i.status === "new");
-  const accounts = paymentAccounts(state, book).map((account) => {
+  const bookAccounts = paymentAccounts(state, book);
+  const bookAccountIds = new Set(bookAccounts.map((a) => a.id));
+  const balances = accountBalances(state, bookAccountIds, { through });
+  const latestByAccount = new Map<string, (typeof active)[number]>();
+  const clearedByAccount = new Map<string, Set<string>>();
+  for (const r of active) {
+    if (!bookAccountIds.has(r.accountId)) continue;
+    latestByAccount.set(r.accountId, r);
+    let set = clearedByAccount.get(r.accountId);
+    if (!set) {
+      set = new Set<string>();
+      clearedByAccount.set(r.accountId, set);
+    }
+    for (const entryId of r.entryIds) set.add(entryId);
+  }
+  const voided = new Set(state.voids.map((v) => v.targetId));
+  const unclearedByAccount = new Map<string, number>();
+  for (const e of state.entries) {
+    if (e.date < from || e.date > through || !MOVEMENT_KINDS.has(e.kind) || voided.has(e.linkId))
+      continue;
+    let counted: Set<string> | undefined;
+    for (const p of e.postings) {
+      if (!bookAccountIds.has(p.accountId)) continue;
+      if (counted?.has(p.accountId)) continue;
+      if (clearedByAccount.get(p.accountId)?.has(e.id)) continue;
+      if (!counted) counted = new Set<string>();
+      counted.add(p.accountId);
+      unclearedByAccount.set(p.accountId, (unclearedByAccount.get(p.accountId) ?? 0) + 1);
+    }
+  }
+  const accounts = bookAccounts.map((account) => {
     const openingDate = openingFor(state, account).date,
-      latest = active.filter((r) => r.accountId === account.id).at(-1),
+      latest = latestByAccount.get(account.id),
       coverage =
         openingDate > through
           ? "not-open"
@@ -45,12 +84,11 @@ export function monthlyReviewSummary(state: State, book: string, month: string) 
     return {
       account,
       openingDate,
-      balance: accountBalance(state, account.id, { through }),
+      balance: balances.get(account.id)!,
       coverage,
       coverageThrough: latest?.through,
       pendingImports: pendingByAccount.get(account.id) ?? 0,
-      unclearedCount: statementEntries(state, account.id, through).filter((e) => e.date >= from)
-        .length,
+      unclearedCount: unclearedByAccount.get(account.id) ?? 0,
     };
   });
   return {

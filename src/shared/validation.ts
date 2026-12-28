@@ -41,30 +41,79 @@ export function cents(value: unknown, positive = false): string {
   check(/^(0|[1-9]\d{0,13})$/.test(s) && (!positive || BigInt(s) > 0n), "Invalid exact amount.");
   return s;
 }
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  const maxDay =
+    month === 2 && ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0)
+      ? 29
+      : DAYS_IN_MONTH[month]!;
+  return day <= maxDay;
+}
+
 export function validDate(value: unknown): string {
   const s = text(value, "Date", 10);
-  check(/^\d{4}-\d{2}-\d{2}$/.test(s), "Use a valid date.");
-  const d = new Date(`${s}T00:00:00Z`);
-  check(Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s, "Use a valid date.");
+  check(
+    ISO_DATE_RE.test(s) && isValidCalendarDate(+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10)),
+    "Use a valid date.",
+  );
   return s;
 }
+
+/** Exact UTC day number since 1970-01-01 for a validated YYYY-MM-DD date. */
+export function dayNumber(date: string): number {
+  let y = +date.slice(0, 4);
+  const m = +date.slice(5, 7);
+  const d = +date.slice(8, 10);
+  if (m <= 2) y -= 1;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
 const canonicalOrder = new Intl.Collator("en-US");
 export function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object")
-    return `{${Object.entries(value)
-      .sort(([a], [b]) => canonicalOrder.compare(a, b))
-      .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
-      .join(",")}}`;
+  if (value === null) return "null";
+  const type = typeof value;
+  if (type === "string") return JSON.stringify(value);
+  if (type === "number") return Number.isFinite(value as number) ? String(value) : "null";
+  if (type === "boolean") return value ? "true" : "false";
+  if (Array.isArray(value)) {
+    const len = value.length;
+    if (len === 0) return "[]";
+    let out = `[${canonical(value[0])}`;
+    for (let i = 1; i < len; i++) out += `,${canonical(value[i])}`;
+    return `${out}]`;
+  }
+  if (type === "object") {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj);
+    const len = keys.length;
+    if (len === 0) return "{}";
+    if (len > 1) keys.sort(canonicalOrder.compare);
+    let out = `{${JSON.stringify(keys[0])}:${canonical(obj[keys[0]!])}`;
+    for (let i = 1; i < len; i++) {
+      const k = keys[i]!;
+      out += `,${JSON.stringify(k)}:${canonical(obj[k])}`;
+    }
+    return `${out}}`;
+  }
   return JSON.stringify(value) ?? "null";
 }
 
 export function timestamp(value: unknown): string {
   const result = text(value, "Record timestamp", 24);
   check(
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(result) &&
-      Number.isFinite(Date.parse(result)) &&
-      new Date(result).toISOString() === result,
+    ISO_TIMESTAMP_RE.test(result) &&
+      isValidCalendarDate(+result.slice(0, 4), +result.slice(5, 7), +result.slice(8, 10)) &&
+      +result.slice(11, 13) <= 23 &&
+      +result.slice(14, 16) <= 59 &&
+      +result.slice(17, 19) <= 59,
     "Invalid record timestamp.",
   );
   return result;

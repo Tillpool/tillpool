@@ -1,4 +1,4 @@
-import { accountBalance, type State } from "./domain.js";
+import { accountBalances, type State } from "./domain.js";
 import { openingFor, paymentAccounts } from "./accounts.js";
 import { attentionItems, calendarEnd, financialCalendar } from "./attention.js";
 import { accountForecast } from "./forecast.js";
@@ -18,22 +18,35 @@ export function todaySummary(state: State, asOf: string, book = "all") {
   }
   const projection = through ? accountForecast(state, { asOf, days: 6, scenario: "base" }) : null;
   const importCounts = unresolvedImportCounts(state);
+  const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
   const imports = state.imports.flatMap((batch) => {
-    const account = state.accounts.find((a) => a.id === batch.accountId);
+    const account = accountsById.get(batch.accountId);
     if (!account || !scoped(account.bookId)) return [];
     const count = importCounts.get(batch.id) ?? 0;
     return count
       ? [{ batchId: batch.id, accountId: account.id, bookId: account.bookId, count }]
       : [];
   });
-  const banks = paymentAccounts(state, scope || undefined, "bank").map((account) => {
+  const bankAccounts = paymentAccounts(state, scope || undefined, "bank");
+  const projByAccount = projection
+    ? new Map(projection.accounts.map((a) => [a.accountId, a]))
+    : null;
+  const fallbackBalances = projByAccount
+    ? null
+    : accountBalances(
+        state,
+        bankAccounts.map((a) => a.id),
+        { through: asOf },
+      );
+  const banks = bankAccounts.map((account) => {
     const openingDate = openingFor(state, account).date;
+    const proj = projByAccount?.get(account.id);
     return {
       ...account,
       openingDate,
       ready: openingDate <= asOf,
-      recorded: accountBalance(state, account.id, { through: asOf }),
-      projection: projection?.accounts.find((a) => a.accountId === account.id),
+      recorded: proj ? proj.starting : fallbackBalances!.get(account.id)!,
+      projection: proj,
       unresolved: imports
         .filter((i) => i.accountId === account.id)
         .reduce((n, i) => n + i.count, 0),

@@ -1,12 +1,13 @@
 import {
   inRange,
+  type Account,
   type DateRange,
   type Entry,
   type FinancialCommand,
   type State,
 } from "./domain.js";
-import { paymentAccount, paymentMovement } from "./accounts.js";
-import { canonical, check, id, integer, object, text, timestamp } from "./validation.js";
+import { paymentAccount, paymentMovement, paymentType } from "./accounts.js";
+import { canonical, check, dayNumber, id, integer, object, text, timestamp } from "./validation.js";
 import { normalizeCsv, validateMapping, type CsvMapping, type CsvRow } from "./csv.js";
 export const MAX_IMPORT_REVIEW_ROWS = 50;
 export type ImportPosting = {
@@ -133,11 +134,11 @@ export function candidateEntries(
     before,
     entriesById,
   );
+  const rowDay = dayNumber(row.date);
   return entries.filter(
     (entry) =>
       paymentMovement(account, entry).toString() === row.cents &&
-      Math.abs(Date.parse(`${entry.date}T00:00:00Z`) - Date.parse(`${row.date}T00:00:00Z`)) <=
-        7 * 86400000,
+      Math.abs(dayNumber(entry.date) - rowDay) <= 7,
   );
 }
 /** Candidate movements before row-specific amount and date checks. */
@@ -341,26 +342,97 @@ export function postingEntry(
   );
   return entries[0]!;
 }
+function importBatchEqual(want: ImportBatch, actual: ImportBatch): boolean {
+  if (
+    Object.keys(actual).length !== 9 ||
+    actual.id !== want.id ||
+    actual.accountId !== want.accountId ||
+    actual.fileName !== want.fileName ||
+    actual.sourceText !== want.sourceText ||
+    actual.sha256 !== want.sha256 ||
+    actual.recordedAt !== want.recordedAt ||
+    !Array.isArray(actual.headers) ||
+    actual.headers.length !== want.headers.length ||
+    !Array.isArray(actual.rows) ||
+    actual.rows.length !== want.rows.length ||
+    !actual.mapping ||
+    typeof actual.mapping !== "object" ||
+    Array.isArray(actual.mapping) ||
+    Object.keys(actual.mapping).length !== 11
+  )
+    return false;
+  const wm = want.mapping,
+    am = actual.mapping;
+  if (
+    am.delimiter !== wm.delimiter ||
+    am.dateColumn !== wm.dateColumn ||
+    am.descriptionColumn !== wm.descriptionColumn ||
+    am.idColumn !== wm.idColumn ||
+    am.currencyColumn !== wm.currencyColumn ||
+    am.dateFormat !== wm.dateFormat ||
+    am.amountMode !== wm.amountMode ||
+    am.amountColumn !== wm.amountColumn ||
+    am.increaseColumn !== wm.increaseColumn ||
+    am.decreaseColumn !== wm.decreaseColumn ||
+    am.sign !== wm.sign
+  )
+    return false;
+  for (let i = 0; i < want.headers.length; i++)
+    if (actual.headers[i] !== want.headers[i]) return false;
+  for (let i = 0; i < want.rows.length; i++) {
+    const wr = want.rows[i]!,
+      ar = actual.rows[i]!;
+    if (
+      !ar ||
+      typeof ar !== "object" ||
+      Array.isArray(ar) ||
+      Object.keys(ar).length !== 6 ||
+      ar.index !== wr.index ||
+      ar.date !== wr.date ||
+      ar.description !== wr.description ||
+      ar.sourceId !== wr.sourceId ||
+      ar.cents !== wr.cents ||
+      ar.error !== wr.error
+    )
+      return false;
+  }
+  return true;
+}
+
 export function validateImports(state: State): void {
-  const order = new Map(state.operations.map((o, i) => [o.id, i]));
+  if (!state.imports.length && !state.importResolutions.length) return;
+  const order = new Map<string, number>();
+  const opsById = new Map<string, { id: string; fingerprint: string }>();
+  for (let i = 0; i < state.operations.length; i++) {
+    const o = state.operations[i]!;
+    order.set(o.id, i);
+    opsById.set(o.id, o);
+  }
+  const accountsById = new Map<string, Account>();
+  for (const a of state.accounts) accountsById.set(a.id, a);
   check(
     new Set(state.imports.map((b) => `${b.accountId}:${b.sha256}:${canonical(b.mapping)}`)).size ===
       state.imports.length,
     "Duplicate imported files.",
   );
   let last = -1;
+  const batchesById = new Map<string, ImportBatch>();
+  const rowsByBatch = new Map<string, Map<number, CsvRow>>();
+  const rowsByAccountAndSourceId = new Map<string, { batch: ImportBatch; row: CsvRow }[]>();
+  const importAccountIds = new Set<string>();
   for (const b of state.imports) {
     object(b);
     id(b.id);
-    paymentAccount(state, b.accountId);
+    const acc = accountsById.get(b.accountId);
+    check(acc && paymentType(acc), "Choose a bank/card account in the correct book.");
     timestamp(b.recordedAt);
     const reconstructed = makeImport(state, b.id, b as unknown as Record<string, unknown>);
     check(
-      canonical(reconstructed) === canonical(b),
+      importBatchEqual(reconstructed, b),
       "Imported source rows or mapping do not match the CSV.",
     );
     check(
-      state.operations.find((o) => o.id === b.id)?.fingerprint ===
+      opsById.get(b.id)?.fingerprint ===
         canonical({
           type: "import-file",
           payload: {
@@ -374,22 +446,133 @@ export function validateImports(state: State): void {
         }),
       "Import source metadata does not match its operation.",
     );
-    check(order.has(b.id) && order.get(b.id)! > last, "Import file history is out of order.");
-    last = order.get(b.id)!;
+    const bOrder = order.get(b.id);
+    check(bOrder !== undefined && bOrder > last, "Import file history is out of order.");
+    last = bOrder;
+    batchesById.set(b.id, b);
+    importAccountIds.add(b.accountId);
+    const rowMap = new Map<number, CsvRow>();
+    for (const row of b.rows) {
+      rowMap.set(row.index, row);
+      if (row.sourceId) {
+        const sKey = `${b.accountId}\0${row.sourceId}`;
+        let list = rowsByAccountAndSourceId.get(sKey);
+        if (!list) {
+          list = [];
+          rowsByAccountAndSourceId.set(sKey, list);
+        }
+        list.push({ batch: b, row });
+      }
+    }
+    rowsByBatch.set(b.id, rowMap);
   }
-  const decisions: DecisionMap = new Map(),
-    canceled = new Set<string>();
-  const reviews = new Map(state.importResolutions.map((r) => [r.id, r])),
-    voids = new Map(state.voids.map((v) => [v.id, v]));
+  const reviews = new Map(state.importResolutions.map((r) => [r.id, r]));
   last = -1;
   for (const r of state.importResolutions) {
     object(r);
     id(r.id);
     id(r.batchId);
     timestamp(r.recordedAt);
-    check(order.has(r.id) && order.get(r.id)! > last, "Import review history is out of order.");
-    last = order.get(r.id)!;
+    const rOrder = order.get(r.id);
+    check(rOrder !== undefined && rOrder > last, "Import review history is out of order.");
+    last = rOrder;
   }
+  if (!state.importResolutions.length) return;
+  const decisions: DecisionMap = new Map(),
+    canceled = new Set<string>(),
+    voids = new Map(state.voids.map((v) => [v.id, v]));
+  const entriesById = new Map<string, Entry>();
+  const entriesByLink = new Map<string, Entry[]>();
+  const movementsByAccountAndCents = new Map<
+    string,
+    Map<string, { entry: Entry; opOrder: number; day: number }[]>
+  >();
+  for (const e of state.entries) {
+    entriesById.set(e.id, e);
+    let linkList = entriesByLink.get(e.linkId);
+    if (!linkList) {
+      linkList = [];
+      entriesByLink.set(e.linkId, linkList);
+    }
+    linkList.push(e);
+    if (!movement(e)) continue;
+    let touched: Set<string> | undefined;
+    for (const p of e.postings) {
+      if (!importAccountIds.has(p.accountId)) continue;
+      if (!touched) touched = new Set<string>();
+      touched.add(p.accountId);
+    }
+    if (!touched) continue;
+    const opOrder = order.get(e.linkId) ?? Infinity;
+    const day = dayNumber(e.date);
+    for (const accountId of touched) {
+      const account = accountsById.get(accountId)!;
+      const centsStr = paymentMovement(account, e).toString();
+      let byCents = movementsByAccountAndCents.get(accountId);
+      if (!byCents) {
+        byCents = new Map();
+        movementsByAccountAndCents.set(accountId, byCents);
+      }
+      let bucket = byCents.get(centsStr);
+      if (!bucket) {
+        bucket = [];
+        byCents.set(centsStr, bucket);
+      }
+      bucket.push({ entry: e, opOrder, day });
+    }
+  }
+  // Track entryId claim counts per account incrementally across review decisions.
+  const claimedByAccount = new Map<string, Map<string, number>>();
+  const isClaimed = (accountId: string, entryId: string): boolean => {
+    const count = claimedByAccount.get(accountId)?.get(entryId) ?? 0;
+    if (count <= 0) return false;
+    return !canceled.has(entriesById.get(entryId)?.linkId ?? "");
+  };
+  const setDecision = (accountId: string, key: string, next: ImportDecision) => {
+    const prior = decisions.get(key);
+    let counts = claimedByAccount.get(accountId);
+    if (prior && (prior.action === "match" || prior.action === "post") && counts) {
+      const n = (counts.get(prior.entryId) ?? 0) - 1;
+      if (n <= 0) counts.delete(prior.entryId);
+      else counts.set(prior.entryId, n);
+    }
+    if (next.action === "match" || next.action === "post") {
+      if (!counts) {
+        counts = new Map();
+        claimedByAccount.set(accountId, counts);
+      }
+      counts.set(next.entryId, (counts.get(next.entryId) ?? 0) + 1);
+    }
+    decisions.set(key, next);
+  };
+  const fastRowStatusKind = (batch: ImportBatch, row: CsvRow) => {
+    const key = rowKey(batch, row);
+    const own = decisions.get(key);
+    if (own?.action === "skip") return "skipped";
+    if (own && (own.action === "match" || own.action === "post")) {
+      const e = entriesById.get(own.entryId);
+      if (e && !canceled.has(e.linkId)) return own.action === "post" ? "posted" : "linked";
+    }
+    if (row.error) return "rejected";
+    if (row.sourceId) {
+      const peers = rowsByAccountAndSourceId.get(`${batch.accountId}\0${row.sourceId}`);
+      if (peers && peers.length > 1) {
+        for (const { batch: b, row: other } of peers) {
+          if (b === batch && other.index === row.index) continue;
+          const d = decisions.get(rowKey(b, other));
+          if (
+            !d ||
+            (d.action !== "match" && d.action !== "post") ||
+            canceled.has(entriesById.get(d.entryId)?.linkId ?? "")
+          )
+            continue;
+          return other.date === row.date && other.cents === row.cents ? "duplicate" : "conflict";
+        }
+      }
+    }
+    return "pending";
+  };
+
   for (let position = 0; position < state.operations.length; position++) {
     const operation = state.operations[position]!;
     const v = voids.get(operation.id);
@@ -403,37 +586,41 @@ export function validateImports(state: State): void {
         new Set(review.actions.map((a) => a.rowIndex)).size === review.actions.length,
       "Review at most 50 distinct rows at a time.",
     );
+    const validatedActions = review.actions.map(validateDecision);
     check(
       operation.fingerprint ===
         canonical({
           type: "import-review",
           payload: {
             batchId: review.batchId,
-            actions: review.actions.map(validateDecision),
+            actions: validatedActions,
             recordedAt: review.recordedAt,
           },
         }),
       "Import review metadata does not match its operation.",
     );
-    const batch = state.imports.find((b) => b.id === review.batchId);
+    const batch = batchesById.get(review.batchId);
     check(batch && order.get(batch.id)! < position, "A review must follow its source file.");
-    const entriesById = new Map(state.entries.map((e) => [e.id, e]));
-    for (const stored of review.actions) {
-      const a = validateDecision(stored),
-        row = batch.rows.find((row) => row.index === a.rowIndex);
+    const account = accountsById.get(batch.accountId)!;
+    const rowMap = rowsByBatch.get(batch.id)!;
+    for (let i = 0; i < review.actions.length; i++) {
+      const stored = review.actions[i]!,
+        a = validatedActions[i]!,
+        row = rowMap.get(a.rowIndex);
       check(row, "Missing imported row.");
-      const status = rowStatus(state, batch, row, decisions, canceled, entriesById),
-        prior = decisions.get(rowKey(batch, row));
+      const statusKind = fastRowStatusKind(batch, row),
+        key = rowKey(batch, row),
+        prior = decisions.get(key);
       if (a.action === "reopen")
         check(prior && prior.action !== "reopen", "Invalid row reopening history.");
       else {
         check(
-          !["linked", "posted", "skipped"].includes(status.kind),
+          statusKind !== "linked" && statusKind !== "posted" && statusKind !== "skipped",
           "An imported row was resolved twice without reopening.",
         );
         if (a.action !== "skip") {
           check(
-            !row.error && status.kind !== "duplicate" && status.kind !== "conflict",
+            !row.error && statusKind !== "duplicate" && statusKind !== "conflict",
             "Duplicate or invalid import posting history.",
           );
           const entryId = (stored as Extract<ImportDecision, { action: "match" | "post" }>).entryId,
@@ -442,47 +629,58 @@ export function validateImports(state: State): void {
             e && !canceled.has(e.linkId) && order.get(e.linkId)! < position,
             "Import target must precede its review and be active.",
           );
-          if (a.action === "match")
+          const rowDay = dayNumber(row.date);
+          if (a.action === "match") {
             check(
               e.date <= row.date &&
-                candidateEntries(
-                  state,
-                  batch,
-                  row,
-                  decisions,
-                  canceled,
-                  position,
-                  entriesById,
-                ).some((e) => e.id === entryId),
+                movement(e) &&
+                !isClaimed(batch.accountId, e.id) &&
+                e.postings.some((p) => p.accountId === account.id) &&
+                paymentMovement(account, e).toString() === row.cents &&
+                Math.abs(dayNumber(e.date) - rowDay) <= 7,
               "Imported match does not agree with an unlinked financial movement.",
             );
-          else {
+          } else {
             const recordId = importPostingId(review.id, row.index);
+            const linked = (entriesByLink.get(recordId) ?? []).filter((entry) =>
+              entry.postings.some((p) => p.accountId === account.id),
+            );
             check(
-              e.linkId === recordId && postingEntry(state, batch, row, recordId).id === entryId,
+              e.linkId === recordId &&
+                linked.length === 1 &&
+                linked[0]!.id === entryId &&
+                linked[0]!.date === row.date &&
+                paymentMovement(account, linked[0]!).toString() === row.cents,
               "Imported posting identity does not match its row.",
             );
-            const child = state.operations.find((o) => o.id === recordId);
+            const child = opsById.get(recordId);
             check(
               child?.fingerprint === canonical(a.posting),
               "Import classification does not match the posted record.",
             );
-            check(
-              !candidateEntries(
-                state,
-                batch,
-                row,
-                decisions,
-                canceled,
-                order.get(recordId)!,
-                entriesById,
-              ).length || a.additionalReason.trim().length > 0,
-              "Missing review of an additional transaction.",
-            );
+            if (!a.additionalReason.trim().length) {
+              const beforeOrder = order.get(recordId)!;
+              const bucket = movementsByAccountAndCents.get(batch.accountId)?.get(row.cents);
+              let hasCandidate = false;
+              if (bucket) {
+                for (const item of bucket) {
+                  if (
+                    item.opOrder < beforeOrder &&
+                    !canceled.has(item.entry.linkId) &&
+                    !isClaimed(batch.accountId, item.entry.id) &&
+                    Math.abs(item.day - rowDay) <= 7
+                  ) {
+                    hasCandidate = true;
+                    break;
+                  }
+                }
+              }
+              check(!hasCandidate, "Missing review of an additional transaction.");
+            }
           }
         }
       }
-      decisions.set(rowKey(batch, row), stored);
+      setDecision(batch.accountId, key, stored);
     }
   }
 }

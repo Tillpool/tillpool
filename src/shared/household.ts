@@ -1,8 +1,16 @@
 import { categoryNames, workspaceData } from "./workspace.js";
-import type { BookId, Entry, State } from "./domain.js";
-import { paymentAccount } from "./accounts.js";
+import type { Account, BookId, Entry, State } from "./domain.js";
+import { paymentAccount, paymentType } from "./accounts.js";
 import { check, object, id, text, cents, validDate } from "./validation.js";
 import { parseMoney } from "./money.js";
+
+export interface HouseholdValidationContext {
+  operationIds: Set<string> | Map<string, number>;
+  accountsById: Map<string, Account>;
+  householdIncomeCategories: Set<string>;
+  personalExpenseCategories: Set<string>;
+  peopleIds: Set<string>;
+}
 
 export type HouseholdIncomeCategory = string;
 export type PersonalExpenseCategory = string;
@@ -137,7 +145,11 @@ export function householdEntries(t: HouseholdTransaction): Entry[] {
     },
   ];
 }
-export function validateHouseholdTransaction(state: State, t: HouseholdTransaction): void {
+export function validateHouseholdTransaction(
+  state: State,
+  t: HouseholdTransaction,
+  ctx?: HouseholdValidationContext,
+): void {
   object(t);
   id(t.id);
   validDate(t.date);
@@ -147,29 +159,48 @@ export function validateHouseholdTransaction(state: State, t: HouseholdTransacti
   if (t.type === "income") {
     text(t.payer, "Payer");
     text(t.reference, "Payment reference", 100, true);
-    check(
-      categoryNames(state, "household-income", true).includes(t.category) &&
-        (t.recipient === "household" ||
-          workspaceData(state).people.some((p) => p.id === t.recipient)),
-      "Invalid household income classification or recipient.",
-    );
+    const validCategory = ctx
+      ? ctx.householdIncomeCategories.has(t.category)
+      : categoryNames(state, "household-income", true).includes(t.category);
+    const validRecipient =
+      t.recipient === "household" ||
+      (ctx
+        ? ctx.peopleIds.has(t.recipient)
+        : workspaceData(state).people.some((p) => p.id === t.recipient));
+    check(validCategory && validRecipient, "Invalid household income classification or recipient.");
     check(
       t.category !== "Take-home pay" || t.recipient !== "household",
       "Select the adult whose paycheck this is.",
     );
-    paymentAccount(state, t.destinationAccountId, "household", "bank");
+    if (ctx) {
+      const a = ctx.accountsById.get(t.destinationAccountId);
+      check(
+        a && a.bookId === "household" && paymentType(a) === "bank",
+        "Choose a bank/card account in the correct book.",
+      );
+    } else {
+      paymentAccount(state, t.destinationAccountId, "household", "bank");
+    }
   } else {
     text(t.payee, "Payee");
-    check(
-      categoryNames(state, "personal-expense", true).includes(t.category),
-      "Invalid personal expense category.",
-    );
-    paymentAccount(state, t.fundingAccountId, "household");
+    const validCategory = ctx
+      ? ctx.personalExpenseCategories.has(t.category)
+      : categoryNames(state, "personal-expense", true).includes(t.category);
+    check(validCategory, "Invalid personal expense category.");
+    if (ctx) {
+      const a = ctx.accountsById.get(t.fundingAccountId);
+      check(
+        a && a.bookId === "household" && paymentType(a),
+        "Choose a bank/card account in the correct book.",
+      );
+    } else {
+      paymentAccount(state, t.fundingAccountId, "household");
+    }
   }
   check(
     Array.isArray(t.receiptIds) &&
       t.receiptIds.length <= 1 &&
-      state.operations.some((o) => o.id === t.id),
+      (ctx ? ctx.operationIds.has(t.id) : state.operations.some((o) => o.id === t.id)),
     "Invalid household transaction references.",
   );
 }

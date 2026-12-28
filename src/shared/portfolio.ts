@@ -154,25 +154,71 @@ export const FINANCIAL_PORTFOLIO_KINDS = [
   "settlement",
 ] as const;
 export function portfolioData(state: Pick<State, "portfolioEvents">) {
-  const latest = <K extends keyof PortfolioValues>(kind: K): PortfolioValues[K][] => {
-    const values = new Map<string, PortfolioValues[K]>();
-    for (const event of state.portfolioEvents)
-      if (event.type === kind) values.set(event.value.id, event.value as PortfolioValues[K]);
-    return [...values.values()];
-  };
+  const owners = new Map<string, Owner>();
+  const ownership = new Map<string, Ownership>();
+  const templates = new Map<string, AllocationTemplate>();
+  const movements = new Map<string, OwnerMovement>();
+  const expenses = new Map<string, SharedExpense>();
+  const payments = new Map<string, InterbookPayment>();
+  const settlements = new Map<string, Settlement>();
+  const invoices = new Map<string, Invoice>();
+  const invoicePayments = new Map<string, InvoicePayment>();
+  const goals = new Map<string, CashGoal>();
+  const forecastEvents = new Map<string, ForecastEvent>();
+  const paychecks = new Map<string, Paycheck>();
+  for (const event of state.portfolioEvents) {
+    switch (event.type) {
+      case "owner":
+        owners.set(event.value.id, event.value);
+        break;
+      case "ownership":
+        ownership.set(event.value.id, event.value);
+        break;
+      case "allocation-template":
+        templates.set(event.value.id, event.value);
+        break;
+      case "owner-movement":
+        movements.set(event.value.id, event.value);
+        break;
+      case "shared-expense":
+        expenses.set(event.value.id, event.value);
+        break;
+      case "interbook-payment":
+        payments.set(event.value.id, event.value);
+        break;
+      case "settlement":
+        settlements.set(event.value.id, event.value);
+        break;
+      case "invoice":
+        invoices.set(event.value.id, event.value);
+        break;
+      case "invoice-payment":
+        invoicePayments.set(event.value.id, event.value);
+        break;
+      case "goal":
+        goals.set(event.value.id, event.value);
+        break;
+      case "forecast-event":
+        forecastEvents.set(event.value.id, event.value);
+        break;
+      case "paycheck":
+        paychecks.set(event.value.id, event.value);
+        break;
+    }
+  }
   return {
-    owners: latest("owner"),
-    ownership: latest("ownership"),
-    templates: latest("allocation-template"),
-    movements: latest("owner-movement"),
-    expenses: latest("shared-expense"),
-    payments: latest("interbook-payment"),
-    settlements: latest("settlement"),
-    invoices: latest("invoice"),
-    invoicePayments: latest("invoice-payment"),
-    goals: latest("goal"),
-    forecastEvents: latest("forecast-event"),
-    paychecks: latest("paycheck"),
+    owners: [...owners.values()],
+    ownership: [...ownership.values()],
+    templates: [...templates.values()],
+    movements: [...movements.values()],
+    expenses: [...expenses.values()],
+    payments: [...payments.values()],
+    settlements: [...settlements.values()],
+    invoices: [...invoices.values()],
+    invoicePayments: [...invoicePayments.values()],
+    goals: [...goals.values()],
+    forecastEvents: [...forecastEvents.values()],
+    paychecks: [...paychecks.values()],
   };
 }
 export function ownershipAt(
@@ -185,9 +231,13 @@ export function ownershipAt(
     .filter((o) => o.bookId === bookId && o.effectiveDate <= date)
     .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
 }
-export function ownershipLabel(state: State, bookId: string, date: string) {
-  const data = portfolioData(state),
-    ownership = ownershipAt(state, bookId, date, data);
+export function ownershipLabel(
+  state: State,
+  bookId: string,
+  date: string,
+  data = portfolioData(state),
+) {
+  const ownership = ownershipAt(state, bookId, date, data);
   return ownership
     ? ownership.shares
         .map(

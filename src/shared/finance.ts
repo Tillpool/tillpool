@@ -12,33 +12,53 @@ import { module as wages } from "./tax-wages.js";
 import { module as tax } from "./tax-finance.js";
 import { canonical, check, id, object } from "./validation.js";
 
-const modules = (): FinanceModule[] => [
-  planning,
-  business,
-  wealth,
-  returns,
-  closing,
-  tax,
-  wages,
-  projections,
-  householdPlan,
-  supportForecast,
-];
+let cachedModules: FinanceModule[] | undefined;
+let cachedByKind: Map<string, FinanceModule> | undefined;
+let cachedFinancialKinds: Set<string> | undefined;
+function modules(): FinanceModule[] {
+  if (!cachedModules) {
+    cachedModules = [
+      planning,
+      business,
+      wealth,
+      returns,
+      closing,
+      tax,
+      wages,
+      projections,
+      householdPlan,
+      supportForecast,
+    ];
+    cachedByKind = new Map();
+    cachedFinancialKinds = new Set();
+    for (const m of cachedModules) {
+      for (const kind of m.kinds) cachedByKind.set(kind, m);
+      for (const kind of m.financialKinds) cachedFinancialKinds.add(kind);
+    }
+  }
+  return cachedModules;
+}
 function handler(event: FinanceEvent): FinanceModule {
-  const found = modules().find((m) => m.kinds.includes(event.type));
+  modules();
+  const found = cachedByKind!.get(event.type);
   check(found, "Unknown financial workflow.");
   return found;
+}
+export function isFinancialKind(type: string): boolean {
+  modules();
+  return cachedFinancialKinds!.has(type);
 }
 export function financeAccounts(state: State): Account[] {
   if (!state.financeEvents.length) return [];
   return modules().flatMap((m) => m.accounts(state));
 }
 export function financeRecords(state: State) {
+  if (!state.financeEvents.length) return [];
   return modules().flatMap((m) => m.records(state));
 }
 export function financialEvent(state: Pick<State, "financeEvents">, target: string) {
   const event = state.financeEvents.find((e) => e.id === target);
-  return !!event && handler(event).financialKinds.includes(event.type);
+  return !!event && isFinancialKind(event.type);
 }
 export function applyFinance(state: State, operationId: string, payload: Record<string, unknown>) {
   const event: FinanceEvent = {
@@ -124,15 +144,164 @@ export function financePrefix(
 export function validateFinance(state: State): Entry[] {
   if (!state.financeEvents.length) return [];
   const expected: Entry[] = [],
-    order = new Map(state.operations.map((o, i) => [o.id, i]));
+    order = new Map<string, number>();
+  for (let i = 0; i < state.operations.length; i++) order.set(state.operations[i]!.id, i);
+  const createdBooks = new Map<string, number>();
+  for (const c of state.workspaceChanges)
+    if (c.type === "book") createdBooks.set(c.value.id, order.get(c.id)!);
+  const createdAccounts = new Map<string, number>();
+  for (const c of state.accountChanges)
+    if (c.type === "create") createdAccounts.set(c.accountId, order.get(c.id) ?? Infinity);
+  const prefix: State = {
+    ...state,
+    revision: 1,
+    operations: [],
+    financeEvents: [],
+    portfolioEvents: [],
+    workspaceChanges: [],
+    purchases: [],
+    repayments: [],
+    incomes: [],
+    householdTransactions: [],
+    transfers: [],
+    voids: [],
+    imports: [],
+    importResolutions: [],
+    accountChanges: [],
+    reconciliations: [],
+    reconciliationReopens: [],
+    books: [],
+    accounts: [],
+    entries: [],
+  };
+  const booksByCreationOp = new Map<number, typeof state.books>();
+  for (const b of state.books) {
+    const at = createdBooks.get(b.id);
+    if (at === undefined) prefix.books.push(b);
+    else {
+      let list = booksByCreationOp.get(at);
+      if (!list) {
+        list = [];
+        booksByCreationOp.set(at, list);
+      }
+      list.push(b);
+    }
+  }
+  const accountIndexById = new Map<string, number>();
+  const historicalNames = new Map<string, string>();
+  const accountsByReadyOp = new Map<number, typeof state.accounts>();
+  for (const a of state.accounts) {
+    const bookAt = createdBooks.get(a.bookId);
+    const accAt = createdAccounts.get(a.id);
+    const readyAt =
+      bookAt !== undefined && accAt !== undefined ? Math.max(bookAt, accAt) : (bookAt ?? accAt);
+    if (readyAt === undefined) {
+      const expectedName = a.baseName ?? a.name;
+      accountIndexById.set(a.id, prefix.accounts.length);
+      prefix.accounts.push(expectedName === a.name ? a : { ...a, name: expectedName });
+    } else {
+      let list = accountsByReadyOp.get(readyAt);
+      if (!list) {
+        list = [];
+        accountsByReadyOp.set(readyAt, list);
+      }
+      list.push(a);
+    }
+  }
+  const entriesByLink = new Map<string, Entry[]>();
+  for (const e of state.entries) {
+    if (e.kind === "opening") prefix.entries.push(e);
+    else {
+      let list = entriesByLink.get(e.linkId);
+      if (!list) {
+        list = [];
+        entriesByLink.set(e.linkId, list);
+      }
+      list.push(e);
+    }
+  }
+  const byId = <T extends { id: string }>(rows: T[]) => {
+    const m = new Map<string, T>();
+    for (const r of rows) m.set(r.id, r);
+    return m;
+  };
+  const purchasesByOp = byId(state.purchases);
+  const repaymentsByOp = byId(state.repayments);
+  const incomesByOp = byId(state.incomes);
+  const householdByOp = byId(state.householdTransactions);
+  const transfersByOp = byId(state.transfers);
+  const voidsByOp = byId(state.voids);
+  const importsByOp = byId(state.imports);
+  const resolutionsByOp = byId(state.importResolutions);
+  const accountChangesByOp = byId(state.accountChanges);
+  const reconciliationsByOp = byId(state.reconciliations);
+  const reopensByOp = byId(state.reconciliationReopens);
+  const portfolioByOp = byId(state.portfolioEvents);
+  const workspaceByOp = byId(state.workspaceChanges);
+
+  let replayIndex = 0;
   let previous = -1;
   for (const event of state.financeEvents) {
     object(event);
     const index = order.get(event.id);
     check(index !== undefined && index > previous, "Invalid financial workflow order.");
     previous = index;
-    const prefix = financePrefix(state, index, order),
-      module = handler(event);
+    while (replayIndex < index) {
+      const op = state.operations[replayIndex]!;
+      const opId = op.id;
+      prefix.operations.push(op);
+      const purchase = purchasesByOp.get(opId);
+      if (purchase) prefix.purchases.push(purchase);
+      const repayment = repaymentsByOp.get(opId);
+      if (repayment) prefix.repayments.push(repayment);
+      const income = incomesByOp.get(opId);
+      if (income) prefix.incomes.push(income);
+      const hh = householdByOp.get(opId);
+      if (hh) prefix.householdTransactions.push(hh);
+      const transfer = transfersByOp.get(opId);
+      if (transfer) prefix.transfers.push(transfer);
+      const v = voidsByOp.get(opId);
+      if (v) prefix.voids.push(v);
+      const imp = importsByOp.get(opId);
+      if (imp) prefix.imports.push(imp);
+      const res = resolutionsByOp.get(opId);
+      if (res) prefix.importResolutions.push(res);
+      const ac = accountChangesByOp.get(opId);
+      if (ac) {
+        prefix.accountChanges.push(ac);
+        if (ac.type === "rename") {
+          historicalNames.set(ac.accountId, ac.name);
+          const idx = accountIndexById.get(ac.accountId);
+          if (idx !== undefined) {
+            const cur = prefix.accounts[idx]!;
+            prefix.accounts[idx] = cur.name === ac.name ? cur : { ...cur, name: ac.name };
+          }
+        }
+      }
+      const rec = reconciliationsByOp.get(opId);
+      if (rec) prefix.reconciliations.push(rec);
+      const reop = reopensByOp.get(opId);
+      if (reop) prefix.reconciliationReopens.push(reop);
+      const pe = portfolioByOp.get(opId);
+      if (pe) prefix.portfolioEvents.push(pe);
+      const wc = workspaceByOp.get(opId);
+      if (wc) prefix.workspaceChanges.push(wc);
+      const addedBooks = booksByCreationOp.get(replayIndex);
+      if (addedBooks) prefix.books.push(...addedBooks);
+      const addedAccounts = accountsByReadyOp.get(replayIndex);
+      if (addedAccounts) {
+        for (const a of addedAccounts) {
+          const expectedName = historicalNames.get(a.id) ?? a.baseName ?? a.name;
+          accountIndexById.set(a.id, prefix.accounts.length);
+          prefix.accounts.push(expectedName === a.name ? a : { ...a, name: expectedName });
+        }
+      }
+      const addedEntries = entriesByLink.get(opId);
+      if (addedEntries) prefix.entries.push(...addedEntries);
+      replayIndex++;
+    }
+    prefix.revision = index + 1;
+    const module = handler(event);
     validateEvent(prefix, event, module);
     check(
       state.operations[index]!.fingerprint ===

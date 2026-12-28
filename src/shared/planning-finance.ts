@@ -283,72 +283,33 @@ export function categoryExpenseMonth(
 function monthNumber(month: string) {
   return Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1;
 }
-export function budgetMonth(state: State, budget: CategoryBudget, month: string) {
-  planningMonth(month);
+function budgetResultFromMonthlySpend(
+  budget: CategoryBudget,
+  month: string,
+  monthlySpend: Map<string, bigint> | undefined,
+) {
   const active = month >= budget.startMonth;
-  const records = transactionRecords(state);
-  const expenseAccounts = new Set(
-    state.accounts
-      .filter((a) => a.bookId === budget.bookId && a.kind === "expense")
-      .map((a) => a.id),
-  );
-  const purchases = new Map(state.purchases.map((p) => [p.id, p]));
-  const sources = new Set(
-    records
-      .filter(
-        (r) =>
-          !r.voided &&
-          r.type === "expense" &&
-          (purchases.has(r.id)
-            ? (budget.bookId === "household" &&
-                BigInt(purchases.get(r.id)!.personalCents) > 0n &&
-                budget.category === "Other personal expense") ||
-              (purchases.get(r.id)!.bookId === budget.bookId &&
-                purchases.get(r.id)!.category === budget.category)
-            : r.categoryAllocations
-              ? r.categoryAllocations.some(
-                  (a) => a.bookId === budget.bookId && a.category === budget.category,
-                )
-              : r.category === budget.category),
-      )
-      .map((r) => r.id),
-  );
-  const monthlySpend = new Map<string, bigint>();
-  for (const e of state.entries) {
-    if (e.kind === "void" || e.bookId !== budget.bookId || !sources.has(e.linkId)) continue;
-    const m = e.date.slice(0, 7);
-    if (
-      m !== month &&
-      !(active && budget.rollover !== "none" && m >= budget.startMonth && m < month)
-    )
-      continue;
-    let delta = 0n;
-    for (const p of e.postings)
-      if (expenseAccounts.has(p.accountId))
-        delta += BigInt(p.cents) * (p.side === "debit" ? 1n : -1n);
-    if (delta !== 0n) monthlySpend.set(m, (monthlySpend.get(m) ?? 0n) + delta);
-  }
   let carry = 0n;
   // Visit only months with spending; skip empty runs arithmetically (also bounds recovery work).
   if (active && budget.rollover !== "none") {
     const start = monthNumber(budget.startMonth),
       end = monthNumber(month),
       target = BigInt(budget.monthlyCents);
-    const months = [...monthlySpend.keys()]
-      .filter((m) => m >= budget.startMonth && m < month)
-      .sort();
+    const months = monthlySpend
+      ? [...monthlySpend.keys()].filter((m) => m >= budget.startMonth && m < month).sort()
+      : [];
     let cursor = start;
     for (const m of months) {
       const index = monthNumber(m);
       carry += BigInt(index - cursor) * target;
-      carry += target - (monthlySpend.get(m) ?? 0n);
+      carry += target - (monthlySpend!.get(m) ?? 0n);
       if (budget.rollover === "positive" && carry < 0n) carry = 0n;
       cursor = index + 1;
     }
     carry += BigInt(end - cursor) * target;
   }
   const target = active ? BigInt(budget.monthlyCents) : 0n;
-  const spent = monthlySpend.get(month) ?? 0n;
+  const spent = monthlySpend?.get(month) ?? 0n;
   return {
     active,
     target,
@@ -357,6 +318,109 @@ export function budgetMonth(state: State, budget: CategoryBudget, month: string)
     spent,
     remaining: target + carry - spent,
   };
+}
+/** Evaluate multiple category budgets for one month in a single ledger pass. */
+export function budgetMonths(
+  state: State,
+  budgets: readonly CategoryBudget[],
+  month: string,
+  records = transactionRecords(state),
+) {
+  planningMonth(month);
+  if (!budgets.length) return [];
+  const bookIds = new Set(budgets.map((b) => b.bookId));
+  const expenseAccountsByBook = new Map<string, Set<string>>();
+  for (const a of state.accounts) {
+    if (a.kind !== "expense" || !bookIds.has(a.bookId)) continue;
+    let set = expenseAccountsByBook.get(a.bookId);
+    if (!set) {
+      set = new Set<string>();
+      expenseAccountsByBook.set(a.bookId, set);
+    }
+    set.add(a.id);
+  }
+  const budgetKeys = new Set(budgets.map((b) => `${b.bookId}\0${b.category}`));
+  const purchases = new Map(state.purchases.map((p) => [p.id, p]));
+  // Map each relevant transaction linkId to the `${bookId}\0${category}` keys it contributes to.
+  const keysByLink = new Map<string, string[]>();
+  for (const r of records) {
+    if (r.voided || r.type !== "expense") continue;
+    const p = purchases.get(r.id);
+    if (p) {
+      let keys: string[] | undefined;
+      if (BigInt(p.personalCents) > 0n) {
+        const k = "household\0Other personal expense";
+        if (budgetKeys.has(k)) {
+          keys = [k];
+        }
+      }
+      const bk = `${p.bookId}\0${p.category}`;
+      if (budgetKeys.has(bk)) {
+        if (!keys) keys = [bk];
+        else if (!keys.includes(bk)) keys.push(bk);
+      }
+      if (keys) keysByLink.set(r.id, keys);
+    } else if (r.categoryAllocations) {
+      let keys: string[] | undefined;
+      for (const a of r.categoryAllocations) {
+        const k = `${a.bookId}\0${a.category}`;
+        if (!budgetKeys.has(k)) continue;
+        if (!keys) keys = [k];
+        else if (!keys.includes(k)) keys.push(k);
+      }
+      if (keys) keysByLink.set(r.id, keys);
+    } else {
+      let keys: string[] | undefined;
+      for (const bId of r.bookIds) {
+        const k = `${bId}\0${r.category}`;
+        if (!budgetKeys.has(k)) continue;
+        if (!keys) keys = [k];
+        else if (!keys.includes(k)) keys.push(k);
+      }
+      if (keys) keysByLink.set(r.id, keys);
+    }
+  }
+  const spendByKey = new Map<string, Map<string, bigint>>();
+  for (const e of state.entries) {
+    if (e.kind === "void") continue;
+    const keys = keysByLink.get(e.linkId);
+    if (!keys) continue;
+    const expAccounts = expenseAccountsByBook.get(e.bookId);
+    if (!expAccounts) continue;
+    const m = e.date.slice(0, 7);
+    if (m > month) continue;
+    let delta = 0n;
+    for (const p of e.postings)
+      if (expAccounts.has(p.accountId)) delta += BigInt(p.cents) * (p.side === "debit" ? 1n : -1n);
+    if (delta === 0n) continue;
+    const prefix = `${e.bookId}\0`;
+    for (const k of keys) {
+      if (!k.startsWith(prefix)) continue;
+      let byMonth = spendByKey.get(k);
+      if (!byMonth) {
+        byMonth = new Map<string, bigint>();
+        spendByKey.set(k, byMonth);
+      }
+      byMonth.set(m, (byMonth.get(m) ?? 0n) + delta);
+    }
+  }
+  return budgets.map((budget) => ({
+    budget,
+    ...budgetResultFromMonthlySpend(
+      budget,
+      month,
+      spendByKey.get(`${budget.bookId}\0${budget.category}`),
+    ),
+  }));
+}
+export function budgetMonth(
+  state: State,
+  budget: CategoryBudget,
+  month: string,
+  records = transactionRecords(state),
+) {
+  const { budget: _budget, ...result } = budgetMonths(state, [budget], month, records)[0]!;
+  return result;
 }
 /** Twelve exact-cent planning allocations, with the remainder in the first months. */
 export function spreadAnnual(annualCents: string): string[] {
@@ -434,8 +498,10 @@ function compatible(
   );
 }
 export function recurringMatches(state: State) {
+  const links = planningRows(state, "recurring-link");
+  if (!links.length) return [];
   const records = new Map(transactionRecords(state).map((r) => [r.id, r]));
-  return planningRows(state, "recurring-link").map((link) => {
+  return links.map((link) => {
     const record = records.get(link.transactionId);
     // Template edits do not rewrite an explicitly confirmed historical match.
     const source = record && !record.voided ? record : undefined;

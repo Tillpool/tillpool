@@ -2,7 +2,7 @@ import type { State } from "./domain.js";
 import { parseMoney } from "./money.js";
 import { invoiceBalances, portfolioData } from "./portfolio.js";
 import { refunds } from "./returns-finance.js";
-import { validDate } from "./validation.js";
+import { dayNumber, validDate } from "./validation.js";
 
 export type InvoiceStatus = "open" | "part-paid" | "overdue" | "paid" | "cancelled";
 
@@ -17,14 +17,12 @@ export function reviewBalances(
   bookId: string,
 ) {
   validDate(asOf);
-  const day = Date.parse(`${asOf}T00:00:00Z`);
+  const day = dayNumber(asOf);
   const rows = balances.invoices
     .filter((invoice) => !bookId || invoice.bookId === bookId)
     .map((invoice) => {
       const outstanding = balances.outstanding(invoice);
-      const daysUntilDue = Math.round(
-        (Date.parse(`${invoice.dueDate}T00:00:00Z`) - day) / 86400000,
-      );
+      const daysUntilDue = dayNumber(invoice.dueDate) - day;
       const status: InvoiceStatus =
         invoice.status === "cancelled"
           ? "cancelled"

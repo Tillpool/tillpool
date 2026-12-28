@@ -7,18 +7,24 @@ import {
   createState,
   applyCommand,
   accountBalance,
+  accountBalances,
   DomainError,
   MAX_RECEIPT_BYTES,
   type Command,
 } from "../src/shared/domain.js";
 import { makeReceipt, encryptBackup, decryptBackup } from "../src/shared/backup.js";
-import { actualIncome } from "../src/shared/planning-finance.js";
+import {
+  actualIncome,
+  budgetMonth,
+  budgetMonths,
+  planningRows,
+} from "../src/shared/planning-finance.js";
 import { invoiceReceipts } from "../src/shared/receivables.js";
 import { goalProgress } from "../src/shared/goal-progress.js";
 import { summaryCsv } from "../src/shared/reports.js";
 import { taxSourceAmount } from "../src/shared/tax-finance.js";
 import { transactionRecords } from "../src/shared/transactions.js";
-import { canonical } from "../src/shared/validation.js";
+import { canonical, dayNumber, timestamp, validDate } from "../src/shared/validation.js";
 import { sourceContainsAmount } from "../src/shared/agent-evidence.js";
 import {
   reviewDocuments,
@@ -1132,4 +1138,171 @@ test("shared data & Secretary audit regressions: evidence, delimiters, exports, 
     sourceVersion(baseRemapItem),
     sourceVersion({ ...baseRemapItem, documents: [{ ...doc, location: "browser" }] }),
   );
+});
+
+test("validation fast paths preserve exact calendar, structural, batch budget and balance invariants", async () => {
+  // Calendar dates, timestamps and dayNumber match proleptic Gregorian UTC dates across century boundaries.
+  for (const ok of ["0000-02-29", "1900-02-28", "2000-02-29", "2024-02-29", "9999-12-31"]) {
+    assert.equal(validDate(ok), ok);
+    assert.equal(dayNumber(ok), Date.parse(`${ok}T00:00:00Z`) / 86400000);
+  }
+  for (const bad of ["1900-02-29", "2025-02-29", "2026-00-10", "2026-13-01", "2026-04-31"])
+    assert.throws(() => validDate(bad));
+  assert.equal(timestamp("2026-02-28T23:59:59.999Z"), "2026-02-28T23:59:59.999Z");
+  for (const badTs of [
+    "2026-02-29T12:00:00.000Z",
+    "2026-06-30T23:59:60.000Z",
+    "2026-06-30T24:00:00.000Z",
+  ])
+    assert.throws(() => timestamp(badTs));
+
+  // Entry and posting structural checks reject unexpected extra fields just like canonical comparison.
+  const base = await fixture();
+  const extraEntryField = structuredClone(base);
+  const nonOpening = extraEntryField.entries.find((e) => e.kind !== "opening")!;
+  (nonOpening as unknown as Record<string, unknown>).extra = 1;
+  assert.throws(() => validateState(extraEntryField), /does not match/);
+
+  const extraPostingField = structuredClone(base);
+  const targetPosting = extraPostingField.entries.find((e) => e.kind !== "opening")!.postings[0]!;
+  (targetPosting as unknown as Record<string, unknown>).extra = true;
+  assert.throws(() => validateState(extraPostingField), /does not match/);
+
+  const extraOpeningField = structuredClone(base);
+  const opening = extraOpeningField.entries.find((e) => e.kind === "opening")!;
+  (opening as unknown as Record<string, unknown>).extra = "x";
+  assert.throws(() => validateState(extraOpeningField), /opening balance/);
+
+  // accountBalances agrees with accountBalance across asset, liability, income and expense accounts.
+  const ids = base.accounts.map((a) => a.id);
+  const batched = accountBalances(base, ids, { through: "2026-12-31" });
+  for (const id of ids) {
+    assert.equal(batched.get(id), accountBalance(base, id, { through: "2026-12-31" }));
+  }
+
+  // budgetMonths agrees with budgetMonth across books and rollover modes.
+  let s = base;
+  s = applyCommand(s, {
+    id: "bud-1",
+    expectedRevision: s.revision,
+    type: "finance-change",
+    payload: {
+      kind: "category-budget",
+      value: {
+        id: "b-hh-groceries",
+        bookId: "household",
+        category: "Groceries",
+        startMonth: "2026-01",
+        monthlyCents: "50000",
+        rollover: "positive",
+        archived: false,
+        notes: "",
+      },
+    },
+  });
+  s = applyCommand(s, {
+    id: "bud-2",
+    expectedRevision: s.revision,
+    type: "finance-change",
+    payload: {
+      kind: "category-budget",
+      value: {
+        id: "b-ba-supplies",
+        bookId: "business-a",
+        category: "Supplies",
+        startMonth: "2026-01",
+        monthlyCents: "30000",
+        rollover: "signed",
+        archived: false,
+        notes: "",
+      },
+    },
+  });
+  const budgets = planningRows(s, "category-budget");
+  const many = budgetMonths(s, budgets, "2026-10");
+  for (let i = 0; i < budgets.length; i++) {
+    const { budget: _b, ...got } = many[i]!;
+    assert.deepEqual(got, budgetMonth(s, budgets[i]!, "2026-10"));
+  }
+
+  // Failed multi-row import-review leaves the caller's input state untouched.
+  const csv =
+    "Date,Description,Amount,ID\n2026-10-12,Coffee,-5.00,id-1\n2026-10-13,Tea,-4.00,id-2\n";
+  s = applyCommand(s, {
+    id: "imp-atom",
+    expectedRevision: s.revision,
+    type: "import-file",
+    payload: {
+      accountId: "household.bank",
+      fileName: "atom.csv",
+      sourceText: csv,
+      sha256: createHash("sha256").update(csv).digest("hex"),
+      mapping: {
+        delimiter: ",",
+        dateColumn: 0,
+        descriptionColumn: 1,
+        idColumn: 3,
+        currencyColumn: null,
+        dateFormat: "iso",
+        amountMode: "signed",
+        amountColumn: 2,
+        increaseColumn: 2,
+        decreaseColumn: 2,
+        sign: "increase-positive",
+      },
+      recordedAt: "2026-10-14T12:00:00.000Z",
+    },
+  });
+  const snapshotBefore = JSON.stringify(s);
+  assert.throws(() =>
+    applyCommand(s, {
+      id: "imp-rev-fail",
+      expectedRevision: s.revision,
+      type: "import-review",
+      payload: {
+        batchId: "imp-atom",
+        recordedAt: "2026-10-14T12:05:00.000Z",
+        actions: [
+          {
+            rowIndex: 1,
+            action: "post",
+            additionalReason: "",
+            posting: {
+              type: "personal-expense",
+              payload: {
+                date: "2026-10-12",
+                amount: "5.00",
+                payee: "Coffee",
+                category: "Groceries",
+                memo: "",
+                fundingAccountId: "household.bank",
+              },
+            },
+          },
+          {
+            rowIndex: 2,
+            action: "post",
+            additionalReason: "",
+            posting: {
+              type: "personal-expense",
+              payload: {
+                date: "2026-10-13",
+                amount: "9.99", // Wrong amount: must fail second row atomically
+                payee: "Tea",
+                category: "Groceries",
+                memo: "",
+                fundingAccountId: "household.bank",
+              },
+            },
+          },
+        ],
+      },
+    }),
+  );
+  assert.equal(JSON.stringify(s), snapshotBefore);
+
+  // Import batch structural validation rejects unexpected extra properties.
+  const tamperedImport = structuredClone(s);
+  (tamperedImport.imports[0] as unknown as Record<string, unknown>).extra = 1;
+  assert.throws(() => validateState(tamperedImport), /do not match the CSV/);
 });

@@ -51,55 +51,81 @@ export function allMediaDocuments(state: State): DocumentRef[] {
   return [...docs.values()];
 }
 export function mediaVersion(state: State, id: string): string {
-  return (
-    [...state.workspaceChanges].reverse().find((c) => c.type === "media" && c.value.id === id)
-      ?.id ?? ""
-  );
+  for (let i = state.workspaceChanges.length - 1; i >= 0; i--) {
+    const c = state.workspaceChanges[i]!;
+    if (c.type === "media" && c.value.id === id) return c.id;
+  }
+  return "";
 }
 export function mediaPolicyVersion(state: State): string {
-  return [...state.workspaceChanges].reverse().find((c) => c.type === "media-policy")?.id ?? "";
+  for (let i = state.workspaceChanges.length - 1; i >= 0; i--) {
+    const c = state.workspaceChanges[i]!;
+    if (c.type === "media-policy") return c.id;
+  }
+  return "";
 }
 export function mediaRecord(state: State, id: string): MediaRecord {
-  return (
-    ([...state.workspaceChanges].reverse().find((c) => c.type === "media" && c.value.id === id)
-      ?.value as MediaRecord | undefined) ?? { id, permanent: false, updatedAt: "", reason: "" }
-  );
+  for (let i = state.workspaceChanges.length - 1; i >= 0; i--) {
+    const c = state.workspaceChanges[i]!;
+    if (c.type === "media" && c.value.id === id) return c.value;
+  }
+  return { id, permanent: false, updatedAt: "", reason: "" };
 }
 export function mediaPolicy(state: State): MediaPolicy {
-  return (
-    ([...state.workspaceChanges].reverse().find((c) => c.type === "media-policy")?.value as
-      | MediaPolicy
-      | undefined) ?? { id: "media-policy", autoDeleteDays: 0, updatedAt: "" }
-  );
+  for (let i = state.workspaceChanges.length - 1; i >= 0; i--) {
+    const c = state.workspaceChanges[i]!;
+    if (c.type === "media-policy") return c.value;
+  }
+  return { id: "media-policy", autoDeleteDays: 0, updatedAt: "" };
 }
 export function mediaEntries(state: State): MediaEntry[] {
   const inbox = workspaceData(state).inbox;
   const originals = new Map<string, DocumentRef>();
-  for (const change of state.workspaceChanges)
+  const records = new Map<string, { record: MediaRecord; version: string }>();
+  for (const change of state.workspaceChanges) {
     if (change.type === "intake") for (const d of change.value.documents) originals.set(d.id, d);
-  return [...originals.values()].map((document) => {
-    const items = inbox.filter((i) => i.documents.some((d) => d.id === document.id));
-    return {
+    else if (change.type === "media")
+      records.set(change.value.id, { record: change.value, version: change.id });
+  }
+  const itemsByDoc = new Map<string, typeof inbox>();
+  for (const item of inbox) {
+    for (const d of item.documents) {
+      let list = itemsByDoc.get(d.id);
+      if (!list) {
+        list = [];
+        itemsByDoc.set(d.id, list);
+      }
+      list.push(item);
+    }
+  }
+  const entries: MediaEntry[] = [];
+  for (const document of originals.values()) {
+    const items = itemsByDoc.get(document.id) ?? [];
+    const saved = records.get(document.id);
+    let earliest = "";
+    for (const item of items)
+      if (!earliest || item.recordedAt < earliest) earliest = item.recordedAt;
+    entries.push({
       document,
-      record: mediaRecord(state, document.id),
-      version: mediaVersion(state, document.id),
+      record: saved?.record ?? { id: document.id, permanent: false, updatedAt: "", reason: "" },
+      version: saved?.version ?? "",
       itemIds: items.map((i) => i.id),
       titles: items.map((i) => i.title),
       bookIds: [...new Set(items.map((i) => i.bookId))],
       statuses: [...new Set(items.map((i) => i.status))],
-      recordedAt: items.map((i) => i.recordedAt).sort()[0] ?? "",
-    };
-  });
+      recordedAt: earliest,
+    });
+  }
+  return entries;
 }
 export function retainedMediaDocuments(state: State): DocumentRef[] {
-  const purged = new Set(
-    mediaEntries(state)
-      .filter((e) => e.record.deletedAt)
-      .map((e) => e.document.id),
-  );
-  const replacements = new Set(
-    mediaEntries(state).flatMap((e) => (e.record.replacement ? [e.record.replacement.id] : [])),
-  );
+  const entries = mediaEntries(state);
+  const purged = new Set<string>();
+  const replacements = new Set<string>();
+  for (const e of entries) {
+    if (e.record.deletedAt) purged.add(e.document.id);
+    if (e.record.replacement) replacements.add(e.record.replacement.id);
+  }
   return allMediaDocuments(state)
     .filter((d) => !purged.has(d.id) || replacements.has(d.id))
     .sort((a, b) => a.id.localeCompare(b.id));
@@ -128,7 +154,17 @@ export function mediaCanRetire(record: MediaRecord) {
       ))
   );
 }
-export function validateMediaValue(state: State, kind: "media" | "media-policy", value: unknown) {
+export interface MediaValidationContext {
+  docsById: Map<string, DocumentRef>;
+  originalDocIds: Set<string>;
+  recordsById: Map<string, MediaRecord>;
+}
+export function validateMediaValue(
+  state: State,
+  kind: "media" | "media-policy",
+  value: unknown,
+  ctx?: MediaValidationContext,
+) {
   const v = object(value);
   timestamp(v.updatedAt);
   if (kind === "media-policy") {
@@ -136,15 +172,26 @@ export function validateMediaValue(state: State, kind: "media" | "media-policy",
     integer(v.autoDeleteDays, 0, 3650);
     return;
   }
-  const original = allMediaDocuments(state).find((d) => d.id === v.id);
+  const original = ctx
+    ? ctx.docsById.get(v.id as string)
+    : allMediaDocuments(state).find((d) => d.id === v.id);
   check(
     original &&
-      state.workspaceChanges.some(
-        (c) => c.type === "intake" && c.value.documents.some((d) => d.id === v.id),
-      ),
+      (ctx
+        ? ctx.originalDocIds.has(v.id as string)
+        : state.workspaceChanges.some(
+            (c) => c.type === "intake" && c.value.documents.some((d) => d.id === v.id),
+          )),
     "Choose an original inbox document.",
   );
-  const previous = mediaRecord(state, original.id);
+  const previous = ctx
+    ? (ctx.recordsById.get(original.id) ?? {
+        id: original.id,
+        permanent: false,
+        updatedAt: "",
+        reason: "",
+      })
+    : mediaRecord(state, original.id);
   check(typeof v.permanent === "boolean", "Choose document protection.");
   text(v.reason, "Maintenance reason", 1000, true);
   if (previous.deletedAt) {
@@ -162,12 +209,12 @@ export function validateMediaValue(state: State, kind: "media" | "media-policy",
         replacement.size < original.size,
       "Keep a separate, smaller replacement in the same store.",
     );
+    const conflictingDoc = ctx
+      ? ctx.docsById.get(replacement.id)
+      : allMediaDocuments(state).find((d) => d.id === replacement.id);
     check(
-      !allMediaDocuments(state).some(
-        (d) =>
-          d.id === replacement.id &&
-          (!previous.replacement || canonical(d) !== canonical(replacement)),
-      ),
+      !conflictingDoc ||
+        (!!previous.replacement && canonical(conflictingDoc) === canonical(replacement)),
       "Replacement ID already belongs to another file.",
     );
   }

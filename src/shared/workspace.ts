@@ -11,9 +11,10 @@ import {
   validateMediaValue,
   type MediaRecord,
   type MediaPolicy,
+  type MediaValidationContext,
 } from "./media.js";
 import type { Paycheck } from "./portfolio.js";
-import type { State } from "./domain.js";
+import type { Account, Book, State } from "./domain.js";
 import { check, id, text, integer, validDate, object, canonical, timestamp } from "./validation.js";
 import { parseMoney } from "./money.js";
 import { documentEntryItem, revisionTarget } from "./document-transactions.js";
@@ -329,21 +330,36 @@ export function validateDocument(value: unknown): DocumentRef {
   check(d.id === d.storageKey, "Invalid document storage key.");
   return d as unknown as DocumentRef;
 }
+interface WorkspaceValidationContext {
+  data: WorkspaceData;
+  booksById: Map<string, Book>;
+  accountsById: Map<string, Account>;
+  recordIds: Set<string>;
+  media: MediaValidationContext;
+  peopleIds: Set<string>;
+}
+
 export function validateWorkspaceValue(
   state: State,
   kind: keyof WorkspaceValues,
   value: unknown,
+  ctx?: WorkspaceValidationContext,
 ): void {
   const v = object(value);
   id(v.id);
-  const data = workspaceData(state);
+  const data = ctx ? ctx.data : workspaceData(state);
   const person = (key: unknown, optional = false) =>
     check(
-      (optional && key === "") || data.people.some((p) => p.id === key),
+      (optional && key === "") ||
+        (ctx ? ctx.peopleIds.has(key as string) : data.people.some((p) => p.id === key)),
       "Choose a household member.",
     );
   const book = (key: unknown, optional = false) =>
-    check((optional && key === "") || state.books.some((b) => b.id === key), "Choose a book.");
+    check(
+      (optional && key === "") ||
+        (ctx ? ctx.booksById.has(key as string) : state.books.some((b) => b.id === key)),
+      "Choose a book.",
+    );
   const note = () => text(v.notes, "Notes", 4000, true);
   if (kind === "secretary-message") {
     validateSecretaryMessage(
@@ -353,7 +369,7 @@ export function validateWorkspaceValue(
       data.secretaryMessages.map((m) => m.id),
     );
   } else if (kind === "media" || kind === "media-policy") {
-    validateMediaValue(state, kind, value);
+    validateMediaValue(state, kind, value, ctx?.media);
   } else if (kind === "category") {
     enumValue(v.scope, Object.keys(CATEGORY_DEFAULTS), "category group");
     text(v.name, "Category name", 100);
@@ -503,17 +519,17 @@ export function validateWorkspaceValue(
           ? "personal-expense"
           : "business-expense";
     check(
-      categoryNames(state, scope, true).includes(v.category as string),
+      data.categories.some((c) => c.scope === scope && c.name === v.category),
       "Choose a category for this book.",
     );
+    const recAccount = ctx
+      ? ctx.accountsById.get(v.accountId as string)
+      : state.accounts.find((a) => a.id === v.accountId);
     check(
-      state.accounts.some(
-        (a) =>
-          a.id === v.accountId &&
-          a.paymentType &&
-          a.bookId === v.bookId &&
-          (v.kind !== "income" || a.paymentType === "bank"),
-      ),
+      recAccount &&
+        recAccount.paymentType &&
+        recAccount.bookId === v.bookId &&
+        (v.kind !== "income" || recAccount.paymentType === "bank"),
       "Choose a payment account in this book.",
     );
     note();
@@ -532,10 +548,12 @@ export function validateWorkspaceValue(
       Array.isArray(v.documents) && v.documents.length <= 100,
       "Attach at most 100 documents per item.",
     );
-    const existingDocuments = allMediaDocuments(state);
+    const existingDocsById = ctx
+      ? ctx.media.docsById
+      : new Map(allMediaDocuments(state).map((original) => [original.id, original]));
     for (const d of v.documents) {
       const doc = validateDocument(d);
-      const previous = existingDocuments.find((original) => original.id === doc.id);
+      const previous = existingDocsById.get(doc.id);
       check(
         !previous || canonical(previous) === canonical(doc),
         "Document ID already belongs to different original metadata.",
@@ -571,14 +589,20 @@ export function validateWorkspaceValue(
       }
     }
     check(v.transactionId === undefined, "Use the transaction links collection.");
-    const records = [...state.purchases, ...state.incomes, ...state.householdTransactions];
+    const recordIds =
+      ctx?.recordIds ??
+      new Set([
+        ...state.purchases.map((t) => t.id),
+        ...state.incomes.map((t) => t.id),
+        ...state.householdTransactions.map((t) => t.id),
+      ]);
     check(
       Array.isArray(v.transactionIds) && v.transactionIds.length <= 200,
       "Link at most 200 financial records per item.",
     );
     check(
       new Set(v.transactionIds).size === v.transactionIds.length &&
-        v.transactionIds.every((value) => records.some((t) => t.id === value)),
+        v.transactionIds.every((value) => recordIds.has(value as string)),
       "Choose distinct recorded income or expenses to link.",
     );
     if (v.instructions !== undefined) {
@@ -639,7 +663,7 @@ export function validateWorkspaceValue(
         Array.isArray(instructions.targetIds) &&
           instructions.targetIds.length <= 20 &&
           new Set(instructions.targetIds).size === instructions.targetIds.length &&
-          instructions.targetIds.every((target) => records.some((t) => t.id === target)),
+          instructions.targetIds.every((target) => recordIds.has(target as string)),
         "Select at most 20 existing transactions for the Secretary.",
       );
       check(
@@ -726,10 +750,7 @@ export function validateWorkspaceValue(
       }
       if (proposal.revision !== undefined) {
         const revision = object(proposal.revision);
-        check(
-          records.some((t) => t.id === id(revision.targetId)),
-          "Choose an existing transaction to revise.",
-        );
+        check(recordIds.has(id(revision.targetId)), "Choose an existing transaction to revise.");
         text(revision.expectedRecord, "Original transaction snapshot", 10000);
         text(revision.reason, "Revision reason", 500);
       }
@@ -838,10 +859,57 @@ export function validateWorkspace(state: State): void {
     voids: [],
     portfolioEvents: [],
   } as State;
-  const order = new Map(state.operations.map((o, i) => [o.id, i]));
+  const order = new Map<string, number>();
+  for (let i = 0; i < state.operations.length; i++) order.set(state.operations[i]!.id, i);
   const voidsByOp = new Map(state.voids.map((v) => [v.id, v]));
   const portfolioByOp = new Map(state.portfolioEvents.map((e) => [e.id, e]));
   const booksById = new Map(state.books.map((b) => [b.id, b]));
+  const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
+  const recordIds = new Set<string>();
+  for (const p of state.purchases) recordIds.add(p.id);
+  for (const i of state.incomes) recordIds.add(i.id);
+  for (const t of state.householdTransactions) recordIds.add(t.id);
+  const workingData = workspaceData({ people: state.people, workspaceChanges: [] });
+  const dataIndices = new Map<string, Map<string, number>>();
+  for (const [k, rows] of [
+    ["categories", workingData.categories],
+    ["people", workingData.people],
+  ] as const) {
+    const map = new Map<string, number>();
+    rows.forEach((row, i) =>
+      map.set(
+        k === "categories"
+          ? `${(row as CategorySetting).scope}:${(row as CategorySetting).name}`
+          : (row as { id: string }).id,
+        i,
+      ),
+    );
+    dataIndices.set(k, map);
+  }
+  const peopleIds = new Set(state.people.map((p) => p.id));
+  const mediaCtx: MediaValidationContext = {
+    docsById: new Map(),
+    originalDocIds: new Set(),
+    recordsById: new Map(),
+  };
+  const addMediaDoc = (doc: DocumentRef) => {
+    const previous = mediaCtx.docsById.get(doc.id);
+    check(
+      !previous ||
+        canonical({ ...previous, location: "server" }) ===
+          canonical({ ...doc, location: "server" }),
+      `Conflicting document metadata: ${doc.name}`,
+    );
+    if (!previous) mediaCtx.docsById.set(doc.id, doc);
+  };
+  const ctx: WorkspaceValidationContext = {
+    data: workingData,
+    booksById,
+    accountsById,
+    recordIds,
+    media: mediaCtx,
+    peopleIds,
+  };
   const inboxById = new Map<string, IntakeItem>();
   let replayIndex = 0;
   let last = -1;
@@ -920,9 +988,34 @@ export function validateWorkspace(state: State): void {
         b && b.name === c.value.name && b.owner === c.value.owner && b.kind === "business",
         "Missing business book.",
       );
-    } else validateWorkspaceValue(working, c.type, c.value);
+    } else {
+      validateWorkspaceValue(working, c.type, c.value, ctx);
+      const target = collection[c.type];
+      const rows = workingData[target] as { id: string }[];
+      let map = dataIndices.get(target);
+      if (!map) {
+        map = new Map<string, number>();
+        dataIndices.set(target, map);
+      }
+      const key = c.type === "category" ? `${c.value.scope}:${c.value.name}` : c.value.id;
+      const existingIdx = map.get(key);
+      if (existingIdx === undefined) {
+        map.set(key, rows.length);
+        rows.push(c.value);
+      } else rows[existingIdx] = c.value;
+      if (c.type === "person") peopleIds.add(c.value.id);
+      else if (c.type === "intake") {
+        inboxById.set(c.value.id, c.value);
+        for (const d of c.value.documents) {
+          addMediaDoc(d);
+          mediaCtx.originalDocIds.add(d.id);
+        }
+      } else if (c.type === "media") {
+        mediaCtx.recordsById.set(c.value.id, c.value);
+        if (c.value.replacement) addMediaDoc(c.value.replacement);
+      }
+    }
     working.workspaceChanges.push(c);
-    if (c.type === "intake") inboxById.set(c.value.id, c.value);
   }
 }
 export function nextOccurrence(date: string, frequency: Frequency): string {

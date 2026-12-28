@@ -48,105 +48,148 @@ export const refundPayments = (state: State): RefundPayment[] =>
     .filter((e) => e.type === "refund-payment")
     .map((e) => e.value as unknown as RefundPayment);
 const active = (state: State, target: string) => !state.voids.some((v) => v.targetId === target);
-export function returnSources(state: State): ReturnSource[] {
-  const sources: ReturnSource[] = [];
-  for (const p of state.purchases) {
-    const payer = state.accounts.find((a) => a.id === p.fundingAccountId)!.bookId;
-    const householdPaid = payer === "household";
-    sources.push({
-      id: p.id,
-      date: p.date,
-      label: p.payee,
-      total: BigInt(p.totalCents),
-      direction: "expense",
-      payerBookId: payer,
-      accountId: p.fundingAccountId,
-      shares: [
-        {
-          bookId: p.bookId,
-          category: p.category,
-          cents: BigInt(p.businessCents),
-          cost: `${p.bookId}.expense`,
-          ...(householdPaid
-            ? { dueAsset: `household.due.${p.bookId}`, dueLiability: `${p.bookId}.owner-due` }
-            : {}),
-        },
-        {
-          bookId: householdPaid ? "household" : p.bookId,
-          category: "Other personal expense",
-          cents: BigInt(p.personalCents),
-          cost: householdPaid ? "household.expense" : `${p.bookId}.draw`,
-          personalMirror: !householdPaid,
-        },
-      ].filter((s) => s.cents > 0n),
-    });
-  }
+function purchaseReturnSource(p: State["purchases"][number], payer: string): ReturnSource {
+  const householdPaid = payer === "household";
+  return {
+    id: p.id,
+    date: p.date,
+    label: p.payee,
+    total: BigInt(p.totalCents),
+    direction: "expense",
+    payerBookId: payer,
+    accountId: p.fundingAccountId,
+    shares: [
+      {
+        bookId: p.bookId,
+        category: p.category,
+        cents: BigInt(p.businessCents),
+        cost: `${p.bookId}.expense`,
+        ...(householdPaid
+          ? { dueAsset: `household.due.${p.bookId}`, dueLiability: `${p.bookId}.owner-due` }
+          : {}),
+      },
+      {
+        bookId: householdPaid ? "household" : p.bookId,
+        category: "Other personal expense",
+        cents: BigInt(p.personalCents),
+        cost: householdPaid ? "household.expense" : `${p.bookId}.draw`,
+        personalMirror: !householdPaid,
+      },
+    ].filter((s) => s.cents > 0n),
+  };
+}
+function householdReturnSource(t: State["householdTransactions"][number]): ReturnSource {
+  return {
+    id: t.id,
+    date: t.date,
+    label: t.type === "income" ? t.payer : t.payee,
+    total: BigInt(t.cents),
+    direction: t.type,
+    payerBookId: "household",
+    accountId: t.type === "income" ? t.destinationAccountId : t.fundingAccountId,
+    shares: [
+      {
+        bookId: "household",
+        category: t.category,
+        cents: BigInt(t.cents),
+        cost: `household.${t.type}`,
+      },
+    ],
+  };
+}
+function incomeReturnSource(i: State["incomes"][number]): ReturnSource {
+  return {
+    id: i.id,
+    date: i.date,
+    label: i.payer,
+    total: BigInt(i.grossCents),
+    direction: "income",
+    payerBookId: i.bookId,
+    accountId: i.destinationAccountId,
+    shares: [
+      {
+        bookId: i.bookId,
+        category: i.category,
+        cents: BigInt(i.grossCents),
+        cost: `${i.bookId}.income`,
+      },
+    ],
+  };
+}
+function sharedReturnSource(
+  e: Extract<State["portfolioEvents"][number], { type: "shared-expense" }>,
+  payer: string,
+): ReturnSource {
+  const value = e.value;
+  return {
+    id: e.id,
+    date: value.date,
+    label: value.payee,
+    total: parseMoney(value.total),
+    direction: "expense",
+    payerBookId: payer,
+    accountId: value.fundingAccountId,
+    shares: value.allocations.map((a) => ({
+      bookId: a.bookId,
+      category: a.category,
+      cents: parseMoney(a.amount),
+      cost: `${a.bookId}.expense`,
+      ...(a.bookId === payer
+        ? {}
+        : {
+            dueAsset:
+              payer === "household" ? `household.due.${a.bookId}` : `${payer}.due-from.${a.bookId}`,
+            dueLiability:
+              payer === "household" ? `${a.bookId}.owner-due` : `${a.bookId}.due-to.${payer}`,
+          }),
+    })),
+  };
+}
+export function returnSource(state: State, targetId: string): ReturnSource | undefined {
+  for (const p of state.purchases)
+    if (p.id === targetId)
+      return purchaseReturnSource(
+        p,
+        state.accounts.find((a) => a.id === p.fundingAccountId)!.bookId,
+      );
   for (const t of state.householdTransactions)
-    sources.push({
-      id: t.id,
-      date: t.date,
-      label: t.type === "income" ? t.payer : t.payee,
-      total: BigInt(t.cents),
-      direction: t.type,
-      payerBookId: "household",
-      accountId: t.type === "income" ? t.destinationAccountId : t.fundingAccountId,
-      shares: [
-        {
-          bookId: "household",
-          category: t.category,
-          cents: BigInt(t.cents),
-          cost: `household.${t.type}`,
-        },
-      ],
-    });
-  for (const i of state.incomes)
-    sources.push({
-      id: i.id,
-      date: i.date,
-      label: i.payer,
-      total: BigInt(i.grossCents),
-      direction: "income",
-      payerBookId: i.bookId,
-      accountId: i.destinationAccountId,
-      shares: [
-        {
-          bookId: i.bookId,
-          category: i.category,
-          cents: BigInt(i.grossCents),
-          cost: `${i.bookId}.income`,
-        },
-      ],
-    });
+    if (t.id === targetId) return householdReturnSource(t);
+  for (const i of state.incomes) if (i.id === targetId) return incomeReturnSource(i);
   for (const e of state.portfolioEvents)
-    if (e.type === "shared-expense") {
-      const value = e.value,
-        payer = state.accounts.find((a) => a.id === value.fundingAccountId)!.bookId;
-      sources.push({
-        id: e.id,
-        date: value.date,
-        label: value.payee,
-        total: parseMoney(value.total),
-        direction: "expense",
-        payerBookId: payer,
-        accountId: value.fundingAccountId,
-        shares: value.allocations.map((a) => ({
-          bookId: a.bookId,
-          category: a.category,
-          cents: parseMoney(a.amount),
-          cost: `${a.bookId}.expense`,
-          ...(a.bookId === payer
-            ? {}
-            : {
-                dueAsset:
-                  payer === "household"
-                    ? `household.due.${a.bookId}`
-                    : `${payer}.due-from.${a.bookId}`,
-                dueLiability:
-                  payer === "household" ? `${a.bookId}.owner-due` : `${a.bookId}.due-to.${payer}`,
-              }),
-        })),
-      });
-    }
+    if (e.type === "shared-expense" && e.id === targetId)
+      return sharedReturnSource(
+        e,
+        state.accounts.find((a) => a.id === e.value.fundingAccountId)!.bookId,
+      );
+  return undefined;
+}
+function returnSourcesForTargets(state: State, targets: Set<string>): Map<string, ReturnSource> {
+  const result = new Map<string, ReturnSource>();
+  if (!targets.size) return result;
+  const accountBook = new Map<string, string>();
+  for (const a of state.accounts) accountBook.set(a.id, a.bookId);
+  for (const p of state.purchases)
+    if (targets.has(p.id))
+      result.set(p.id, purchaseReturnSource(p, accountBook.get(p.fundingAccountId)!));
+  for (const t of state.householdTransactions)
+    if (targets.has(t.id)) result.set(t.id, householdReturnSource(t));
+  for (const i of state.incomes) if (targets.has(i.id)) result.set(i.id, incomeReturnSource(i));
+  for (const e of state.portfolioEvents)
+    if (e.type === "shared-expense" && targets.has(e.id))
+      result.set(e.id, sharedReturnSource(e, accountBook.get(e.value.fundingAccountId)!));
+  return result;
+}
+export function returnSources(state: State): ReturnSource[] {
+  const accountBook = new Map<string, string>();
+  for (const a of state.accounts) accountBook.set(a.id, a.bookId);
+  const sources: ReturnSource[] = [];
+  for (const p of state.purchases)
+    sources.push(purchaseReturnSource(p, accountBook.get(p.fundingAccountId)!));
+  for (const t of state.householdTransactions) sources.push(householdReturnSource(t));
+  for (const i of state.incomes) sources.push(incomeReturnSource(i));
+  for (const e of state.portfolioEvents)
+    if (e.type === "shared-expense")
+      sources.push(sharedReturnSource(e, accountBook.get(e.value.fundingAccountId)!));
   return sources;
 }
 export function returnedAmount(state: State, targetId: string, through?: string) {
@@ -166,8 +209,19 @@ function allocate(total: bigint, source: ReturnSource) {
   return amounts;
 }
 function portions(state: State, refund: Refund, source: ReturnSource) {
-  const order = new Map(state.operations.map((o, i) => [o.id, i])),
-    index = order.get(refund.id) ?? Infinity;
+  let hasOtherRefund = false;
+  for (const e of state.financeEvents) {
+    if (e.type !== "refund") continue;
+    const r = e.value as unknown as Refund;
+    if (r.targetId === source.id && r.id !== refund.id) {
+      hasOtherRefund = true;
+      break;
+    }
+  }
+  if (!hasOtherRefund) return allocate(parseMoney(refund.amount), source);
+  const order = new Map<string, number>();
+  for (let i = 0; i < state.operations.length; i++) order.set(state.operations[i]!.id, i);
+  const index = order.get(refund.id) ?? Infinity;
   const priorIds = new Set(
     refunds(state)
       .filter(
@@ -179,19 +233,18 @@ function portions(state: State, refund: Refund, source: ReturnSource) {
       )
       .map((r) => r.id),
   );
+  if (!priorIds.size) return allocate(parseMoney(refund.amount), source);
+  const side = source.direction === "expense" ? "credit" : "debit";
+  const priorByAccount = new Map<string, bigint>();
+  for (const e of state.entries) {
+    if (!priorIds.has(e.linkId)) continue;
+    for (const p of e.postings)
+      if (p.side === side)
+        priorByAccount.set(p.accountId, (priorByAccount.get(p.accountId) ?? 0n) + BigInt(p.cents));
+  }
   const shares = source.shares.map((share) => ({
     ...share,
-    cents:
-      share.cents -
-      state.entries
-        .filter((e) => priorIds.has(e.linkId))
-        .flatMap((e) => e.postings)
-        .filter(
-          (p) =>
-            p.accountId === share.cost &&
-            p.side === (source.direction === "expense" ? "credit" : "debit"),
-        )
-        .reduce((n, p) => n + BigInt(p.cents), 0n),
+    cents: share.cents - (priorByAccount.get(share.cost) ?? 0n),
   }));
   const remaining: ReturnSource = {
     ...source,
@@ -227,34 +280,39 @@ export function refundDueReduction(
   bookId: string,
   through?: string,
 ) {
-  const source = returnSources(state).find((s) => s.id === targetId),
+  let ids: Set<string> | undefined;
+  for (const e of state.financeEvents) {
+    if (e.type !== "refund") continue;
+    const r = e.value as unknown as Refund;
+    if (r.targetId !== targetId || (through && r.date > through) || !active(state, r.id)) continue;
+    if (!ids) ids = new Set<string>();
+    ids.add(r.id);
+  }
+  if (!ids) return 0n;
+  const source = returnSource(state, targetId),
     share = source?.shares.find((s) => s.bookId === bookId && s.dueLiability);
   if (!share) return 0n;
-  const ids = new Set(
-    refunds(state)
-      .filter(
-        (r) => r.targetId === targetId && active(state, r.id) && (!through || r.date <= through),
-      )
-      .map((r) => r.id),
-  );
-  return state.entries
-    .filter((e) => ids.has(e.linkId))
-    .flatMap((e) => e.postings)
-    .filter((p) => p.accountId === share.dueLiability && p.side === "debit")
-    .reduce((n, p) => n + BigInt(p.cents), 0n);
+  let total = 0n;
+  for (const e of state.entries) {
+    if (!ids.has(e.linkId)) continue;
+    for (const p of e.postings)
+      if (p.accountId === share.dueLiability && p.side === "debit") total += BigInt(p.cents);
+  }
+  return total;
 }
 const dueId = (payer: string, book: string, asset: boolean) =>
   `${asset ? book : payer}.refund-${asset ? "receivable" : "payable"}.${asset ? payer : book}`;
 export function refundOwed(state: State, refundId: string, bookId: string, through?: string) {
   const r = refunds(state).find((r) => r.id === refundId);
   if (!r || !active(state, r.id)) return 0n;
-  const source = returnSources(state).find((s) => s.id === r.targetId)!;
+  const source = returnSource(state, r.targetId)!;
   const accountId = dueId(source.payerBookId, bookId, true);
-  const original = state.entries
-    .filter((e) => e.linkId === refundId && (!through || e.date <= through))
-    .flatMap((e) => e.postings)
-    .filter((p) => p.accountId === accountId)
-    .reduce((n, p) => n + BigInt(p.cents) * (p.side === "debit" ? 1n : -1n), 0n);
+  let original = 0n;
+  for (const e of state.entries) {
+    if (e.linkId !== refundId || (through && e.date > through)) continue;
+    for (const p of e.postings)
+      if (p.accountId === accountId) original += BigInt(p.cents) * (p.side === "debit" ? 1n : -1n);
+  }
   return (
     original -
     refundPayments(state)
@@ -272,7 +330,7 @@ function refundEntries(state: State, event: FinanceEvent): Entry[] {
   if (event.type === "refund-payment") {
     const p = event.value as unknown as RefundPayment,
       r = refunds(state).find((r) => r.id === p.refundId)!,
-      source = returnSources(state).find((s) => s.id === r.targetId)!;
+      source = returnSource(state, r.targetId)!;
     const n = parseMoney(p.amount),
       groups = new Map<string, Posting[]>();
     groups.set(source.payerBookId, [
@@ -295,7 +353,7 @@ function refundEntries(state: State, event: FinanceEvent): Entry[] {
   }
   if (event.type !== "refund") return [];
   const r = event.value as unknown as Refund,
-    source = returnSources(state).find((s) => s.id === r.targetId)!,
+    source = returnSource(state, r.targetId)!,
     parts = portions(state, r, source),
     groups = new Map<string, Posting[]>();
   const post = (book: string, accountId: string, side: Posting["side"], n: bigint) => {
@@ -349,7 +407,7 @@ export const module: FinanceModule = {
       id(r.targetId);
       validDate(r.date);
       text(r.reason, "Return reason", 500);
-      const source = returnSources(state).find((s) => s.id === r.targetId);
+      const source = returnSource(state, r.targetId);
       check(
         source && active(state, source.id),
         "Choose an active original expense or income record.",
@@ -402,7 +460,7 @@ export const module: FinanceModule = {
       validDate(p.date);
       text(p.memo, "Payment note", 500, true);
       const r = refunds(state).find((r) => r.id === p.refundId),
-        source = r && returnSources(state).find((s) => s.id === r.targetId);
+        source = r && returnSource(state, r.targetId);
       check(
         r && source && active(state, r.id) && p.date >= r.date,
         "Choose an active refund dated on or before this payment.",
@@ -420,7 +478,7 @@ export const module: FinanceModule = {
   accounts(state) {
     const allRefunds = refunds(state);
     if (!allRefunds.length) return [];
-    const sourcesById = new Map(returnSources(state).map((s) => [s.id, s]));
+    const sourcesById = returnSourcesForTargets(state, new Set(allRefunds.map((r) => r.targetId)));
     const result = new Map<string, Account>();
     for (const r of allRefunds) {
       const source = sourcesById.get(r.targetId);
@@ -442,9 +500,10 @@ export const module: FinanceModule = {
   records(state) {
     const events = state.financeEvents.filter((e) => ["refund", "refund-payment"].includes(e.type));
     if (!events.length) return [];
-    const sourcesById = events.some((e) => e.type === "refund")
-      ? new Map(returnSources(state).map((s) => [s.id, s]))
-      : new Map<string, ReturnSource>();
+    const refundTargets = new Set<string>();
+    for (const e of events)
+      if (e.type === "refund") refundTargets.add((e.value as unknown as Refund).targetId);
+    const sourcesById = returnSourcesForTargets(state, refundTargets);
     return events.map((e) => {
       if (e.type === "refund-payment") {
         const p = e.value as unknown as RefundPayment;
@@ -483,8 +542,8 @@ export const module: FinanceModule = {
     const allRefunds = refunds(state);
     if (!allRefunds.length) return;
     const allPayments = refundPayments(state);
-    const allSources = returnSources(state);
-    const sourcesById = new Map(allSources.map((s) => [s.id, s]));
+    const targets = new Set(allRefunds.map((r) => r.targetId));
+    const sourcesById = returnSourcesForTargets(state, targets);
     const order = new Map(state.operations.map((o, i) => [o.id, i]));
     const voidsByTarget = new Map(state.voids.map((v) => [v.targetId, v]));
     const paymentsByRefund = new Map<string, RefundPayment[]>();
@@ -508,27 +567,28 @@ export const module: FinanceModule = {
         );
       }
     }
-    const targets = new Set(allRefunds.map((r) => r.targetId));
     const moduleAccounts = module.accounts(state);
     const refundAccountIds = new Set(moduleAccounts.map((a) => a.id));
-    const accountIds = new Set([
-      ...refundAccountIds,
-      ...allSources
-        .filter((s) => targets.has(s.id))
-        .flatMap((s) =>
-          s.shares.flatMap((a) =>
-            a.dueAsset && a.dueLiability ? [a.dueAsset, a.dueLiability] : [],
-          ),
-        ),
-    ]);
+    const accountIds = new Set<string>(refundAccountIds);
+    for (const s of sourcesById.values())
+      for (const a of s.shares)
+        if (a.dueAsset && a.dueLiability) {
+          accountIds.add(a.dueAsset);
+          accountIds.add(a.dueLiability);
+        }
     const accounts = new Map(
       state.accounts.filter((a) => accountIds.has(a.id)).map((a) => [a.id, a]),
     );
     // Shared ledger accounts must not let another source cover an overpayment.
     // Returned-share accounts likewise retain the individual refund obligation.
-    const sourceIds = new Map(allSources.map((s) => [s.id, s.id])),
+    const sourceIds = new Map<string, string>(),
       refundIds = new Map(allRefunds.map((r) => [r.id, r.id])),
       reversalTargets = new Map(state.voids.map((v) => [v.id, v.targetId]));
+    for (const p of state.purchases) sourceIds.set(p.id, p.id);
+    for (const t of state.householdTransactions) sourceIds.set(t.id, t.id);
+    for (const i of state.incomes) sourceIds.set(i.id, i.id);
+    for (const e of state.portfolioEvents)
+      if (e.type === "shared-expense") sourceIds.set(e.id, e.id);
     for (const r of state.repayments) sourceIds.set(r.id, r.purchaseId);
     for (const e of state.portfolioEvents)
       if (e.type === "interbook-payment") sourceIds.set(e.id, e.value.expenseId);
@@ -591,7 +651,7 @@ export const module: FinanceModule = {
   },
 };
 export function returnAllocationLabel(state: State, r: Refund) {
-  const source = returnSources(state).find((s) => s.id === r.targetId)!;
+  const source = returnSource(state, r.targetId)!;
   return portions(state, r, source)
     .map(
       (n, i) =>

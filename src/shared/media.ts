@@ -118,8 +118,7 @@ export function mediaEntries(state: State): MediaEntry[] {
   }
   return entries;
 }
-export function retainedMediaDocuments(state: State): DocumentRef[] {
-  const entries = mediaEntries(state);
+export function retainedMediaDocuments(state: State, entries = mediaEntries(state)): DocumentRef[] {
   const purged = new Set<string>();
   const replacements = new Set<string>();
   for (const e of entries) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { accountBalance, validDate, type State } from "../shared/domain.js";
 import { paymentAccounts } from "../shared/accounts.js";
 import type { FinanceCommand } from "../shared/finance-types.js";
@@ -441,7 +441,7 @@ function AsOfFilter({ date, change }: { date: string; change: (date: string) => 
 export function WealthPage(props: WealthPageProps) {
   const { state, busy, navigate } = props,
     writer = useWriter(props),
-    data = wealthData(state);
+    data = useMemo(() => wealthData(state), [state]);
   const asOf = props.route.through || today();
   const section = props.route.wealthSection ?? "worth";
   const context: Route = {
@@ -462,12 +462,15 @@ export function WealthPage(props: WealthPageProps) {
     if (voidTarget && section === "debts")
       voidForm.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
   }, [voidTarget, section]);
-  let worth: ReturnType<typeof netWorth> | null = null;
-  try {
-    worth = netWorth(state, asOf);
-  } catch {
-    /* Keep an incomplete date editable. */
-  }
+  const worth = useMemo(() => {
+    try {
+      return netWorth(state, asOf);
+    } catch {
+      /* Keep an incomplete date editable. */
+      return null;
+    }
+  }, [state, asOf]);
+  const voidedTargets = useMemo(() => new Set(state.voids.map((v) => v.targetId)), [state.voids]);
   const disabled = busy || writer.saving || voidSaving;
   const actionDisabled = disabled || !!editor || !!voidTarget;
   const debts = data.debts.filter((d) => showArchived || !d.archived);
@@ -481,7 +484,7 @@ export function WealthPage(props: WealthPageProps) {
     edit(kind, { ...value, beforeVersion: wealthVersion(state, kind, value.id) });
   }
   const hasOpening = (debtId: string) =>
-    data.openings.some((o) => o.debtId === debtId && !state.voids.some((v) => v.targetId === o.id));
+    data.openings.some((o) => o.debtId === debtId && !voidedTargets.has(o.id));
   async function saveVoid() {
     if (!voidTarget || disabled || voidLock.current) return;
     const key = JSON.stringify({ voidTarget, voidReason });

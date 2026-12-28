@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import type { IntakeItem } from "../shared/workspace.js";
 import { personName } from "../shared/workspace.js";
@@ -6,20 +6,9 @@ import { paymentAccounts } from "../shared/accounts.js";
 import { revisionTargets } from "../shared/document-transactions.js";
 import { Field } from "./ui.js";
 import { useSecretary } from "./secretary-context.js";
+import { emptyInstructions, hasInstructions } from "./secretary-instructions-state.js";
 
-export const emptyInstructions = (): NonNullable<IntakeItem["instructions"]> => ({
-  text: "",
-  revisionMode: "suggest",
-  targetIds: [],
-});
-export const hasInstructions = (value?: IntakeItem["instructions"]) =>
-  !!(
-    value &&
-    (value.text.trim() ||
-      value.targetIds.length > 0 ||
-      value.expenseAccountId ||
-      value.incomeAccountId)
-  );
+export { emptyInstructions, hasInstructions };
 export function SecretaryInstructions({
   state,
   value,
@@ -38,7 +27,8 @@ export function SecretaryInstructions({
   const [search, setSearch] = useState("");
   const container = useRef<HTMLDetailsElement>(null);
   const { enabled } = useSecretary();
-  const targets = revisionTargets(state);
+  const targets = useMemo(() => (enabled ? revisionTargets(state) : []), [enabled, state]);
+  const booksById = useMemo(() => new Map(state.books.map((b) => [b.id, b.name])), [state.books]);
   if (!enabled) return null;
   const requiresText =
     value.revisionMode === "apply" || !!value.expenseAccountId || !!value.incomeAccountId;
@@ -104,7 +94,7 @@ export function SecretaryInstructions({
               .filter(
                 (t) =>
                   !value.targetIds.includes(t.id) &&
-                  [t.payee, t.date, t.amount, state.books.find((b) => b.id === t.bookId)?.name]
+                  [t.payee, t.date, t.amount, booksById.get(t.bookId)]
                     .join(" ")
                     .toLowerCase()
                     .includes(search.toLowerCase()),
@@ -112,8 +102,7 @@ export function SecretaryInstructions({
               .slice(0, 100)
               .map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.date} · {t.payee} · ${t.amount} ·{" "}
-                  {state.books.find((b) => b.id === t.bookId)?.name}
+                  {t.date} · {t.payee} · ${t.amount} · {booksById.get(t.bookId)}
                 </option>
               ))}
           </select>

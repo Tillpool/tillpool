@@ -1,8 +1,8 @@
 import { TaxProjectionPanel } from "./tax-projection.js";
 import { TaxPackagePanel } from "./tax-package.js";
 import { TaxWagesPanel } from "./tax-wages.js";
-import { useEffect, useRef, useState } from "react";
-import type { State } from "../shared/domain.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Entry, State } from "../shared/domain.js";
 import { workspaceData } from "../shared/workspace.js";
 import { transactionRecords } from "../shared/transactions.js";
 import { decimal, money, parseSignedMoney } from "../shared/money.js";
@@ -12,6 +12,7 @@ import { taxHandoffText } from "../shared/tax-handoff.js";
 import { TaxSecretary } from "./tax-secretary.js";
 import {
   TAX_LINES,
+  buildTaxIndex,
   module as taxModule,
   taxLine,
   taxRows,
@@ -29,6 +30,7 @@ import {
   taxWorkpapersCsv,
   taxPaymentsCsv,
   taxWagesCsv,
+  type TaxLookupIndex,
   type TaxKind,
   type TaxValues,
   type TaxActivity,
@@ -299,12 +301,14 @@ function specs(editor: Editor, state: State): Spec[] {
 function TaxEditor({
   editor,
   state,
+  taxIndex,
   busy,
   save,
   cancel,
 }: {
   editor: Editor;
   state: State;
+  taxIndex: TaxLookupIndex;
   busy: boolean;
   save: (kind: TaxKind, value: Record<string, unknown>) => Promise<string | undefined>;
   cancel: () => void;
@@ -335,51 +339,118 @@ function TaxEditor({
   }, []);
   const stale = initial.beforeVersion !== taxVersion(state, editor.kind, String(initial.id));
   const linked = editor.kind === "tax-payment" || editor.kind === "tax-workpaper";
+  const initialActivityId = typeof initial.activityId === "string" ? initial.activityId : "";
+  const initialYearId = typeof initial.yearId === "string" ? initial.yearId : "";
   const activity =
     editor.kind === "tax-workpaper"
-      ? taxRows(state, "tax-activity").find((a) => a.id === initial.activityId)
+      ? (taxIndex.latestRows.get("tax-activity")?.get(initialActivityId) as TaxActivity | undefined)
       : undefined;
-  const year = taxRows(state, "tax-year").find(
-    (y) => y.id === (activity?.yearId ?? initial.yearId),
-  );
+  const year = taxIndex.latestRows.get("tax-year")?.get(activity?.yearId ?? initialYearId) as
+    | TaxValues["tax-year"]
+    | undefined;
+  const ws = useMemo(() => workspaceData(state), [state]);
   const evidenceContext = taxEvidenceContext(state, editor.kind, {
     ...editor.value,
     ...draft,
   } as TaxValues[TaxKind]);
   const evidenceChanged = evidenceBaseline !== evidenceContext.source;
-  const evidence = workspaceData(state).inbox.find((i) => i.id === draft.sourceItemId);
+  const evidence = ws.inbox.find((i) => i.id === draft.sourceItemId);
   const parentChanged =
     editor.evidence.parent !== evidenceContext.parent ||
     (linked &&
       initial.contextVersion !==
-        taxContextVersion(state, editor.value as TaxWorkpaper | TaxPayment)) ||
+        taxContextVersion(state, editor.value as TaxWorkpaper | TaxPayment, taxIndex)) ||
     (activity &&
       ((activity.archived && draft.status !== "excluded") ||
         (year && !year.personIds.includes(activity.personId))));
   const group = taxLine(String(draft.line))?.group ?? "excluded";
-  const sourceAmount = (transactionId: string, bookId: string) =>
-    editor.kind === "tax-payment"
-      ? taxPaymentSourceAmount(state, transactionId, bookId, draft.kind === "refund")
-      : taxSourceAmount(state, transactionId, bookId, group);
+  const txLookup = useMemo(() => {
+    if (!linked) return null;
+    const allRecords = transactionRecords(state);
+    const recordsById = new Map(allRecords.map((r) => [r.id, r]));
+    const entriesByLink = new Map<string, Entry[]>();
+    for (const e of state.entries) {
+      if (e.kind === "void") continue;
+      let list = entriesByLink.get(e.linkId);
+      if (!list) {
+        list = [];
+        entriesByLink.set(e.linkId, list);
+      }
+      list.push(e);
+    }
+    const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
+    return { allRecords, recordsById, entriesByLink, accountsById };
+  }, [linked, state]);
+  const sourceAmount = (transactionId: string, bookId: string) => {
+    const preloaded = txLookup
+      ? {
+          record: txLookup.recordsById.get(transactionId),
+          entries: txLookup.entriesByLink.get(transactionId) ?? [],
+          accountsById: txLookup.accountsById,
+        }
+      : undefined;
+    return editor.kind === "tax-payment"
+      ? taxPaymentSourceAmount(state, transactionId, bookId, draft.kind === "refund", preloaded)
+      : taxSourceAmount(state, transactionId, bookId, group, preloaded);
+  };
   const compatible = (transactionId: string, bookId: string) =>
     editor.kind === "tax-payment"
       ? sourceAmount(transactionId, bookId) > 0n
       : sourceAmount(transactionId, bookId) !== 0n;
-  const records = linked
-    ? transactionRecords(state)
-        .filter(
-          (r) =>
-            !r.voided &&
-            (editor.kind === "tax-payment" || Number(r.date.slice(0, 4)) === year?.year) &&
-            (!activity?.bookId || r.bookIds.includes(activity.bookId)) &&
-            (r.id === draft.transactionId ||
-              `${r.description} ${r.date} ${r.id}`.toLowerCase().includes(search.toLowerCase())) &&
-            r.bookIds.some(
-              (book) => (!activity?.bookId || book === activity.bookId) && compatible(r.id, book),
-            ),
-        )
-        .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
-    : [];
+  const draftKind = draft.kind;
+  const draftTransactionId = draft.transactionId;
+  const records = useMemo(() => {
+    if (!linked || !txLookup) return [];
+    const act =
+      editor.kind === "tax-workpaper"
+        ? (taxIndex.latestRows.get("tax-activity")?.get(initialActivityId) as
+            | TaxActivity
+            | undefined)
+        : undefined;
+    const yr = taxIndex.latestRows.get("tax-year")?.get(act?.yearId ?? initialYearId) as
+      | TaxValues["tax-year"]
+      | undefined;
+    const targetYear = yr?.year;
+    const activityBookId = act?.bookId;
+    const needle = search.toLowerCase();
+    const isPayment = editor.kind === "tax-payment";
+    const isRefund = draftKind === "refund";
+    const matchAmt = (record: (typeof txLookup.allRecords)[number], bookId: string) => {
+      const preloaded = {
+        record,
+        entries: txLookup.entriesByLink.get(record.id) ?? [],
+        accountsById: txLookup.accountsById,
+      };
+      return isPayment
+        ? taxPaymentSourceAmount(state, record.id, bookId, isRefund, preloaded) > 0n
+        : taxSourceAmount(state, record.id, bookId, group, preloaded) !== 0n;
+    };
+    return txLookup.allRecords
+      .filter(
+        (r) =>
+          !r.voided &&
+          (isPayment || Number(r.date.slice(0, 4)) === targetYear) &&
+          (!activityBookId || r.bookIds.includes(activityBookId)) &&
+          (r.id === draftTransactionId ||
+            `${r.description} ${r.date} ${r.id}`.toLowerCase().includes(needle)) &&
+          r.bookIds.some(
+            (book) => (!activityBookId || book === activityBookId) && matchAmt(r, book),
+          ),
+      )
+      .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+  }, [
+    linked,
+    txLookup,
+    taxIndex,
+    state,
+    editor.kind,
+    initialActivityId,
+    initialYearId,
+    draftKind,
+    draftTransactionId,
+    group,
+    search,
+  ]);
   const selected = records.find((r) => r.id === draft.transactionId);
   function source(transactionId: string, requestedBook?: string) {
     if (!transactionId) {
@@ -392,7 +463,7 @@ function TaxEditor({
       }));
       return;
     }
-    const record = transactionRecords(state).find((r) => r.id === transactionId);
+    const record = txLookup?.recordsById.get(transactionId);
     const book =
       requestedBook ??
       record?.bookIds.find(
@@ -428,7 +499,7 @@ function TaxEditor({
       ...d,
       transactionId,
       sourceBookId: book,
-      sourceFingerprint: taxSourceFingerprint(state, transactionId),
+      sourceFingerprint: taxSourceFingerprint(state, transactionId, taxIndex),
       ...(editor.kind === "tax-payment" && record ? { date: record.date } : {}),
       amountCents: decimal(amount),
       status: "draft",
@@ -812,18 +883,34 @@ export function TaxPage(props: Props) {
   return <TaxWorkspace key={props.route.year ?? today().slice(0, 4)} {...props} />;
 }
 function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
-  const years = taxRows(state, "tax-year").sort((a, b) => b.year - a.year),
-    requested = Number(route.year ?? today().slice(0, 4));
+  const taxIndex = useMemo(() => buildTaxIndex(state), [state]);
+  const years = useMemo(
+    () =>
+      ([...(taxIndex.latestRows.get("tax-year")?.values() ?? [])] as TaxValues["tax-year"][]).sort(
+        (a, b) => b.year - a.year,
+      ),
+    [taxIndex],
+  );
+  const requested = Number(route.year ?? today().slice(0, 4));
   const yearNumber =
     requested >= 1900 && requested <= 9998 ? requested : Number(today().slice(0, 4));
   const year = years.find((y) => y.year === yearNumber),
     section = route.taxSection ?? "workpapers";
-  const activities = taxRows(state, "tax-activity").filter((a) => a.yearId === year?.id);
+  const activities = useMemo(
+    () =>
+      ([...(taxIndex.latestRows.get("tax-activity")?.values() ?? [])] as TaxActivity[]).filter(
+        (a) => a.yearId === year?.id,
+      ),
+    [taxIndex, year?.id],
+  );
   const activity = route.item
     ? activities.find((a) => a.id === route.item)
     : (activities.find((a) => !a.archived) ?? activities[0]);
   const unavailableActivity = !!route.item && !activity;
-  const activePeople = workspaceData(state).people.filter((p) => !p.archived);
+  const activePeople = useMemo(
+    () => workspaceData(state).people.filter((p) => !p.archived),
+    [state],
+  );
   const [wageEditing, setWageEditing] = useState(false);
   const [projectionEditing, setProjectionEditing] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null),
@@ -833,8 +920,9 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
     const next = { ...value, beforeVersion: taxVersion(state, kind, value.id) };
     if (kind === "tax-workpaper" || kind === "tax-payment") {
       const linked = next as TaxWorkpaper | TaxPayment;
-      if (linked.status !== "excluded" && taxSourceStale(state, linked)) linked.status = "draft";
-      linked.contextVersion = taxContextVersion(state, linked);
+      if (linked.status !== "excluded" && taxSourceStale(state, linked, taxIndex))
+        linked.status = "draft";
+      linked.contextVersion = taxContextVersion(state, linked, taxIndex);
     }
     setEditor({ kind, value: next, evidence: taxEvidenceContext(state, kind, next) });
   }
@@ -872,9 +960,21 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
         status: "draft",
       });
   }
-  const report = activity ? taxWorkpaperSummary(state, activity.id) : null;
-  const payments = taxRows(state, "tax-payment").filter((p) => p.yearId === year?.id);
-  const issues = year ? taxPreparationIssues(state, year.id) : [];
+  const report = useMemo(
+    () => (activity ? taxWorkpaperSummary(state, activity.id, taxIndex) : null),
+    [state, activity, taxIndex],
+  );
+  const payments = useMemo(
+    () =>
+      ([...(taxIndex.latestRows.get("tax-payment")?.values() ?? [])] as TaxPayment[]).filter(
+        (p) => p.yearId === year?.id,
+      ),
+    [taxIndex, year?.id],
+  );
+  const issues = useMemo(
+    () => (year ? taxPreparationIssues(state, year.id, undefined, taxIndex) : []),
+    [state, year, taxIndex],
+  );
   const disabled = busy || !!editor || wageEditing || projectionEditing;
   function selectYear(value: number) {
     navigate({ page: "taxes", year: String(value), taxSection: section });
@@ -1089,6 +1189,7 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
           key={`${editor.kind}:${editor.value.id}`}
           editor={editor}
           state={state}
+          taxIndex={taxIndex}
           busy={busy}
           save={async (kind, value) => {
             const saved = await save(kind, value);
@@ -1330,7 +1431,7 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
                         </td>
                         <td className="number">{money(p.amountCents)}</td>
                         <td>
-                          {p.status !== "excluded" && taxSourceStale(state, p)
+                          {p.status !== "excluded" && taxSourceStale(state, p, taxIndex)
                             ? "Source or profile changed · review required"
                             : label(p.status)}
                           {sourceLinks(p)}
@@ -1603,7 +1704,7 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
                           </td>
                           <td className="number">{money(w.amountCents)}</td>
                           <td>
-                            {w.status !== "excluded" && taxSourceStale(state, w)
+                            {w.status !== "excluded" && taxSourceStale(state, w, taxIndex)
                               ? "Source or profile changed · review required"
                               : label(w.status)}
                           </td>
@@ -1657,6 +1758,7 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
         <TaxWagesPanel
           state={state}
           year={year}
+          taxIndex={taxIndex}
           busy={busy || !!editor || projectionEditing}
           submit={submit}
           onEditingChange={setWageEditing}

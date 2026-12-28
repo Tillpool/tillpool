@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { decimal, money, parseMoney } from "../shared/money.js";
 import { workspaceData } from "../shared/workspace.js";
-import { taxEvidenceFingerprint, type TaxYear } from "../shared/tax-finance.js";
+import {
+  taxEvidenceFingerprint,
+  type TaxLookupIndex,
+  type TaxYear,
+} from "../shared/tax-finance.js";
 import {
   taxWages,
   taxWageVersion,
@@ -20,12 +24,14 @@ type Draft = { value: TaxWage; amounts: Record<WageBox, string> };
 export function TaxWagesPanel({
   state,
   year,
+  taxIndex,
   busy,
   submit,
   onEditingChange,
 }: {
   state: State;
   year: TaxYear;
+  taxIndex?: TaxLookupIndex;
   busy: boolean;
   submit: (command: Submission) => Promise<boolean>;
   onEditingChange: (editing: boolean) => void;
@@ -36,9 +42,15 @@ export function TaxWagesPanel({
   const entryButton = useRef<HTMLButtonElement>(null);
   const returningFocus = useRef(false);
   const { save, message } = useFinanceSubmit(state, submit);
-  const data = workspaceData(state);
-  const wages = taxWages(state).filter((w) => w.yearId === year.id);
-  const summary = taxWageSummary(state, year.id);
+  const data = useMemo(() => workspaceData(state), [state]);
+  const wages = useMemo(
+    () => taxWages(state).filter((w) => w.yearId === year.id),
+    [state, year.id],
+  );
+  const summary = useMemo(
+    () => taxWageSummary(state, year.id, taxIndex),
+    [state, year.id, taxIndex],
+  );
   const editing = draft !== null;
   useEffect(() => {
     if (editing) returningFocus.current = true;
@@ -76,7 +88,7 @@ export function TaxWagesPanel({
           contextVersion: taxWageContext(state, year.id),
           notes: "",
         } as TaxWage);
-    if (v.status !== "excluded" && taxWageStale(state, v)) v.status = "draft";
+    if (v.status !== "excluded" && taxWageStale(state, v, taxIndex)) v.status = "draft";
     // Opening an old record still requires explicit acknowledgment of changed evidence below.
     setDraft({
       value: v,
@@ -91,7 +103,7 @@ export function TaxWagesPanel({
   }
   const changedRecord =
     !!draft && taxWageVersion(state, draft.value.id) !== draft.value.beforeVersion;
-  const changedEvidence = !!draft && taxWageStale(state, draft.value);
+  const changedEvidence = !!draft && taxWageStale(state, draft.value, taxIndex);
   const source = data.inbox.find((i) => i.id === draft?.value.sourceItemId);
   return (
     <section className="panel">
@@ -147,7 +159,7 @@ export function TaxWagesPanel({
           </h3>
           <p>
             {w.statementReference} · {w.statementKind} ·{" "}
-            {w.status !== "excluded" && taxWageStale(state, w)
+            {w.status !== "excluded" && taxWageStale(state, w, taxIndex)
               ? "Evidence or annual profile changed · review required"
               : w.status}
           </p>

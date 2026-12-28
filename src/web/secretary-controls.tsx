@@ -1,14 +1,13 @@
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { canonical } from "../shared/validation.js";
 import type { SecretarySettings } from "../shared/secretary.js";
-import { workspaceData } from "../shared/workspace.js";
-import { documentDrafts } from "../shared/document-transactions.js";
-import type { State } from "../shared/domain.js";
 import { Field, Icon } from "./ui.js";
 import { useSecretary } from "./secretary-context.js";
 import "./secretary.css";
+
+export { InboxOverview } from "./inbox-overview.js";
 
 const timeZones = (() => {
   try {
@@ -421,61 +420,15 @@ export function SecretarySchedule() {
   );
 }
 
-export function InboxOverview({
-  state,
-  local,
-  open,
-  children,
-}: {
-  state: State;
-  local: boolean;
-  open: () => void;
-  children?: ReactNode;
-}) {
-  const { enabled, status } = useSecretary();
-  const inbox = workspaceData(state).inbox;
-  const unread = local
-    ? 0
-    : workspaceData(state).secretaryMessages.filter((m) => m.status === "unread").length;
-  const waiting = inbox.filter((i) => i.status === "new").length;
-  const drafts = inbox
-    .filter((i) => i.status !== "trashed")
-    .reduce((n, i) => n + documentDrafts(i).filter((d) => !d.transactionId).length, 0);
+export function InboxOverviewSecretary() {
+  const { status } = useSecretary();
   return (
-    <section className="panel inbox-overview" aria-labelledby="inbox-overview-title">
-      <div className="secretary-heading">
-        <div className="secretary-identity">
-          <Icon kind={enabled ? "secretary" : "inbox"} size={26} />
-          <div>
-            <h2 id="inbox-overview-title">Inbox</h2>
-            <p>
-              {waiting ? `${waiting} new ${waiting === 1 ? "item" : "items"}` : "No new items"}
-              {drafts
-                ? ` · ${drafts} transaction ${drafts === 1 ? "draft" : "drafts"} to review`
-                : ""}
-            </p>
-            <small className="inbox-overview-scope">All books · Current inbox</small>
-          </div>
-        </div>
-        <button className="secondary" onClick={open}>
-          Open inbox <Icon kind="arrow" size={16} />
-        </button>
-      </div>
-      {!!unread && (
-        <RouteLink route={{ page: "inbox", inboxTab: "messages" }}>
-          {unread} unread Secretary {unread === 1 ? "message" : "messages"} →
-        </RouteLink>
-      )}
-      {children}
-      {enabled && (
-        <div className="inbox-overview-secretary">
-          <p className="secretary-status" role="status">
-            {status?.phase} · {status?.pending} eligible to process
-          </p>
-          <SecretaryRunControls compact />
-          <SecretaryFeedback />
-        </div>
-      )}
-    </section>
+    <div className="inbox-overview-secretary">
+      <p className="secretary-status" role="status">
+        {status?.phase} · {status?.pending} eligible to process
+      </p>
+      <SecretaryRunControls compact />
+      <SecretaryFeedback />
+    </div>
   );
 }

@@ -14,7 +14,7 @@ import { PageTitle, Icon, Field, download, type Submission } from "./ui.js";
 import { useToday } from "./use-today.js";
 import { InboxCapture } from "./inbox-capture.js";
 import type { DocumentStorage } from "./documents.js";
-import { InboxOverview } from "./secretary-controls.js";
+import { InboxOverview } from "./inbox-overview.js";
 import { MediaSummary } from "./media-summary.js";
 import { RouteLink } from "./route-link.js";
 import "./overview.css";

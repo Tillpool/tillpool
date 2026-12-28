@@ -1,0 +1,43 @@
+.secretary-heading,
+.secretary-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.secretary-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.secretary-identity > svg {
+  color: var(--coral-ink);
+  flex-shrink: 0;
+}
+.secretary-heading h2,
+.secretary-heading p {
+  margin: 0;
+}
+.secretary-heading p {
+  margin-top: 5px;
+  color: var(--muted);
+}
+.inbox-overview {
+  margin: 22px 0;
+}
+.inbox-overview .secretary-identity {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.inbox-overview .secretary-identity p {
+  line-height: 1.6;
+}
+.inbox-overview-scope {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+@media (max-width: 600px) {
+  .secretary-heading {
+    align-items: flex-start;
+  }
+}

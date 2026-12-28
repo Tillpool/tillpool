@@ -148,7 +148,7 @@ function Details({ title, children }: { title: string; children: ReactNode }) {
 
 export function OwnershipPage(props: PortfolioPageProps) {
   const { state, busy, correct } = props,
-    data = portfolioData(state),
+    data = useMemo(() => portfolioData(state), [state]),
     w = usePortfolioSubmit(props);
   const [book, setBook] = useState(state.books.find((b) => b.kind === "business")?.id ?? "");
   const [ownerEdit, setOwnerEdit] = useState<PortfolioValues["owner"] | null>(null);
@@ -156,7 +156,7 @@ export function OwnershipPage(props: PortfolioPageProps) {
   const [movementKey, setMovementKey] = useState(uid()),
     [snapshotKey, setSnapshotKey] = useState(uid());
   const asOf = useToday();
-  const snapshot = ownershipAt(state, book, asOf);
+  const snapshot = useMemo(() => ownershipAt(state, book, asOf, data), [state, book, asOf, data]);
   return (
     <Frame page="ownership" title="Ownership" writer={w}>
       <p className="quiet">
@@ -578,6 +578,10 @@ function ExpenseEditor({
     [shares, setShares] = useState<Share[]>([]),
     [amounts, setAmounts] = useState<{ bookId: string; amount: string; category: string }[]>([]);
   const [error, setError] = useState("");
+  const activeTemplates = useMemo(
+    () => portfolioData(state).templates.filter((t) => !t.archived),
+    [state],
+  );
   let preview: typeof amounts = [];
   try {
     preview = mode === "percent" ? allocateAmount(value.total, shares) : amounts;
@@ -630,12 +634,8 @@ function ExpenseEditor({
               label="Use saved percentage template (optional)"
               value=""
               optional
-              options={portfolioData(state)
-                .templates.filter((t) => !t.archived)
-                .map((t) => [t.id, t.name])}
-              change={(id) =>
-                setShares(portfolioData(state).templates.find((t) => t.id === id)?.shares ?? [])
-              }
+              options={activeTemplates.map((t) => [t.id, t.name])}
+              change={(id) => setShares(activeTemplates.find((t) => t.id === id)?.shares ?? [])}
             />
             <Shares state={state} shares={shares} set={setShares} />
           </>
@@ -713,7 +713,7 @@ function ExpenseEditor({
 }
 export function SharedExpensesPage(props: PortfolioPageProps) {
   const { state, busy, correct } = props,
-    data = portfolioData(state),
+    data = useMemo(() => portfolioData(state), [state]),
     w = usePortfolioSubmit(props);
   const [book, setBook] = useState(""),
     [key, setKey] = useState(uid()),
@@ -1477,7 +1477,7 @@ export function ReceivablesPage(
 
 export function ForecastPage(props: PortfolioPageProps) {
   const { state, busy } = props,
-    data = portfolioData(state),
+    data = useMemo(() => portfolioData(state), [state]),
     w = usePortfolioSubmit(props);
   const [asOf, setAsOf] = useState(today()),
     [days, setDays] = useState("90"),

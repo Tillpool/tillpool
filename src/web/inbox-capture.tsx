@@ -1,14 +1,30 @@
-import { useEffect, useRef, useState, type FormEvent, type SetStateAction } from "react";
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type SetStateAction,
+} from "react";
 import type { State } from "../shared/domain.js";
 import { MAX_DOCUMENT_BYTES, workspaceData, type IntakeItem } from "../shared/workspace.js";
 import { DocumentStorage, fileSize } from "./documents.js";
 import { InboxCaptureSession, type InboxCaptureDraft } from "./inbox-capture-session.js";
 import { useWorkspaceFormDraft } from "./workspace-form-drafts.js";
-import { SecretaryInstructions, emptyInstructions } from "./secretary-instructions.js";
+import { emptyInstructions } from "./secretary-instructions-state.js";
+import { useSecretary } from "./secretary-context.js";
 import { Field, Icon, type Submission } from "./ui.js";
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import "./inbox-capture.css";
+
+const SecretaryInstructions = lazy(() =>
+  import("./secretary-instructions.js").then((module) => ({
+    default: module.SecretaryInstructions,
+  })),
+);
 
 export function InboxCapture({
   state,
@@ -113,16 +129,23 @@ export function InboxCapture({
     }
   }
 
-  const secretaryInstructions = (
-    <SecretaryInstructions
-      state={state}
-      bookId={bookId}
-      personId={personId}
-      value={instructions}
-      disabled={disabled}
-      onChange={setInstructions}
-    />
+  const { enabled: secretaryEnabled } = useSecretary();
+  const activePeople = useMemo(
+    () => workspaceData(state).people.filter((person) => !person.archived),
+    [state],
   );
+  const secretaryInstructions = secretaryEnabled ? (
+    <Suspense fallback={null}>
+      <SecretaryInstructions
+        state={state}
+        bookId={bookId}
+        personId={personId}
+        value={instructions}
+        disabled={disabled}
+        onChange={setInstructions}
+      />
+    </Suspense>
+  ) : null;
   return (
     <form
       className={`intake-form inbox-composer${compact ? " inbox-composer-compact" : " panel"}`}
@@ -255,13 +278,11 @@ export function InboxCapture({
             <Field label="Person (optional)">
               <select value={personId} onChange={(event) => setPerson(event.target.value)}>
                 <option value="">Decide later</option>
-                {workspaceData(state)
-                  .people.filter((person) => !person.archived)
-                  .map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name}
-                    </option>
-                  ))}
+                {activePeople.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
               </select>
             </Field>
           </div>

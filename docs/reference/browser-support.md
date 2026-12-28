@@ -13,6 +13,11 @@ their historical passes do not automatically apply to a newer candidate.
 
 ## Repeatable changed-flow checks
 
+Each script uses a free loopback port and its own synthetic data. Screenshots go
+to a new directory under the system temporary directory; set `TMPDIR` to put them
+elsewhere. Run one script at a time on a machine with limited memory. Several
+browsers competing for it can slow a page enough to exceed a step's timeout.
+
 `npm run build && node scripts/usability-browser-check.mjs` checks workspace
 creation and explicit opening-date choices, compact saved-entry feedback after
 navigation, AI Secretary visibility by edition, basic/advanced runner settings with

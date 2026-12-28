@@ -4,8 +4,9 @@ import { taxRows, type TaxYear } from "../shared/tax-finance.js";
 import { workspaceData } from "../shared/workspace.js";
 import { decimal, money, parseSignedMoney } from "../shared/money.js";
 import { PROJECTION_RULES } from "../shared/tax-projection-rules.js";
+import { childIdChoice, type ClaimRow } from "../shared/dependent-credits.js";
 import {
-  PROJECTION_CHECKS,
+  projectionHousehold,
   projectionReviews,
   projectionVersion,
   taxProjection,
@@ -13,11 +14,104 @@ import {
 } from "../shared/tax-projection.js";
 import { download, Field, type Submission } from "./ui.js";
 import { useFinanceSubmit } from "./finance-submit.js";
+import { ChildIdentification } from "./child-identification.js";
+import { RouteLink } from "./route-link.js";
+import { External } from "./plan-fields.js";
 
 type Draft = {
   value: TaxProjectionReview;
   amounts: Record<string, { allowed: string; qbi: string }>;
 };
+
+function Claims({
+  rows,
+  checks,
+  change,
+}: {
+  rows: ClaimRow[];
+  checks: string[];
+  change?: (checks: string[]) => void;
+}) {
+  if (!rows.length) return null;
+  return (
+    <div className="tax-claims">
+      <h3>Dependent claims · Household planner</h3>
+      <p>
+        Uses saved 2026 claims and full-year support. Income comes from annual tax workpapers.
+        {change &&
+          " Check ID type and timing only. Leave unresolved cases open and omit ID numbers."}
+      </p>
+      {rows.map((row) => {
+        const choice = childIdChoice(checks, row.position);
+        return (
+          <div className="tax-claim" key={row.person.key}>
+            <strong>{row.person.name}</strong>
+            {row.problems.length ? (
+              <ul>
+                {row.problems.map((problem) => (
+                  <li key={problem}>{problem}</li>
+                ))}
+              </ul>
+            ) : row.person.claim === "no" ? (
+              <span>Excluded from these credits</span>
+            ) : change && row.under17 ? (
+              <ChildIdentification row={row} checks={checks} change={change} />
+            ) : (
+              <span>
+                {!row.under17 || choice === "odc"
+                  ? "Credit for Other Dependents"
+                  : choice === "ctc"
+                    ? "Child Tax Credit"
+                    : "Under 17 · Confirm ID type in review"}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CreditEffect({ result }: { result: ReturnType<typeof taxProjection> }) {
+  const effect = result.dependentCredits;
+  if (!effect || !result.totals) return null;
+  return (
+    <div className="tax-claims">
+      <h3>Dependent credits · {money(effect.combinedReductionCents)} combined tax reduction</h3>
+      <p>
+        Compared with the same income and filing status before these credits. A smaller federal tax
+        deduction can increase Missouri tax.
+      </p>
+      <dl className="tax-totals">
+        <div>
+          <dt>Child credit · {effect.children} × $2,200</dt>
+          <dd>{money(effect.childMaximumCents)}</dd>
+        </div>
+        <div>
+          <dt>Other · {effect.others} × $500</dt>
+          <dd>{money(effect.otherMaximumCents)}</dd>
+        </div>
+        <div>
+          <dt>Federal credit used</dt>
+          <dd>{money(result.totals.dependentCreditCents)}</dd>
+        </div>
+        <div>
+          <dt>Missouri tax change</dt>
+          <dd>
+            {BigInt(effect.missouriTaxChangeCents) > 0n ? "+" : ""}
+            {money(effect.missouriTaxChangeCents)}
+          </dd>
+        </div>
+      </dl>
+      <p>
+        {BigInt(effect.phaseoutCents) > 0n && <>Phaseout · {money(effect.phaseoutCents)}. </>}
+        After phaseout · {money(effect.afterPhaseoutCents)}. Unused at the income tax limit ·{" "}
+        {money(effect.unusedCents)}.
+      </p>
+    </div>
+  );
+}
+
 export function TaxProjectionPanel({
   state,
   year,
@@ -40,6 +134,7 @@ export function TaxProjectionPanel({
   const { save, message } = useFinanceSubmit(state, submit);
   const [openedAt] = useState(() => new Date().toISOString());
   const result = useMemo(() => taxProjection(state, year.id, openedAt), [state, year.id, openedAt]);
+  const household = useMemo(() => projectionHousehold(state, year), [state, year]);
   const review = projectionReviews(state).find((r) => r.yearId === year.id);
   const activities = taxRows(state, "tax-activity").filter((a) => a.yearId === year.id);
   const people = workspaceData(state).people;
@@ -97,7 +192,12 @@ export function TaxProjectionPanel({
     setError("");
   }
   return (
-    <section className="panel tax-projection" aria-label="Annual tax projection">
+    <section
+      id="annual-projection"
+      tabIndex={-1}
+      className="panel tax-projection"
+      aria-label="Annual tax projection"
+    >
       <div className="planning-heading">
         <div>
           <h2>2026 federal & Missouri projection</h2>
@@ -111,10 +211,34 @@ export function TaxProjectionPanel({
         </button>
       </div>
       <p className="quiet">
-        Rule pack {PROJECTION_RULES.id} · reviewed {PROJECTION_RULES.reviewed}. Single or joint,
-        full-year Missouri residents, ages 25–64, standard deduction, ordinary income only. No
-        automatic annualization, loss allowance, quarterly payment target or penalty calculation.
+        Rule pack {PROJECTION_RULES.id} · reviewed {PROJECTION_RULES.reviewed}. Single, head of
+        household or joint, full-year Missouri residents, ages 25–64, standard deduction, ordinary
+        income only. No automatic annualization, loss allowance, quarterly payment target or penalty
+        calculation.
       </p>
+      {year.year === 2026 && !draft && (
+        <>
+          <Claims
+            rows={household.rows}
+            checks={
+              review?.contextVersion === result.contextFingerprint &&
+              review.ruleVersion === PROJECTION_RULES.id
+                ? review.checks
+                : []
+            }
+          />
+          <div className="planning-actions tax-claim-links">
+            <RouteLink route={{ page: "household-plan", year: "2026", planSection: "people" }}>
+              Review dependent claims
+            </RouteLink>
+            {household.rows.length > 0 && (
+              <RouteLink route={{ page: "household-plan", year: "2026", planSection: "compare" }}>
+                Compare credit scenarios
+              </RouteLink>
+            )}
+          </div>
+        </>
+      )}
       {draft ? (
         <form
           onSubmit={async (event) => {
@@ -156,9 +280,32 @@ export function TaxProjectionPanel({
             uncertain statement unchecked; the result will list the missing scope and withhold
             totals.
           </p>
+          {!changedContext && household.rows.length > 0 && (
+            <fieldset disabled={busy} className="tax-credit-fields">
+              <legend>Credit eligibility</legend>
+              <Claims
+                rows={household.rows}
+                checks={draft.value.checks}
+                change={(checks) => setDraft({ ...draft, value: { ...draft.value, checks } })}
+              />
+              <External to="https://www.irs.gov/pub/irs-pdf/f1040s8.pdf">
+                Schedule 8812 · child and other dependent credits
+              </External>
+            </fieldset>
+          )}
+          {year.filingStatus === "head-of-household" && (
+            <p>
+              Check home costs separately from support. Use rent or mortgage interest, property tax,
+              insurance, repairs, utilities and food eaten at home. Exclude mortgage principal. See{" "}
+              <External to="https://www.irs.gov/publications/p501">
+                Publication 501, Worksheet 1
+              </External>
+              .
+            </p>
+          )}
           <fieldset className="tax-projection-checks" disabled={busy}>
             <legend>Household assumptions</legend>
-            {PROJECTION_CHECKS.map((c) => (
+            {household.checks.map((c) => (
               <label key={c.id}>
                 <input
                   type="checkbox"
@@ -268,7 +415,10 @@ export function TaxProjectionPanel({
               </fieldset>
             );
           })}
-          <Field label="Projection review and source notes">
+          <Field
+            label="Projection review and source notes"
+            hint="Included in exports. Omit names, ID numbers and sensitive support details."
+          >
             <textarea
               required
               maxLength={4000}
@@ -317,7 +467,7 @@ export function TaxProjectionPanel({
                 means projected tax still to cover; negative means projected overpayment. Payment
                 timing and final filing calculations can change the result.
               </p>
-              <dl className="tax-totals">
+              <dl className="tax-totals tax-balances">
                 {(
                   [
                     ["federalTaxCents", "Federal income + SE tax"],
@@ -334,6 +484,7 @@ export function TaxProjectionPanel({
                   </div>
                 ))}
               </dl>
+              <CreditEffect result={result} />
               <details>
                 <summary>Calculation and input details</summary>
                 <dl className="tax-totals">
@@ -345,8 +496,11 @@ export function TaxProjectionPanel({
                       ["halfSeDeductionCents", "Half-SE adjustment"],
                       ["qbiDeductionCents", "Qualified business income deduction"],
                       ["federalTaxableCents", "Federal taxable income"],
+                      ["federalIncomeTaxBeforeCreditsCents", "Federal income tax before credits"],
+                      ["federalIncomeTaxCents", "Federal income tax after credits"],
                       ["missouriBusinessSubtractionCents", "Missouri business subtraction"],
                       ["missouriFederalDeductionCents", "Missouri federal tax deduction"],
+                      ["missouriAdditionalExemptionCents", "Missouri additional exemption"],
                     ] as const
                   ).map(([key, label]) => (
                     <div key={key}>
@@ -403,8 +557,9 @@ export function TaxProjectionPanel({
           </button>
           <p className="quiet">
             This unencrypted review file includes assumptions, inputs, evidence metadata, source
-            history, rule sources, reconciliation gaps and blocked items. It omits original document
-            bytes and cannot restore the workspace.
+            history, rule sources, credit confirmations by position, reconciliation gaps and blocked
+            items. It omits planner aliases, support worksheets, original document bytes and cannot
+            restore the workspace.
           </p>
           {downloadedRevision !== null && (
             <p role="status">
@@ -420,8 +575,8 @@ export function TaxProjectionPanel({
         <summary>Rule sources and supported cases</summary>
         <p>
           {PROJECTION_RULES.status}. Above-threshold QBI, negative business income/QBI, additional
-          Medicare, excess Social Security withholding, credit eligibility, other income and other
-          deductions/modifications require separate treatment.
+          Medicare, excess Social Security withholding, refundable or other credits, Marketplace
+          coverage, other income and other deductions/modifications require separate treatment.
         </p>
         <ul>
           {PROJECTION_RULES.sources.map((s) => (

@@ -87,6 +87,20 @@ export const PAGES = [
     description: "Jobs, paychecks, retirement, employer match and HSA",
   },
   {
+    id: "support-forecast",
+    icon: "chart",
+    label: "Support forecast",
+    group: "Planning",
+    description: "Household cash, care costs, savings, benefits and tax reserves",
+  },
+  {
+    id: "household-plan",
+    icon: "people",
+    label: "Household planner",
+    group: "Planning",
+    description: "Income, dependents, support, health coverage and Marketplace premiums",
+  },
+  {
     id: "taxes",
     icon: "tax",
     label: "Tax preparation",
@@ -229,6 +243,8 @@ export const INVOICE_FILTERS = [
 export type Route = {
   page: Page;
   year?: string;
+  supportTab?: "changes" | "benefits" | "savings" | "months";
+  planSection?: "people" | "coverage" | "compare";
   person?: string;
   employmentSection?: "benefits" | "jobs";
   businessSection?: "owners" | "loans";
@@ -262,6 +278,8 @@ const ROUTE_KEYS = [
   "year",
   "person",
   "employmentSection",
+  "supportTab",
+  "planSection",
   "businessSection",
   "wealthSection",
   "budgetSection",
@@ -307,7 +325,7 @@ export function readRoute(url: URL, supportsSecretary = true): Route {
   const view = page === "imports" ? params.get("view") : undefined;
   const bankImport = view === "bank";
   const year =
-    ["taxes", "employment"].includes(page) &&
+    ["taxes", "employment", "household-plan"].includes(page) &&
     /^\d{4}$/.test(params.get("year") ?? "") &&
     Number(params.get("year")) >= 1900 &&
     Number(params.get("year")) <= (page === "employment" ? 9999 : 9998)
@@ -396,6 +414,14 @@ export function readRoute(url: URL, supportsSecretary = true): Route {
   return {
     page,
     ...(year ? { year } : {}),
+    ...(page === "support-forecast" &&
+    ["changes", "benefits", "savings", "months"].includes(params.get("supportTab") ?? "")
+      ? { supportTab: params.get("supportTab") as Route["supportTab"] }
+      : {}),
+    ...(page === "household-plan" &&
+    ["people", "coverage", "compare"].includes(params.get("planSection") ?? "")
+      ? { planSection: params.get("planSection") as Route["planSection"] }
+      : {}),
     ...(page === "employment" && identifier(params.get("person"))
       ? { person: identifier(params.get("person")) }
       : {}),
@@ -494,6 +520,8 @@ export function routeHref(route: Route, base = new URL(window.location.href)): s
   if (fragmentRoutes) url.search = "";
   for (const key of [...ROUTE_KEYS, "key"]) url.searchParams.delete(key);
   url.searchParams.set("page", route.page);
+  if (route.supportTab !== undefined) url.searchParams.set("supportTab", route.supportTab);
+  if (route.planSection !== undefined) url.searchParams.set("planSection", route.planSection);
   if (route.year !== undefined) url.searchParams.set("year", route.year);
   if (route.businessSection !== undefined)
     url.searchParams.set("businessSection", route.businessSection);

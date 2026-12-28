@@ -21,6 +21,13 @@ not establish that all accounts exist or all movements are cleared. The setup
 checklist links to people/books, accounts/openings, schedules, monthly review and
 independent backup. It reports configured records, without claiming completeness.
 
+[Support forecast](support-forecast.md) adds **Review household plan** for
+each date explicitly selected on an open benefit record. The household queue
+shows it when due and links to Benefits. Same-day reviews share one item.
+The calendar and its export use a neutral title without program, recipient
+or amount. Moving or clearing the date, or closing the record, updates the
+reminder on the next save. No reminder triggers a payment or application.
+
 ## Calendar export
 
 Choose a 30-, 90- or 366-day inclusive window. The calendar includes active

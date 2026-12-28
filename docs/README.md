@@ -26,7 +26,10 @@ results describe the named release, not every later revision.
 - [Multi-business planning, ownership and invoices](reference/portfolio.md),
   [invoice documents and reminder drafts](reference/invoice-documents.md) and
   [business reports and year-end packages](reference/business-reports-and-year-end.md).
-- [Annual tax preparation, wages, handoffs and bounded projections](reference/tax-preparation.md).
+- [Household income, dependents and coverage](reference/household-planner.md) and
+  [support forecasts, benefits and savings](reference/support-forecast.md).
+- [Annual tax preparation, wages, handoffs and bounded projections](reference/tax-preparation.md)
+  and [dependent credit review](reference/tax-preparation.md#dependent-credit-review).
 
 ## Documents and automation
 
@@ -63,7 +66,8 @@ results describe the named release, not every later revision.
   [data/deployment architecture](planning/data-and-deployment.md).
 - [Monthly workflows](planning/workflows.md), [import design](planning/imports.md),
   [household financial modules](planning/household-expansion.md),
-  [daily finance improvements](planning/daily-finance-improvements.md) and
+  [daily finance improvements](planning/daily-finance-improvements.md),
+  [planning for child and adult dependents](planning/dependents.md) and
   [tax/handoff plan](planning/tax-and-handoff.md).
 - [Document intelligence](planning/document-intelligence.md),
   [storage/media targets](planning/storage-and-media-maintenance.md) and
@@ -76,6 +80,8 @@ results describe the named release, not every later revision.
 
 ## Research and historical evidence
 
+- December 28 research on [dependent rules, care and household assistance](research/2026-12-28-dependents.md)
+  and [health coverage and premium reconciliation](research/2026-12-28-health-coverage.md).
 - [November 17 desktop exploration and usability feedback](research/2026-11-17-desktop-exploration.md).
 - [Tax, bookkeeping and channel research](research/2026-10-12-research.md),
   [income measures](research/2026-10-12-income-measures.md),

@@ -1522,6 +1522,9 @@ export function ForecastPage(props: PortfolioPageProps) {
   );
   return (
     <Frame page="forecast" title="Cash forecast & goals" writer={w}>
+      <RouteLink route={{ page: "support-forecast" }}>
+        Compare care, benefits and savings in Support forecast
+      </RouteLink>
       <p className="quiet">
         Expected cash, not actual income. Business cash stays separate from household cash;
         consolidated business totals do not make those funds available to the household.

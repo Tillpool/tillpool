@@ -1,0 +1,349 @@
+// Household planning uses disposable records in each browser and edition.
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium, firefox } from "playwright";
+import { createState, applyCommand } from "../build/src/shared/domain.js";
+import { SQLiteStore } from "../build/src/server/store.js";
+import { startService } from "../build/src/server/runtime.js";
+import { MemorySessions } from "../build/src/server/sessions.js";
+import { downloadBytes, localWorkspace, seedBrowser } from "./browser-test-utils.mjs";
+
+const evidence = await mkdtemp(join(tmpdir(), "tillpool-household-plan-evidence-"));
+console.log(`Evidence ${evidence}`);
+let fixture = createState(
+  {
+    name: "Synthetic planner",
+    people: ["Alex"],
+    businesses: [],
+    mainBalance: "1000",
+    mainCardBalance: "0",
+  },
+  "household-plans",
+  "2026-11-17T12:00:00.000Z",
+);
+fixture = applyCommand(fixture, {
+  id: "original-expense",
+  expectedRevision: fixture.revision,
+  type: "personal-expense",
+  payload: {
+    date: "2026-11-17",
+    payee: "Synthetic Corner Store",
+    amount: "18.00",
+    category: "Groceries",
+    fundingAccountId: "household.bank",
+    memo: "",
+  },
+});
+for (const [engine, type] of Object.entries({ chromium, firefox })) {
+  const browser = await type.launch({ headless: true });
+  try {
+    for (const local of [false, true]) {
+      const mode = local ? "browser" : "service";
+      const directory = await mkdtemp(join(tmpdir(), "tillpool-household-plan-store-"));
+      const store = new SQLiteStore(join(directory, "ledger.sqlite"));
+      await store.restore(fixture, null, null);
+      const runtime = await startService({
+        data: directory,
+        webRoot: resolve("dist/web"),
+        accessKey: "synthetic-planner-key",
+        cookieName: "tillpool_planner",
+        sessions: new MemorySessions(),
+      });
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        serviceWorkers: "block",
+      });
+      const page = await context.newPage();
+      const base = `http://127.0.0.1:${runtime.port}`;
+      const root = `${base}${local ? "/local/" : "/"}`;
+      try {
+        page.setDefaultTimeout(10000);
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        if (!local)
+          assert.equal(
+            (
+              await context.request.post(`${base}/api/login`, {
+                headers: { Origin: base, "X-Tillpool-Request": "1" },
+                data: { key: "synthetic-planner-key" },
+              })
+            ).status(),
+            200,
+          );
+        await page.goto(root);
+        if (local) {
+          await seedBrowser(page, fixture);
+          await page.reload();
+        }
+        await page.goto(root + "?page=household-plan&year=2026");
+        const panel = page.locator(".hp");
+        const control = (name) => panel.getByLabel(name, { exact: true });
+        const click = (name) => panel.getByRole("button", { name, exact: true }).click();
+        const tab = (name) => panel.getByRole("link", { name, exact: true }).click();
+        const snapshot = async () =>
+          local ? (await page.evaluate(localWorkspace)).state : (await store.load()).state;
+        const screen = async (name) => {
+          if (engine === "chromium" && !local)
+            await page.screenshot({ path: join(evidence, name + ".png") });
+        };
+        const narrow = async () => {
+          await page.setViewportSize({ width: 320, height: 740 });
+          assert.ok(
+            await page.evaluate(() => document.documentElement.scrollWidth <= 320),
+            "No horizontal overflow",
+          );
+        };
+        await control("Income method").waitFor();
+        assert.equal(await control("Estimated annual AGI").inputValue(), "");
+        await control("Tax filers").selectOption("1");
+        await control("Estimated annual AGI").fill("60000");
+        await control("Filer additions").fill("0");
+        await panel.getByText("$498.00", { exact: true }).waitFor();
+        await screen("income");
+        await control("Income method").selectOption("sources");
+        await control("Actuals through").selectOption("4");
+        await click("+ Add income source");
+        await control("Actual to date").fill("16000");
+        await control("Rest of year").fill("44000");
+        await panel.getByText("$498.00", { exact: true }).waitFor();
+        await tab("Dependents");
+        await click("+ Add dependent");
+        await click("Save plan");
+        await panel.getByRole("alert").filter({ hasText: "Nickname" }).waitFor();
+        await control("Nickname").fill("Sample");
+        await control("Relationship").selectOption("relative");
+        await control("Year-end age").fill("43");
+        await control("Plan to claim this year?").selectOption("yes");
+        await panel.locator("summary").filter({ hasText: "Annual support" }).click();
+        for (const [name, value] of Object.entries({
+          "Other support you paid": "2",
+          "Lodging you provided": "0",
+          "Other reimbursements received": "0",
+          "Their income spent": "10",
+          "Their savings spent": "0",
+          "Other support": "0",
+        }))
+          await control(name).fill(value);
+        await control("Household transaction").selectOption("original-expense");
+        await control("Amount to allocate").fill("8");
+        await click("Link amount");
+        await panel.locator(".hp-totals").getByText("Half or less", { exact: true }).waitFor();
+
+        await panel.locator("summary").filter({ hasText: "Tax and filing" }).click();
+        await control("Income requires a return?").selectOption("no");
+        await narrow();
+        await screen("support");
+        await tab("Coverage");
+        await click("+ Add coverage");
+        await control("Coverage label").fill("Synthetic option");
+        await control("Employee only").fill("498");
+        await control("Whole family").fill("498.01");
+        await control("Meets minimum value?").selectOption("yes");
+        await panel
+          .locator(".hp-notes")
+          .getByText(/Within limit/)
+          .waitFor();
+        await panel
+          .locator(".hp-notes")
+          .getByText(/Above limit/)
+          .waitFor();
+        await narrow();
+        await page.goBack();
+        assert.equal(await control("Nickname").inputValue(), "Sample");
+        await page.goForward();
+        assert.equal(await control("Whole family").inputValue(), "498.01");
+        if (!local) {
+          await page.route("**/api/command", (route) => route.abort(), { times: 1 });
+          await click("Save plan");
+          await panel.getByText(/Could not save/).waitFor();
+          assert.equal(await control("Whole family").inputValue(), "498.01");
+        }
+        await click("Save plan");
+        await panel.getByText("Saved plan · 2026").waitFor();
+        await page.reload();
+        assert.equal(await control("Whole family").inputValue(), "498.01");
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await screen("coverage");
+        await click("+ Add coverage");
+        await control("Coverage label").first().fill("Renewal");
+        await control("Coverage type").first().selectOption("marketplace");
+        await control("Enrollment").first().selectOption("enrolled");
+        await control("Last month").first().selectOption("3");
+        await control("C · Advance credit").fill("160");
+        await control("Reviewed allowed credit").fill("120");
+        await control("Paid per month").first().fill("25.55");
+        await panel.locator(".hp-help").getByText("$120.00", { exact: true }).waitFor();
+        await panel.locator("summary").filter({ hasText: "Coverage by month" }).click();
+        const calendar = panel.locator(".hp-calendar");
+        assert.equal(await calendar.count(), 12);
+        assert.match(await calendar.nth(2).innerText(), /25.55/);
+        assert.doesNotMatch(await calendar.nth(3).innerText(), /25.55/);
+        await narrow();
+        await click("Discard draft");
+        await tab("Compare");
+        await control("Claim Sample?").selectOption("no");
+        await control("Added costs").fill("400");
+        await control("Contributions received").fill("120");
+        await control("Lost pay").fill("10");
+        await panel.getByText("−$290.00", { exact: true }).waitFor();
+        await panel.locator("summary").filter({ hasText: "Preview a summary" }).click();
+        assert.doesNotMatch(
+          await panel.locator("pre").first().innerText(),
+          /Sample|Synthetic option|original-expense/,
+        );
+        await narrow();
+        await tab("Dependents");
+        await click("Archive");
+        await click("Show archived (1)");
+        await click("Restore");
+        await click("Discard draft");
+        await control("Plan year").selectOption("2027");
+        await click("Copy prior people only");
+        assert.equal(await control("Nickname").inputValue(), "Sample");
+        assert.equal(await control("Year-end age").inputValue(), "");
+        assert.equal(await control("Plan to claim this year?").inputValue(), "unknown");
+        const saved = await snapshot();
+        assert.deepEqual(saved.entries, fixture.entries);
+        assert.equal(saved.financeEvents.length, 1);
+        assert.equal(saved.financeEvents[0].value.people[0].claim, "yes");
+        await click("Discard draft");
+        await control("Plan year").selectOption("2026");
+        await tab("Coverage");
+        await control("Enrollment").selectOption("enrolled");
+        await control("Paid per month").fill("20");
+        await click("Save plan");
+        await panel.getByText("Saved plan · 2026").waitFor();
+        await page.setViewportSize({ width: 1280, height: 880 });
+        await tab("Forecast care costs and benefits");
+        const summary = (name) =>
+          panel.locator("summary").filter({ hasText: name }).first().click();
+        const ending = async (value) =>
+          panel.locator(".sf-stats .hp-metric").first().getByText(value, { exact: true }).waitFor();
+        await panel.getByText("New forecast", { exact: true }).waitFor();
+        await screen("start");
+        await summary("Base cash and timing");
+        await control("Balances through").fill("2026-11-30");
+        await control("Minimum available cash").fill("200");
+        await control("Check a funding bank").selectOption("household.bank");
+        await summary("Base cash and timing");
+        await ending("$982.00");
+        await tab("Cash changes");
+        await click("Include premium");
+        await ending("$962.00");
+        await click("+ Add change");
+        assert.equal(await panel.getByRole("button", { name: "Save forecast" }).isDisabled(), true);
+        await control("Short label").fill("Synthetic cost");
+        await control("For whom").selectOption({ label: "Sample" });
+        await control("Amount each time").fill("125");
+        await ending("−$538.00");
+        await tab("Benefits");
+        await click("+ Add benefit");
+        await control("Program").selectOption("respite");
+        await control("Recipient").selectOption({ label: "Sample" });
+        await control("Application status").selectOption("applied");
+        await control("Effect on cash").selectOption("offset");
+        await control("Cost to reduce").selectOption({ index: 1 });
+        await control("Monthly reduction limit").fill("50");
+        await control("Effective from").fill("2026-12-01");
+        await control("Review or renewal").fill("2027-01-02");
+        await ending("−$538.00");
+        await tab("Savings");
+        await click("+ Add savings");
+        await control("Costs covered").selectOption({ label: "Sample" });
+        await control("Savings balance").fill("225");
+        await control("Protected amount").fill("25");
+        await control("Monthly spending limit").fill("80");
+        await ending("−$338.00");
+        await page.goBack();
+        assert.equal(await control("Application status").inputValue(), "applied");
+        await page.goForward();
+        assert.equal(await control("Savings balance").inputValue(), "225");
+        await tab("Outlook");
+        await summary("What if");
+        await control("Benefit scenario").selectOption("pending");
+        await control("Assume approval from").fill("2027-03-01");
+        await panel
+          .locator(".sf-settings .hp-metric")
+          .filter({ hasText: "What if · ending" })
+          .getByText("$112.00", { exact: true })
+          .waitFor();
+        await control("Assume approval from").fill("");
+        await panel
+          .locator(".sf-settings .hp-metric")
+          .filter({ hasText: "What if · ending" })
+          .getByText("$262.00", { exact: true })
+          .waitFor();
+        await summary("What if");
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await screen("trial");
+        await control("Inspect month").press("Home");
+        assert.match(await control("Inspect month").getAttribute("aria-valuetext"), /982.00/);
+        await control("Inspect month").press("End");
+        await narrow();
+        await panel.locator(".sf-chart").scrollIntoViewIfNeeded();
+        await screen("narrow");
+        await tab("Monthly detail");
+        assert.equal(await panel.locator(".sf-period").count(), 12);
+        await summary("Dec 2026");
+        await narrow();
+        const downloaded = page.waitForEvent("download");
+        await click("Download monthly CSV");
+        const csv = (await downloadBytes(await downloaded)).toString();
+        assert.equal(csv.trim().split("\r\n").length, 13);
+        assert.match(csv.trim().split("\r\n").at(-1), /,-338.00,/);
+        assert.doesNotMatch(csv, /Sample|Synthetic|respite|262.00/);
+        if (!local) {
+          await page.route(
+            "**/api/command",
+            async (route) => {
+              assert.equal((await route.fetch()).status(), 200);
+              await route.abort();
+            },
+            { times: 1 },
+          );
+          await click("Save forecast");
+          await panel.getByText(/Could not save/).waitFor();
+        }
+        await click("Save forecast");
+        await panel.getByText("Forecast saved", { exact: true }).waitFor();
+        await page.reload();
+        await ending("−$338.00");
+        await tab("Outlook");
+        await summary("What if");
+        assert.equal(await control("Benefit scenario").inputValue(), "approved");
+        await summary("What if");
+        await tab("Benefits");
+        await narrow();
+        await control("Application status").selectOption("approved");
+        await ending("$262.00");
+        await click("Save forecast");
+        await panel.getByText("Forecast saved", { exact: true }).waitFor();
+        await page.goto(root + "?page=attention&from=2027-01-02");
+        const row = page.locator(".attention-list li").filter({ hasText: "Review household plan" });
+        await row.getByRole("link", { name: "Review", exact: true }).click();
+        assert.equal(await control("Application status").inputValue(), "approved");
+        await narrow();
+        const final = await snapshot();
+        assert.deepEqual(final.entries, fixture.entries);
+        assert.equal(final.financeEvents.filter((e) => e.type === "support-forecast").length, 2);
+        assert.deepEqual(errors, []);
+        console.log(engine, mode, "household planner and support forecast passed");
+      } catch (error) {
+        await page.screenshot({
+          path: join(evidence, `${engine}-${mode}-failure.png`),
+          fullPage: true,
+        });
+        throw error;
+      } finally {
+        await context.close();
+        await runtime.close();
+        store.close();
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}

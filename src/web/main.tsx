@@ -68,6 +68,12 @@ const BusinessReportsPage = deferredPage(() =>
 const YearEndPage = deferredPage(() =>
   import("./business-finance.js").then((module) => module.YearEndPage),
 );
+const SupportForecastPage = deferredPage(() =>
+  import("./support-forecast.js").then((m) => m.SupportForecastPage),
+);
+const HouseholdPlanner = deferredPage(() =>
+  import("./household-plan.js").then((m) => m.HouseholdPlanner),
+);
 const BudgetPage = deferredPage(() =>
   import("./planning-finance.js").then((module) => module.BudgetPage),
 );
@@ -756,6 +762,24 @@ function App({
               />
             ) : page === "wealth" ? (
               <WealthPage
+                key={workspace.slotId}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "household-plan" ? (
+              <HouseholdPlanner
+                key={workspace.slotId}
+                route={route}
+                state={workspace.state}
+                busy={busy}
+                submit={execute}
+                navigate={(value) => changeRoute(value, { update: value.page === page })}
+              />
+            ) : page === "support-forecast" ? (
+              <SupportForecastPage
                 key={workspace.slotId}
                 route={route}
                 state={workspace.state}

@@ -72,6 +72,10 @@ dates, payer names, references, and void status. Linking never posts another dep
 
 ## Forecast contract
 
+[Support forecast](support-forecast.md) uses the same household baseline for
+multi-year comparisons. Its additional costs, benefits and reserves remain
+separate from this forecast, goals, transfers and purchase previews.
+
 New manual forecast events default to the day after the forecast's `asOf` date,
 inside the projected period. The date can be changed before saving.
 

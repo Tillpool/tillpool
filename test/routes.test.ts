@@ -694,3 +694,14 @@ test("Secretary message and prepared-form links retain exact targets in both edi
     );
   }
 });
+test("planner tabs carry only a year and well-known section in either edition", () => {
+  for (const root of ["https://fin.example/", "https://fin.example/local/"]) {
+    const route: Route = { page: "household-plan", year: "2027", planSection: "people" };
+    const base = new URL(root);
+    assert.deepEqual(readRoute(new URL(routeHref(route, base), base)), route);
+    assert.equal(
+      readRoute(new URL(root + "?page=household-plan&planSection=other")).planSection,
+      undefined,
+    );
+  }
+});

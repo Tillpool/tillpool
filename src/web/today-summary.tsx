@@ -9,6 +9,8 @@ import "./today-summary.css";
 
 export function todaySourceRoute(item: AttentionItem | CalendarItem): Route {
   switch (item.kind) {
+    case "review":
+      return { page: "support-forecast", supportTab: "benefits" };
     case "invoice":
       return { page: "receivables", book: item.bookId, record: item.sourceId };
     case "import":

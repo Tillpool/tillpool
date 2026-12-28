@@ -19,6 +19,8 @@ import "./attention.css";
 
 function sourceRoute(item: AttentionItem | CalendarItem): Route {
   switch (item.kind) {
+    case "review":
+      return { page: "support-forecast", supportTab: "benefits" };
     case "invoice":
       return { page: "receivables", book: item.bookId, record: item.sourceId };
     case "import":
@@ -134,6 +136,7 @@ export function AttentionPage({
                   <option value="invoice">Overdue invoices</option>
                   <option value="recurring">Due schedules</option>
                   <option value="renewal">Renewals</option>
+                  <option value="review">Household reviews</option>
                   <option value="cancellation">Cancellation deadlines</option>
                   <option value="import">Pending imports</option>
                   <option value="inbox">New documents</option>

@@ -15,6 +15,14 @@ required installments or penalties, or pay taxes. The [research](../research/202
 [delivery plan](../planning/tax-and-handoff.md) distinguish later calculation and
 filing-handoff work.
 
+The [Household planner](household-planner.md) links by year. Saving a plan
+changes the projection review context. For 2026, use the
+[dependent credit review](#dependent-credit-review) to include supported claims.
+The projection uses tax workpapers for income. Neither the planning AGI nor
+a dependent's earnings flow into the filers' return. The annual handoff keeps
+aliases, support amounts and coverage worksheets out of the projection.
+Check your own notes, ledger text and evidence before sharing any export.
+
 ## Annual profiles and activities
 
 Choose a tax year and create its profile. This release permits **one household
@@ -336,12 +344,13 @@ download and inspect actual archive bytes in all four engine/mode combinations.
 ## Bounded 2026 annual projection
 
 The **2026 federal & Missouri projection** panel on Businesses & rentals adds a
-separate planning estimate for single/joint full-year Missouri residents with
-ordinary wages and individually owned Schedule C profits. Every filer must be
+separate planning estimate for full-year Missouri residents filing single,
+head of household or jointly. It supports ordinary wages and individually owned
+Schedule C profits. Each filer must be
 age 25–64, not blind or another person's dependent, use the standard deduction,
 and have none of the unsupported income, credits, deductions or special taxes
-listed in the review. Read and confirm each of the six scope statements. A
-checkbox cannot override a detected unsupported case. The app does not annualize
+listed in the review. Confirm each applicable scope statement. A checkbox
+cannot override a detected unsupported case. The app does not annualize
 year-to-date records: review full-year coverage and remaining-year expectations
 before using an estimate. Keep actual annual statement records accurate.
 
@@ -353,7 +362,7 @@ zero. The app does not determine rental loss allowances, depreciation or QBI
 eligibility. Before-limit workpaper net remains visible separately in the source
 snapshot. Rentals with personal use/services or negative QBI need separate review.
 
-The versioned `US-MO-2026.2` engine calculates ordinary federal rates, member-specific
+The versioned `US-MO-2026.3` engine calculates ordinary federal rates, member-specific
 SE and half-SE adjustments, bounded QBI including the 2026 active-business minimum,
 Missouri business subtraction, Missouri's federal-income-tax deduction and spouse
 allocation. It subtracts reviewed annual W-2 income-tax withholding and reviewed
@@ -370,14 +379,16 @@ member income, additional Medicare or excess Social Security withholding block
 visible evidence gaps, not a claim of ledger completeness. Confirm annual employer,
 activity and summary coverage yourself. The calculation uses annual rate schedules
 and documented cent/dollar rounding, which can differ from filing tax tables and
-software. [Rule decisions and independent examples](../research/2026-10-30-projection-rules.md)
-state the exact release boundary, including 2025 Missouri procedural instructions
-where final 2026 return instructions are pending.
+software. See the [base rate calculations](../research/2026-10-30-projection-rules.md)
+and [2026 credit examples and authorities](../research/2026-12-28-dependents.md#projection-edition-us-mo-20263).
 
 **Download projection checkpoint** writes unencrypted `FINTAXPROJ01` JSON with
 workspace/revision, rule year/edition/sources, exact included/excluded input facts,
 evidence metadata/history, assumptions, review identity, reconciliation gaps and
-blocked items. Blocked checkpoints have null totals and no member tax outputs.
+blocked items. A supported credit estimate includes aggregate counts, limits,
+credit used and the Missouri and combined changes. Review history includes
+confirmation codes by position in the active list, without ID numbers. Blocked
+checkpoints have null totals, null credit results and no member tax outputs.
 Original document bytes are omitted. When a projection review exists, the annual
 handoff archive includes the same separate checkpoint under `projection.json`,
 covered by its manifest, and merges projection issues into unresolved items.
@@ -391,6 +402,55 @@ read them again. Changes during editing keep the draft and block Save until it i
 canceled and reopened. Downloads stay unchanged; a later revision requires a new
 checkpoint. Both browser builds share the same calculator and validators.
 
+### Dependent credit review
+
+1. In **Household planner → Income**, set the filer count for 2026. Under
+   **Dependents**, select a claim for each active person. For each claim,
+   complete **Annual support worksheet** and **Tax and filing checks**.
+   Count all payers for the year, even for someone moving in late. Fill in
+   confirmed zeroes. Review unavailable transaction links before proceeding.
+2. Save the plan. In **Tax preparation**, create or select the same year,
+   enter annual sources and choose **Jump to federal & Missouri projection**.
+   Check the list of people. Archived people are omitted and a **No** claim
+   earns neither dependent credit. A child can still matter for earned income
+   credit screening. List all possible earned income credit children, including
+   those you will not claim, under the child relationship.
+3. Open the projection review. For each claimed qualifying child under 17
+   choose the timely ID type. Confirm the separate filer and dependent ID
+   requirements, ordinary dependency tests and absence of other tax effects.
+   Do not type ID numbers. Review care costs and benefits separately, including
+   W-2 box 10. Leave a statement unchecked if uncertain.
+4. For **head of household**, select the filing status yourself. This projection
+   requires an unmarried filer with a claimed qualifying child or listed relative
+   sharing the main home for more than half the year, or a claimed dependent
+   parent whose main home the filer maintained all year. Confirm the relationship
+   and paying more than half the cost from a separate home upkeep worksheet.
+   Support totals cannot establish this test. Missouri's additional $1,400
+   exemption is applied once. Considered-unmarried exceptions, released claims
+   and multiple support agreements require separate review.
+5. Save and check the credit and tax changes. Schedule 8812 combines the
+   **Child Tax Credit** and **Credit for Other Dependents** before the phaseout
+   and income tax limit. A qualifying child must generally provide no more than
+   half of their own support. A qualifying relative needs gross income below
+   $5,300 and over half their support from the filers. Listed relatives may live
+   elsewhere. Other household members must live with the filers all year.
+   Review older children against the appropriate child or relative tests.
+   The estimator never converts a failed child test into a relative claim.
+
+The displayed reduction holds filing status, income and payments fixed. It
+compares tax before and after the credits, recalculating Missouri's deduction
+and spouse allocation each time. The nonrefundable amount cannot pay SE tax.
+A smaller federal income tax deduction can raise Missouri tax. The combined
+change is separate from amounts withheld or already paid.
+
+Unresolved claims, missing identification checks, possible Additional Child
+Tax Credit (ACTC), possible earned income credit, Marketplace periods and
+unsupported care or state credits require review. Affected cases have no annual
+liability or balance estimate. To explore a credit alone use
+[the temporary comparison](household-planner.md#compare-dependent-credits).
+Changing a saved annual plan requires a fresh projection review, even if the
+names and amounts appear unchanged.
+
 ### Projection correction: US-MO-2026.2
 
 The review correction blocks positive rental income above $200,000 single or
@@ -398,7 +458,7 @@ $250,000 joint AGI for separate Net Investment Income Tax treatment, even when
 Medicare wages/SE earnings are below their separate threshold. Material
 participation alone does not establish an exception. The rule source is the
 [IRS NIIT reference](https://www.irs.gov/individuals/net-investment-income-tax).
-Historical `US-MO-2026.1` reviews remain valid audit records and restore unchanged,
-but cannot produce current totals until explicitly reviewed under edition `.2`.
+Historical `US-MO-2026.1` and `.2` reviews remain valid audit records and restore
+unchanged. The current `.3` rules require a fresh review.
 No record normalization or installed-data conversion is performed. Saving or
 canceling wage/projection editors now returns keyboard focus to their entry button.

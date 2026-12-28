@@ -1,3 +1,4 @@
+import { savedSupport } from "./support-plan.js";
 import type { State } from "./domain.js";
 import { paymentAccounts, openingFor } from "./accounts.js";
 import { unresolvedImportCounts } from "./imports.js";
@@ -9,7 +10,15 @@ import { check, validDate, timestamp } from "./validation.js";
 
 export interface AttentionItem {
   id: string;
-  kind: "invoice" | "recurring" | "renewal" | "cancellation" | "import" | "inbox" | "reconcile";
+  kind:
+    | "review"
+    | "invoice"
+    | "recurring"
+    | "renewal"
+    | "cancellation"
+    | "import"
+    | "inbox"
+    | "reconcile";
   bookId: string;
   sourceId: string;
   accountId?: string;
@@ -20,7 +29,7 @@ export interface AttentionItem {
 }
 export interface CalendarItem {
   id: string;
-  kind: "bill" | "income" | "invoice" | "renewal" | "cancellation";
+  kind: "review" | "bill" | "income" | "invoice" | "renewal" | "cancellation";
   bookId: string;
   sourceId: string;
   title: string;
@@ -32,6 +41,22 @@ export function calendarEnd(from: string, days = 90) {
   check(Number.isInteger(days) && days >= 1 && days <= 366, "Choose 1–366 calendar days.");
   const result = new Date(day(from) + (days - 1) * 86400000).toISOString().slice(0, 10);
   return validDate(result);
+}
+/** Only explicit review dates leave the planner. Consolidate same-day reminders. */
+function planReviews(state: State) {
+  const dates = new Set(
+    savedSupport(state)
+      ?.plan.awards.filter((a) => a.status !== "closed" && a.review)
+      .map((a) => a.review),
+  );
+  return Array.from(dates, (date) => ({
+    id: "review:" + date,
+    bookId: "household",
+    sourceId: "support-forecast",
+    title: "Review household plan",
+    date,
+    kind: "review" as const,
+  }));
 }
 /** Current schedules and outstanding receipts, never a claim that a bill was paid. */
 export function financialCalendar(state: State, from: string, through: string, bookId = "") {
@@ -53,6 +78,7 @@ export function financialCalendar(state: State, from: string, through: string, b
     if ((!bookId || item.bookId === bookId) && item.date >= from && item.date <= through)
       items.push(item);
   };
+  for (const review of planReviews(state)) add(review);
   for (const r of data.recurring.filter(
     (r) => r.status === "active" && (!bookId || r.bookId === bookId),
   )) {
@@ -121,6 +147,15 @@ export function attentionItems(
   const items: AttentionItem[] = [],
     data = workspaceData(state);
   const scoped = (book: string) => !bookId || bookId === book;
+  if (scoped("household"))
+    for (const review of planReviews(state)) {
+      if (review.date <= asOf)
+        items.push({
+          ...review,
+          detail:
+            "Check the saved review date in Support forecast. Clear it or choose the next date.",
+        });
+    }
   for (const r of invoiceReview(state, asOf, bookId).rows.filter((r) => r.status === "overdue"))
     items.push({
       id: `invoice:${r.invoice.id}`,

@@ -1,3 +1,5 @@
+import { module as supportForecast } from "./support-plan.js";
+import { module as householdPlan } from "./household-plan.js";
 import { module as returns } from "./returns-finance.js";
 import { module as closing, requireOpenPeriod } from "./period-close.js";
 import type { Account, Entry, State } from "./domain.js";
@@ -19,6 +21,8 @@ const modules = (): FinanceModule[] => [
   tax,
   wages,
   projections,
+  householdPlan,
+  supportForecast,
 ];
 function handler(event: FinanceEvent): FinanceModule {
   const found = modules().find((m) => m.kinds.includes(event.type));

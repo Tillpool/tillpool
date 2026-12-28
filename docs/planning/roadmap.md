@@ -36,8 +36,16 @@ Next priorities:
    manual/linked Schedule C/E workpapers, rental facts, payment records and official
    references. Annual W-2 facts, revision-stamped handoff archives, manual vendor
    entry guides and bounded 2026 federal/Missouri projections are also delivered.
-   Remaining work includes broader eligibility/credit/loss support and installment
-   payment targets; co-owned LLC tax preparation is deferred. Follow the
+   The [household planner](../reference/household-planner.md) adds people, annual
+   support, income and health coverage. [Support forecast](../reference/support-forecast.md)
+   adds multi-year cash changes, assistance, savings and reserve comparisons.
+   [Dependent credit review](../reference/tax-preparation.md#dependent-credit-review)
+   now covers 2026 federal nonrefundable child and other dependent credits and
+   Missouri tax effects. Next add [Marketplace reconciliation and refundable credits](dependents.md)
+   and [income worksheets](tax-and-handoff.md#income-worksheets-for-planning).
+   Keep regional expansion on hold through
+   owner testing. Broader loss support, installment targets and co-owned LLC
+   tax preparation remain separate work. Follow the
    [October 24 research](../research/2026-10-24-tax-support.md) and
    [tax preparation plan](tax-and-handoff.md), with reviewed rules and independent
    cases before expanding the supported calculation scope.

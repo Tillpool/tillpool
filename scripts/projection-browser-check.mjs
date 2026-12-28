@@ -14,6 +14,116 @@ import { PROJECTION_CHECKS } from "../build/src/shared/tax-projection.js";
 import { downloadBytes, localWorkspace, readTar, seedBrowser } from "./browser-test-utils.mjs";
 const directory = await mkdtemp(join(tmpdir(), "tillpool-projection-check-"));
 const evidence = await mkdtemp(join(tmpdir(), "tillpool-projection-evidence-"));
+async function checkDependentCredits(page, panel, engine, mode) {
+  const planner = page.locator(".hp");
+  const tab = (name) => planner.getByRole("link", { name, exact: true }).click();
+  const button = (name) => panel.getByRole("button", { name, exact: true }).click();
+  const field = (name) => planner.getByLabel(name, { exact: true }).first();
+  const narrow = async () => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  };
+  await panel.getByRole("link", { name: "Review dependent claims" }).click();
+  await tab("Income");
+  await field("Tax filers").selectOption("1");
+  await field("Estimated annual AGI").fill("92000");
+  await tab("Dependents");
+  for (const [alias, relation, age] of [
+    ["Example Adult", "relative", "39"],
+    ["Example Student", "child", "16"],
+  ]) {
+    await planner.getByRole("button", { name: "+ Add dependent", exact: true }).click();
+    await field("Nickname").fill(alias);
+    await field("Relationship").selectOption(relation);
+    await field("Year-end age").fill(age);
+    await field("Plan to claim this year?").selectOption("yes");
+    await field("Time living together").selectOption(relation === "child" ? "full" : "short");
+    const card = planner.locator(".hp-person").first();
+    await card.locator("summary").filter({ hasText: "Annual support" }).click();
+    for (const label of [
+      "Lodging you provided",
+      "Other reimbursements received",
+      "Their income spent",
+      "Their savings spent",
+      "Other support",
+    ])
+      await field(label).fill("0");
+    await field("Other support you paid").fill("1200.25");
+    await card.locator("summary").filter({ hasText: "Tax and filing" }).click();
+    await field("General requirements met?").selectOption("yes");
+    await field("Competing claim or release?").selectOption("no");
+    if (relation === "relative") {
+      await field("Qualifying child of any taxpayer?").selectOption("no");
+      await field("Their gross income").fill("80");
+    }
+  }
+  await planner.getByRole("button", { name: "Save plan", exact: true }).click();
+  await planner.getByText("Saved plan · 2026").waitFor();
+  await tab("Open tax projection");
+  await page.getByRole("button", { name: "Jump to federal & Missouri projection" }).click();
+  assert.ok(await panel.evaluate((el) => el === document.activeElement));
+  await panel.getByText(/Projection input sources changed/).waitFor();
+  assert.equal(await panel.locator(".tax-totals").count(), 0);
+  await panel.getByRole("link", { name: "Compare credit scenarios" }).click();
+  await field("Claim Example Adult?").selectOption("no");
+  await planner.locator("summary").filter({ hasText: "Compare 2026 dependent credits" }).click();
+  await field("Credit ID check · Example Student").selectOption("ctc");
+  await field("Tax available for credits").fill("400");
+  await field("Earned income for ACTC").fill("30000");
+  await planner.getByText("Change in credits · $0.00").waitFor();
+  await field("Tax available for credits").fill("1500");
+  await planner.getByText("Change in credits · −$500.00").waitFor();
+  assert.deepEqual(
+    await planner
+      .getByRole("row", { name: /Possible ACTC/ })
+      .locator("td")
+      .allTextContents(),
+    ["$1,200.00", "$700.00"],
+  );
+  await narrow();
+  await planner
+    .getByRole("table", { name: "Dependent credit comparison" })
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: join(evidence, engine + "-" + mode + "-mobile-trial.png") });
+  await planner
+    .locator(".hp-credits")
+    .screenshot({ path: join(evidence, engine + "-" + mode + "-comparison.png") });
+  await planner.getByRole("button", { name: "Reset comparison" }).click();
+  assert.equal(await field("Tax available for credits").inputValue(), "");
+  assert.equal(await field("Claim Example Adult?").inputValue(), "yes");
+  await page.goBack();
+  await button("Review projection inputs");
+  const id = panel.getByLabel("Credit ID check · Example Student", { exact: true });
+  assert.equal(await id.inputValue(), "");
+  for (const check of await panel.locator(".tax-projection-checks input").all())
+    await check.check();
+  await button("Save projection review");
+  await panel.getByText(/Confirm identification for each child/).waitFor();
+  await button("Review projection inputs");
+  await id.selectOption("ctc");
+  for (const check of await panel.locator(".tax-projection-checks input").all())
+    await check.check();
+  await narrow();
+  await button("Save projection review");
+  const result = panel.getByRole("heading", { name: /\$2,681\.00 combined tax reduction/ });
+  await result.waitFor();
+  await narrow();
+  await panel.screenshot({ path: join(evidence, engine + "-" + mode + "-credits.png") });
+  await page.setViewportSize({ width: 1100, height: 850 });
+  await page.reload();
+  await result.waitFor();
+  await panel.screenshot({ path: join(evidence, engine + "-" + mode + "-credits-wide.png") });
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download annual tax archive", exact: true }).click();
+  const files = readTar(await downloadBytes(await pending));
+  const projection = JSON.parse(files.get("projection.json"));
+  assert.equal(projection.totals.federalTaxCents, "1966455");
+  assert.equal(projection.totals.missouriTaxCents, "245200");
+  assert.equal(projection.dependentCredits.combinedReductionCents, "268100");
+  for (const text of files.values())
+    assert.doesNotMatch(String(text), /Example Student|Example Adult|1200\.25/);
+}
+
 const store = new SQLiteStore(join(directory, "ledger.sqlite"));
 const at = "2026-10-30T12:00:00.000Z";
 let state = createState(
@@ -231,6 +341,7 @@ try {
               createHash("sha256").update(files.get(file.name)).digest("hex"),
               file.sha256,
             );
+          await checkDependentCredits(page, panel, engine, mode);
           await panel
             .getByRole("button", { name: "Review projection inputs", exact: true })
             .click();
@@ -347,7 +458,7 @@ try {
           }
           assert.deepEqual(errors, []);
           console.log(
-            `${engine} ${browser.version()} ${mode}: projection scope, exact estimate, exports, reload, narrow layout and stale draft passed`,
+            `${engine} ${browser.version()} ${mode}: projection scope, exact estimate, dependent review, credit comparison, exports, reload, narrow layout and stale draft passed`,
           );
         } finally {
           await context.close();

@@ -1,0 +1,929 @@
+import { useMemo, useState } from "react";
+import type { State } from "../shared/domain.js";
+import { addDays } from "../shared/forecast.js";
+import { amount, currentPlan, planYears, reconciliation } from "../shared/household-plan.js";
+import { money } from "../shared/money.js";
+import {
+  awardStates,
+  awardUses,
+  changeTypes,
+  eligibleCost,
+  newAward,
+  newChange,
+  newFund,
+  newSupportPlan,
+  premiumOptions,
+  programs,
+  repeats,
+  supportHistory,
+  supportPeople,
+  type SupportPlan,
+  type Award,
+} from "../shared/support-plan.js";
+import {
+  defaultTrial,
+  projectSupport,
+  supportBaseline,
+  type Trial,
+  type SupportProjection,
+  type SupportBaseline,
+} from "../shared/support-forecast.js";
+import { useFinanceSubmit } from "./finance-submit.js";
+import { External, fields, Metric } from "./plan-fields.js";
+import { RouteLink } from "./route-link.js";
+import type { Route } from "./routes.js";
+import { PageTitle, type Submission } from "./ui.js";
+import { useToday } from "./use-today.js";
+import { CashChart, CashMetrics, CashMonths, monthLabel } from "./support-results.js";
+import "./planning.css";
+import "./household-plan.css";
+import "./support-forecast.css";
+
+type Props = {
+  state: State;
+  busy: boolean;
+  route: Route;
+  navigate: (route: Route) => void;
+  submit: (command: Submission) => Promise<boolean>;
+};
+type Editor = {
+  p: SupportPlan;
+  edit: (patch: Partial<SupportPlan>) => void;
+  people: Record<string, string>;
+  options: ReturnType<typeof premiumOptions>;
+  first: string;
+  projection: SupportProjection | null;
+};
+const tabs = [
+  ["Outlook", undefined],
+  ["Cash changes", "changes"],
+  ["Benefits", "benefits"],
+  ["Savings", "savings"],
+  ["Monthly detail", "months"],
+] as const;
+const resources: Record<Award["program"], [string, string]> = {
+  ssi: ["https://www.ssa.gov/ssi/eligibility", "Check SSI requirements"],
+  survivor: ["https://www.ssa.gov/survivor/eligibility", "Check survivor benefits"],
+  medicare: [
+    "https://www.medicare.gov/basics/costs/help/medicare-savings-programs",
+    "Review Medicare savings",
+  ],
+  health: ["https://mydss.mo.gov/healthcare/apply", "Apply for MO HealthNet"],
+  care: [
+    "https://dese.mo.gov/childhood/child-care-subsidy/families",
+    "Explore child care assistance",
+  ],
+  respite: [
+    "https://health.mo.gov/partners-providers/area-agencies-aging/missouri-senior-resource-line",
+    "Find local caregiver assistance",
+  ],
+  other: ["https://www.healthcare.gov/reporting-changes/", "Report Marketplace changes"],
+};
+function update<T>(rows: T[], current: T, change: Partial<T>) {
+  return rows.map((row) => (row === current ? { ...current, ...change } : row));
+}
+function attempt<T>(fn: () => T) {
+  try {
+    return { value: fn(), error: "" };
+  } catch (e) {
+    return { value: null, error: e instanceof Error ? e.message : "Check forecast inputs." };
+  }
+}
+function baselineStart(asOf: string) {
+  return attempt(() => addDays(asOf, 1)).value ?? "";
+}
+function Changes({ editor, state }: { editor: Editor; state: State }) {
+  const { p, edit, people, options, first } = editor;
+  const used = new Set(p.awards.filter((a) => a.use === "offset").map((a) => a.target));
+  return (
+    <>
+      <div className="hp-intro">
+        <div>
+          <h2>Changes to household cash</h2>
+          <p>
+            Enter only amounts missing from the base. Include take-home changes, one-time costs or
+            the cash you expect to bring home from work.
+          </p>
+        </div>
+        <button
+          className="primary"
+          onClick={() => edit({ changes: [newChange(crypto.randomUUID(), first), ...p.changes] })}
+        >
+          + Add change
+        </button>
+      </div>
+      {p.changes.map((c, i) => {
+        const { input, date, pick } = fields(c, (patch) =>
+          edit({
+            changes: update(p.changes, c, {
+              ...patch,
+              ...(patch.frequency === "once" ? { end: "" } : {}),
+            }),
+          }),
+        );
+        return (
+          <section className="panel" key={c.key}>
+            <div className="planning-heading">
+              <h2>{c.label || changeTypes[c.kind]}</h2>
+              <button
+                className="text-button"
+                disabled={used.has(c.key)}
+                aria-label={"Remove change " + (i + 1)}
+                onClick={() => edit({ changes: p.changes.filter((r) => r !== c) })}
+              >
+                Remove
+              </button>
+            </div>
+            {used.has(c.key) && (
+              <small>
+                Linked to a benefit. Remove the link under Benefits before removing this change.
+              </small>
+            )}
+            <div className="hp-grid">
+              {pick("kind", "Type of change", changeTypes)}
+              {pick("person", "For whom", people)}
+              {input("label", "Short label", "Optional. Leave out private details.", "short")}
+              {input(
+                "amount",
+                "Amount each time",
+                "Use a positive amount. The type sets the direction.",
+              )}
+              {pick("frequency", "Repeat", repeats)}
+              {date("start", "First date")}
+              {c.frequency !== "once" && date("end", "Last date", "Optional, inclusive.")}
+            </div>
+            {c.kind === "tax" || c.kind === "reserve" ? (
+              <p>
+                New set-asides reduce available cash without moving money. Tax payments use these
+                set-asides first. Keep amounts already protected by goals separate.
+              </p>
+            ) : c.kind === "lost" ? (
+              <p>Use only for a reduction to income already in the base or added here.</p>
+            ) : null}
+            {c.kind === "premium" && (
+              <small>
+                Check for the same payment in payroll, recurring bills and linked premiums.
+              </small>
+            )}
+            {((c.end && c.end <= p.asOf) || (c.frequency === "once" && c.start <= p.asOf)) && (
+              <p className="hp-warn">
+                This period is already past the balance date and adds no future cash flows.
+              </p>
+            )}
+          </section>
+        );
+      })}
+      <section className="panel">
+        <div className="planning-heading">
+          <h2>Insurance and tax reserves</h2>
+          <RouteLink route={{ page: "household-plan", planSection: "coverage" }}>
+            Review coverage
+          </RouteLink>
+        </div>
+        <p>
+          Include an enrolled premium only if paid from household cash outside payroll and other
+          scheduled spending. Check the due day and partial months. Coverage ends with the saved
+          period.
+        </p>
+        {p.premiums.map((l) => {
+          const option = options.find((o) => o.year === l.year && o.policy === l.policy);
+          const { input } = fields(l, (patch) => edit({ premiums: update(p.premiums, l, patch) }));
+          return (
+            <div key={l.key} className="hp-row">
+              <div className="planning-heading">
+                <b>
+                  {l.year} · {option?.row.label ?? "Unavailable coverage"}
+                </b>
+                <button
+                  className="text-button"
+                  disabled={used.has(l.key)}
+                  onClick={() => edit({ premiums: p.premiums.filter((r) => r !== l) })}
+                >
+                  Unlink premium
+                </button>
+              </div>
+              <div className="hp-grid">
+                {option && (
+                  <Metric
+                    name={
+                      monthLabel(l.year + "-" + option.row.from.padStart(2, "0")) +
+                      " – " +
+                      monthLabel(l.year + "-" + option.row.through.padStart(2, "0"))
+                    }
+                    value={option.ready ? money(amount(option.row.paid)!) : "Review coverage"}
+                    hint={people[option.person]}
+                  />
+                )}
+                {input(
+                  "day",
+                  "Monthly due day",
+                  "1–31, limited to the last day of each month.",
+                  "age",
+                )}
+              </div>
+              {used.has(l.key) && (
+                <small>Remove the cost link under Benefits before unlinking this premium.</small>
+              )}
+            </div>
+          );
+        })}
+        {options
+          .filter((o) => !p.premiums.some((l) => l.year === o.year && l.policy === o.policy))
+          .map((o) => (
+            <div className="hp-line" key={o.year + "/" + o.policy}>
+              <span>
+                {o.year} · {o.row.label} · months {o.row.from}–{o.row.through}
+                <small>
+                  {o.ready
+                    ? money(amount(o.row.paid)!) + " per month"
+                    : "Review missing premium or overlapping Marketplace periods."}
+                </small>
+              </span>
+              <button
+                className="secondary"
+                disabled={!o.ready}
+                onClick={() =>
+                  edit({
+                    premiums: [
+                      ...p.premiums,
+                      {
+                        key: crypto.randomUUID(),
+                        year: o.year,
+                        version: o.version,
+                        policy: o.policy,
+                        day: "1",
+                      },
+                    ],
+                  })
+                }
+              >
+                Include premium
+              </button>
+            </div>
+          ))}
+        {!options.length && <small>No enrolled premiums saved in Household planner.</small>}
+        {planYears.map((y) => {
+          const annual = currentPlan(state, y)?.plan;
+          if (!annual) return null;
+          const r = reconciliation(annual);
+          if (!r.count) return null;
+          return (
+            <p key={y} className="hp-warn">
+              {y} Marketplace review ·{" "}
+              {r.excess === null
+                ? "Check periods and reviewed credit amounts."
+                : r.excess > 0n
+                  ? money(r.excess) +
+                    " in possible excess advance credit. Consider a separate tax set-aside."
+                  : "No positive excess in the reviewed amounts."}{" "}
+              No payment or refund is added automatically.
+            </p>
+          );
+        })}
+      </section>
+    </>
+  );
+}
+
+function Benefits({ p, edit, people, options }: Editor) {
+  const today = useToday();
+  const costs = [
+    ...p.changes
+      .filter((c) => eligibleCost(c.kind))
+      .map((c) => ({
+        key: c.key,
+        person: c.person,
+        label: (c.label || changeTypes[c.kind]) + " · " + c.start,
+      })),
+    ...p.premiums.flatMap((l) => {
+      const o = options.find((o) => o.year === l.year && o.policy === l.policy);
+      return o ? [{ key: l.key, person: o.person, label: l.year + " · " + o.row.label }] : [];
+    }),
+  ];
+  return (
+    <>
+      <div className="hp-intro">
+        <div>
+          <h2>Applications and awards</h2>
+          <p>
+            Only approved amounts enter the plan. Use Track only for uncertain payments, benefits
+            retained by another person and amounts already in the base.
+          </p>
+        </div>
+        <button
+          className="primary"
+          onClick={() => edit({ awards: [newAward(crypto.randomUUID()), ...p.awards] })}
+        >
+          + Add benefit
+        </button>
+      </div>
+      {p.awards.map((a) => {
+        const patchAward = (patch: Partial<Award>) => {
+          const next = { ...a, ...patch };
+          if (next.person !== a.person || next.use !== "offset") next.target = "";
+          edit({ awards: update(p.awards, a, next) });
+        };
+        const { input, date, pick } = fields(a, patchAward);
+        const [link, title] = resources[a.program];
+        const eligible = costs.filter((c) => c.person === a.person);
+        return (
+          <section className="panel" key={a.key}>
+            <div className="planning-heading">
+              <h2>{programs[a.program]}</h2>
+              <button
+                className="text-button"
+                onClick={() => edit({ awards: p.awards.filter((r) => r !== a) })}
+              >
+                Remove benefit
+              </button>
+            </div>
+            <div className="hp-grid">
+              {pick("program", "Program", programs)}
+              {pick("person", "Recipient", people)}
+              {pick("status", "Application status", awardStates)}
+              {date(
+                "review",
+                "Review or renewal",
+                "Optional. Shows a neutral household reminder until cleared or closed.",
+              )}
+              {pick("use", "Effect on cash", awardUses)}
+              {a.use === "offset" &&
+                pick(
+                  "target",
+                  "Cost to reduce",
+                  {
+                    "": "Choose a cost",
+                    ...Object.fromEntries(eligible.map((c) => [c.key, c.label])),
+                  },
+                  eligible.length
+                    ? "Only costs for this recipient."
+                    : "Add a matching care, living, premium or support cost first.",
+                )}
+              {input(
+                "amount",
+                a.use === "offset" ? "Monthly reduction limit" : "Monthly benefit",
+                a.use === "track"
+                  ? "Optional, for reference only."
+                  : a.use === "cash"
+                    ? "Only new money reaching your household bank."
+                    : "Unused aid stays out of cash.",
+              )}
+              {date(
+                "start",
+                a.use === "cash" ? "First deposit" : "Effective from",
+                a.use === "cash"
+                  ? "Repeats monthly on this day."
+                  : "Include eligible bills from this date.",
+              )}
+              {date("end", "Through date", "Optional, inclusive.")}
+            </div>
+            {a.review && a.review <= today && a.status !== "closed" && (
+              <p className="hp-warn">
+                Review due {a.review}. Update or clear this date after review.
+              </p>
+            )}
+            <div className="hp-notes">
+              {a.status === "approved" && a.use !== "track"
+                ? "Included during the effective period."
+                : a.status === "applied" && a.use !== "track"
+                  ? "Excluded from the plan. Use What if to model approval."
+                  : "This record has no cash effect."}{" "}
+              <External to={link}>{title}</External>
+            </div>
+          </section>
+        );
+      })}
+      <section className="panel hp-help">
+        <h2>Missouri resources</h2>
+        <p>
+          Check program terms before entering an award. Track payments separately from tax claims.
+          Keep identifiers and private documents outside this shared plan.
+        </p>
+        <div className="planning-actions">
+          {Object.values(resources).map(([link, title]) => (
+            <External key={link} to={link}>
+              {title}
+            </External>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+function Savings({ p, edit, people, first, projection }: Editor) {
+  const available = Object.keys(people).filter((key) => !p.funds.some((f) => f.person === key));
+  return (
+    <>
+      <div className="hp-intro">
+        <div>
+          <h2>Outside savings</h2>
+          <p>
+            Estimate what a person can pay directly toward their own costs. Use only savings outside
+            household bank balances. Enter the balance as of {p.asOf}.
+          </p>
+        </div>
+        <button
+          className="primary"
+          disabled={!available.length}
+          onClick={() =>
+            edit({
+              funds: [
+                { ...newFund(crypto.randomUUID(), first), person: available[0]! },
+                ...p.funds,
+              ],
+            })
+          }
+        >
+          + Add savings
+        </button>
+      </div>
+      {p.funds.map((f) => {
+        const { input, pick, date } = fields(f, (patch) =>
+          edit({ funds: update(p.funds, f, patch) }),
+        );
+        const projected = projection?.funds.find((t) => t.key === f.key);
+        return (
+          <section className="panel" key={f.key}>
+            <div className="planning-heading">
+              <h2>{people[f.person] || "Savings"}</h2>
+              <button
+                className="text-button"
+                onClick={() => edit({ funds: p.funds.filter((t) => t !== f) })}
+              >
+                Remove savings
+              </button>
+            </div>
+            <div className="hp-grid">
+              {pick("person", "Costs covered", people)}
+              {input("balance", "Savings balance")}
+              {input("floor", "Protected amount", "Your own planning minimum.")}
+              {input("limit", "Monthly spending limit")}
+              {date("start", "Available from")}
+              {date("end", "Available through", "Optional, inclusive.")}
+            </div>
+            {projected && (
+              <div className="hp-totals">
+                <Metric name="Savings used" value={money(projected.used)} />
+                <Metric name="Remaining balance" value={money(projected.remaining)} />
+                <Metric
+                  name="Protected amount reached"
+                  value={projected.exhausted || "Not reached"}
+                />
+              </div>
+            )}
+          </section>
+        );
+      })}
+      <section className="panel">
+        <h2>How savings are used</h2>
+        <p>
+          Each month, approved cost reductions apply first. Savings cover remaining care, living,
+          premium and support costs for the selected person in date order, up to the limit. Shared
+          savings apply only to shared costs. Household cash covers the rest.
+        </p>
+        <p>
+          Choose one balance per person. Recheck balances when changing the forecast date. This
+          model assumes no interest or new deposits. A protected amount does not establish
+          eligibility for assistance.
+        </p>
+        <RouteLink route={{ page: "household-plan", planSection: "people" }}>
+          Manage people in Household planner
+        </RouteLink>
+      </section>
+    </>
+  );
+}
+function BaseDetails({
+  editor,
+  base,
+  today,
+}: {
+  editor: Editor;
+  base: SupportBaseline | null;
+  today: string;
+}) {
+  const { p, edit } = editor;
+  const { pick, date, input } = fields(p, edit);
+  return (
+    <details className="panel hp-detail sf-settings">
+      <summary>
+        Base cash and timing · {p.asOf || "Set balance date"}
+        {base && " to " + base.end}
+      </summary>
+      <p>
+        Starts after the balance date. Includes the rest of that month and the full months selected
+        below. Review timing and external savings whenever you move the date.
+      </p>
+      <div className="hp-grid">
+        {date("asOf", "Balances through")}
+        {input("months", "Months ahead", "1–60 full months.", "age")}
+        {input(
+          "buffer",
+          "Minimum available cash",
+          "Extra cash to protect after goal and tax reserves.",
+        )}
+        {pick(
+          "scenario",
+          "Base scenario",
+          {
+            base: "Base only",
+            optimistic: "Base + optimistic",
+            conservative: "Base + conservative",
+          },
+          "Includes matching manual forecast events.",
+        )}
+        {pick(
+          "account",
+          "Check a funding bank",
+          {
+            "": "Household totals only",
+            ...Object.fromEntries((base?.accounts ?? []).map((a) => [a.accountId, a.name])),
+          },
+          "Assume new cash changes use one bank.",
+        )}
+      </div>
+      <div className="planning-actions">
+        <button
+          className="secondary"
+          disabled={p.asOf === today}
+          onClick={() => edit({ asOf: today })}
+        >
+          Use today's balances
+        </button>
+        <RouteLink route={{ page: "forecast" }}>Cash forecast &amp; goals</RouteLink>
+        <RouteLink route={{ page: "recurring" }}>Recurring payments</RouteLink>
+      </div>
+      {base && (
+        <>
+          <div className="hp-totals">
+            <Metric name="Household bank cash" value={money(base.starting)} />
+            <Metric name="Active goal reserves" value={money(base.reserved)} />
+            <Metric
+              name="Scheduled change"
+              value={money(base.available + base.reserved - base.starting)}
+            />
+            <Metric name="Base ending available" value={money(base.available)} />
+          </div>
+          <p>
+            Uses current household bank entries, scheduled bank payments and manual estimates for
+            this window. Business balances, card purchases, AGI and annual support estimates stay
+            separate. Check for duplicate bills before adding changes. Temporary exclusions on other
+            pages do not carry over.
+          </p>
+          {base.overdue.length > 0 && (
+            <details className="hp-detail">
+              <summary>
+                Due on or before the balance date · excluded ({base.overdue.length})
+              </summary>
+              {base.overdue.map((e, i) => (
+                <div className="hp-line" key={i}>
+                  <span>
+                    {e.date} · {e.name}
+                  </span>
+                  <b>{money(e.cents)}</b>
+                </div>
+              ))}
+            </details>
+          )}
+          <details className="hp-detail">
+            <summary>Included base activity ({base.events.length})</summary>
+            {base.events.map((e, i) => (
+              <div className="hp-line" key={i}>
+                <span>
+                  {e.date} · {e.name} · {e.source}
+                </span>
+                <b>{money(e.cents)}</b>
+              </div>
+            ))}
+          </details>
+        </>
+      )}
+    </details>
+  );
+}
+function WhatIf({
+  trial,
+  setTrial,
+  people,
+  projection,
+  comparison,
+  error,
+}: {
+  trial: Trial;
+  setTrial: (t: Trial) => void;
+  people: Record<string, string>;
+  projection: SupportProjection | null;
+  comparison: SupportProjection | null;
+  error: string;
+}) {
+  const patch = (next: Partial<Trial>) => setTrial({ ...trial, ...next });
+  const { input, pick, date } = fields(trial, patch);
+  return (
+    <details className="panel hp-detail sf-settings">
+      <summary>
+        What if · Compare scenarios
+        {comparison && " · " + money(comparison.available) + " at close"}
+      </summary>
+      <p>
+        Trials are temporary. They change only the comparison line. The saved plan and exports
+        always exclude pending awards.
+      </p>
+      <div className="hp-grid">
+        {pick(
+          "benefits",
+          "Benefit scenario",
+          {
+            approved: "Approved only",
+            pending: "If applications are approved",
+            none: "No benefits",
+          },
+          "Applications need amounts, dates and a cash effect.",
+        )}
+        {trial.benefits === "pending" &&
+          date(
+            "approvalDate",
+            "Assume approval from",
+            "Optional. Skip earlier payments and reductions without back pay.",
+          )}
+        {input("extraCost", "Extra monthly cost", "Added on the first of each full month.")}
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={trial.withoutSavings}
+            onChange={(e) => patch({ withoutSavings: e.target.checked })}
+          />
+          Assume no outside savings
+        </label>
+      </div>
+      {Object.keys(people).length > 1 && (
+        <>
+          <h3>Leave out changes for</h3>
+          <div className="planning-actions">
+            {Object.entries(people)
+              .filter(([key]) => key)
+              .map(([key, label]) => (
+                <label key={key} className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={trial.excluded.includes(key)}
+                    onChange={(e) =>
+                      patch({
+                        excluded: e.target.checked
+                          ? [...trial.excluded, key]
+                          : trial.excluded.filter((k) => k !== key),
+                      })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+          </div>
+          <small>Shared changes and all existing base activity stay in both forecasts.</small>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {comparison && projection && (
+        <div className="hp-totals">
+          <Metric name="What if · ending" value={money(comparison.available)} />
+          <Metric
+            name="Difference from plan"
+            value={money(comparison.available - projection.available)}
+          />
+          <Metric name="Lowest available" value={money(comparison.low)} hint={comparison.lowDate} />
+          <Metric name="Extra cash needed" value={money(comparison.needed)} />
+        </div>
+      )}
+      <button className="secondary" onClick={() => setTrial(defaultTrial)}>
+        Reset trial
+      </button>
+    </details>
+  );
+}
+
+export function SupportForecastPage({ state, route, submit, navigate, busy }: Props) {
+  const today = useToday();
+  const history = useMemo(() => supportHistory(state), [state]);
+  const saved = history.at(-1);
+  const [draft, setDraft] = useState<SupportPlan | null>(null);
+  const [trial, setTrial] = useState(defaultTrial);
+  const { save, message } = useFinanceSubmit(state, submit);
+  const p =
+    draft ?? (saved ? { ...saved.plan, beforeVersion: saved.version } : newSupportPlan(today));
+  const edit = (patch: Partial<SupportPlan>) => setDraft({ ...p, ...patch });
+  const first = baselineStart(p.asOf);
+  const people = useMemo(
+    () => ({
+      "": "Shared household",
+      ...Object.fromEntries(
+        [...supportPeople(state)].map(([key, d]) => [
+          key,
+          d.name + (d.archived ? " (archived)" : ""),
+        ]),
+      ),
+    }),
+    [state],
+  );
+  const options = useMemo(() => premiumOptions(state), [state]);
+  const baseline = useMemo(
+    () => attempt(() => supportBaseline(state, p.asOf, p.months, p.scenario)),
+    [state, p.asOf, p.months, p.scenario],
+  );
+  const base = baseline.value;
+  const result = base
+    ? attempt(() => projectSupport(state, p, defaultTrial, base))
+    : { value: null, error: baseline.error };
+  const projection = result.value;
+  const active =
+    trial.excluded.length ||
+    trial.benefits !== "approved" ||
+    trial.withoutSavings ||
+    trial.extraCost !== "0";
+  const alt =
+    base && projection && active
+      ? attempt(() => projectSupport(state, p, trial, base))
+      : { value: null, error: "" };
+  const comparison = alt.value;
+  const editor = { p, edit, people, options, first, projection };
+  const stale = p.beforeVersion !== (saved?.version ?? null);
+  const error = stale
+    ? "Forecast changed elsewhere. Review saved versions before discarding the draft."
+    : result.error;
+  async function persist() {
+    if (!draft || error) return;
+    if (await save("support-forecast", { ...draft })) setDraft(null);
+  }
+  return (
+    <div className="planning-page hp sf">
+      <div className="page-heading planning-heading">
+        <div>
+          <PageTitle page="support-forecast">Support forecast</PageTitle>
+          <p>See how care, benefits and savings affect household cash.</p>
+        </div>
+        <RouteLink route={{ page: "household-plan" }}>Household planner</RouteLink>
+      </div>
+      <fieldset disabled={busy} className="hp-fields">
+        <nav className="hp-tabs" aria-label="Support forecast sections">
+          {tabs.map(([name, tab]) => (
+            <RouteLink
+              key={name}
+              navigate={navigate}
+              route={{ page: "support-forecast", supportTab: tab }}
+              current={route.supportTab === tab}
+            >
+              {name}
+            </RouteLink>
+          ))}
+        </nav>
+        {!projection && (
+          <div className="sf-invalid">
+            <b>Forecast paused</b>
+            <span>{error}</span>
+          </div>
+        )}
+        {!route.supportTab ? (
+          <>
+            <div className="sf-tools">
+              <BaseDetails editor={editor} base={base} today={today} />
+              <WhatIf
+                trial={trial}
+                setTrial={setTrial}
+                people={people}
+                projection={projection}
+                comparison={comparison}
+                error={alt.error}
+              />
+            </div>
+            {p.asOf !== today && (
+              <small className="sf-date-note">
+                Using balances through {p.asOf}. Review the base date and any outside balances
+                before relying on this forecast.
+              </small>
+            )}
+            {base && projection && (
+              <CashChart people={people} base={base} result={projection} comparison={comparison} />
+            )}
+            {base && !base.events.length && (
+              <small className="sf-date-note">
+                No upcoming base cash flows. Add recurring income and bills or enter changes below.
+              </small>
+            )}
+            {base && base.overdue.length > 0 && (
+              <small className="sf-date-note">
+                {base.overdue.length} past or due items excluded. Check Base cash and timing for
+                schedules that need advancing.
+              </small>
+            )}
+            {p.changes.length === 0 &&
+              p.awards.length === 0 &&
+              p.funds.length === 0 &&
+              !p.premiums.length && (
+                <div className="hp-intro panel">
+                  <div>
+                    <h2>Start with one expense</h2>
+                    <p>
+                      Enter a new cost, then add assistance or savings to see your share. Use
+                      aliases. Your workspace retains saved inputs in its history.
+                    </p>
+                  </div>
+                  <RouteLink
+                    route={{ page: "support-forecast", supportTab: "changes" }}
+                    navigate={navigate}
+                  >
+                    Set up cash changes
+                  </RouteLink>
+                </div>
+              )}
+          </>
+        ) : (
+          <>
+            {base && projection && (
+              <section className="panel sf-totals">
+                <CashMetrics base={base} result={projection} />
+              </section>
+            )}
+            {route.supportTab === "benefits" ? (
+              <Benefits {...editor} />
+            ) : route.supportTab === "savings" ? (
+              <Savings {...editor} />
+            ) : route.supportTab === "months" ? (
+              base && projection ? (
+                <CashMonths base={base} result={projection} comparison={comparison} />
+              ) : (
+                <p>Resolve the forecast inputs to see monthly detail.</p>
+              )
+            ) : (
+              <Changes editor={editor} state={state} />
+            )}
+          </>
+        )}
+        {projection && projection.possibleDuplicates.length > 0 && (
+          <details className="panel hp-detail sf-duplicate">
+            <summary>Check possible duplicates ({projection.possibleDuplicates.length})</summary>
+            <p>
+              These changes match a base amount and date. Both are counted. Remove any change
+              already covered by the base or set duplicate assistance to Track only.
+            </p>
+            {projection.possibleDuplicates.map((d, i) => (
+              <div className="hp-line" key={i}>
+                <span>
+                  {d.date} · {d.name} and {d.existing}
+                </span>
+                <b>{money(d.amount)}</b>
+              </div>
+            ))}
+          </details>
+        )}
+        {history.length > 0 && (
+          <details className="panel hp-detail">
+            <summary>Saved forecast versions ({history.length})</summary>
+            <p>
+              These are private input snapshots. Projected cash always uses the latest ledger and
+              schedules.
+            </p>
+            {history
+              .slice()
+              .reverse()
+              .map(({ version, plan }, i) => (
+                <details className="hp-detail" key={version}>
+                  <summary>
+                    Version {history.length - i} · Balances through {plan.asOf}
+                  </summary>
+                  <pre>{JSON.stringify(plan, null, 2)}</pre>
+                </details>
+              ))}
+          </details>
+        )}
+      </fieldset>
+      <div className="hp-save">
+        <div>
+          {error ? (
+            <strong role="alert">{error}</strong>
+          ) : (
+            <strong role="status">
+              {draft
+                ? message && message !== "Saved."
+                  ? message
+                  : "Save changes before leaving"
+                : saved
+                  ? "Forecast saved"
+                  : "New forecast"}
+            </strong>
+          )}
+          <small>
+            Shared history retains saved inputs. No money moves or applications are submitted.
+          </small>
+        </div>
+        <div className="planning-actions">
+          {draft && (
+            <button className="text-button" disabled={busy} onClick={() => setDraft(null)}>
+              Discard draft
+            </button>
+          )}
+          <button className="primary" disabled={!draft || !!error || busy} onClick={persist}>
+            Save forecast
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

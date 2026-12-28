@@ -334,6 +334,9 @@ export function ConfigurationPage(props: Props) {
       <div className="page-heading">
         <PageTitle page="configuration">Workspace</PageTitle>
         <p className="quiet">Organize your household, books, and entry categories.</p>
+        <RouteLink route={{ page: "household-plan", planSection: "people" }}>
+          Plan support for children and adults
+        </RouteLink>
       </div>
       <Notice writer={writer} />
       <section className="panel">

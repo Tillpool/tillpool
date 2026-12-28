@@ -909,6 +909,9 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
           <Icon kind="tax" /> U.S. FEDERAL · MISSOURI
         </div>
         <PageTitle page="taxes">Tax preparation</PageTitle>
+        <RouteLink route={{ page: "household-plan", year: String(yearNumber) }}>
+          Review household income, dependents and coverage
+        </RouteLink>
         <p>
           Prepare business and long-term rental workpapers, keep source records close, and track
           federal and Missouri payments.
@@ -1017,9 +1020,26 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
         </div>
       </div>
       <p className="tax-scope">
-        Preparation records only. Totals include drafts and entered adjustments. Deductibility,
-        allowed losses require separate calculations. The projection panel supports a bounded annual
-        federal/Missouri estimate. {reference("schedule-e", "Schedule E reference")}
+        Preparation records only. Totals include drafts and entered adjustments. Deductibility and
+        allowed losses require separate calculations.{" "}
+        {reference("schedule-e", "Schedule E reference")}
+        {year && !unavailableActivity && section === "workpapers" && (
+          <>
+            {" "}
+            ·{" "}
+            <button
+              className="text-button"
+              disabled={disabled}
+              onClick={() => {
+                const projection = document.getElementById("annual-projection");
+                projection?.focus({ preventScroll: true });
+                projection?.scrollIntoView({ block: "start" });
+              }}
+            >
+              Jump to federal &amp; Missouri projection
+            </button>
+          </>
+        )}
       </p>
       <div className="quick-choices tax-tabs" role="group" aria-label="Tax workspace sections">
         {(

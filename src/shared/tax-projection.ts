@@ -1,9 +1,17 @@
+import { currentPlan, supportSources } from "./household-plan.js";
+import {
+  claimCounts,
+  claimRows,
+  dependentCredits,
+  possibleEic,
+  validChildIdChecks,
+} from "./dependent-credits.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { transactionRecords } from "./transactions.js";
 import type { State } from "./domain.js";
 import type { FinanceModule } from "./finance-types.js";
 import { canonical, check, id, object, signedCents, text, timestamp } from "./validation.js";
-import { taxLine, taxPreparationSnapshot, taxRows } from "./tax-finance.js";
+import { taxLine, taxPreparationSnapshot, taxRows, type TaxYear } from "./tax-finance.js";
 import { reconciliationCoverage } from "./business-finance.js";
 import {
   PROJECTION_RULES,
@@ -36,7 +44,7 @@ export const PROJECTION_CHECKS = [
   {
     id: "ordinary-tax",
     label:
-      "No dependents, credits or credit eligibility, investments, other income, AMT preferences, foreign tax, recapture, business-loss/QBI carryforwards or other special taxes apply. Potential low-income earned-income credit is separately blocked.",
+      "All dependents and potential earned income credit children are listed in the annual plan, or there are none. I marked potential earned income credit children as children even when unclaimed. No other credits, care benefits, Marketplace reconciliation, investments, other income, AMT preferences, foreign exclusions or taxes, recapture, carryforwards or special taxes apply.",
   },
   {
     id: "business-scope",
@@ -49,6 +57,69 @@ export const PROJECTION_CHECKS = [
       "All reported income is Missouri-source, full-year resident income. No other Missouri additions, subtractions, deductions, credits or other-state allocation apply. Local earnings taxes are outside this federal/state projection.",
   },
 ] as const;
+export function projectionHousehold(state: State, year: TaxYear) {
+  const plan = currentPlan(state, year.year)?.plan;
+  const sources = plan?.people.some((d) => !d.archived && d.costs.length)
+    ? supportSources(state, year.year)
+    : new Map();
+  const rows = claimRows(plan, sources);
+  const claims = rows.filter((r) => r.person.claim === "yes");
+  const checks: { id: string; label: string }[] = [...PROJECTION_CHECKS];
+  if (rows.length) {
+    checks.push({
+      id: "dependent-care",
+      label:
+        "I reviewed work-related care, W-2 box 10, reimbursements and Missouri Shared Care for everyone supported. No care credit, employer care benefit or other related tax adjustment applies.",
+    });
+  }
+  if (claims.length) {
+    checks.push(
+      {
+        id: "dependent-tests",
+        label:
+          "I checked the relationship, residence, joint return and full-year support tests for each claim. Each person is a U.S. citizen, national or resident alien. No exception, shared claim, prior credit denial or multiple support agreement needs review.",
+      },
+      {
+        id: "dependent-ids",
+        label:
+          "Each filer has a timely SSN or ITIN and each claimed dependent has a timely qualifying tax ID. For the child credit, at least one filer and each child marked for it have work-valid SSNs issued before the return deadline including extensions.",
+      },
+    );
+  }
+  const coResident = claims.some(
+    (r) => r.together && ["child", "relative"].includes(r.person.relation),
+  );
+  const possibleParent = claims.some((r) => r.person.relation === "relative");
+  if (year.filingStatus === "head-of-household") {
+    checks.push({
+      id: "home-upkeep",
+      label:
+        "I was unmarried at year end. My separate home upkeep worksheet shows I paid more than half the annual cost of keeping up the qualifying home. I checked Publication 501 and documented the source below.",
+    });
+    if (coResident || possibleParent) {
+      const routes = [
+        ...(coResident
+          ? [
+              "a claimed qualifying child or listed relative who shared my main home for more than half the year",
+            ]
+          : []),
+        ...(possibleParent
+          ? [
+              "my claimed dependent father or mother whose main home I maintained for the entire year",
+            ]
+          : []),
+      ];
+      checks.push({
+        id: "home-person",
+        label:
+          "My qualifying person is " +
+          routes.join(" or ") +
+          ". No other filer uses this person to qualify.",
+      });
+    }
+  }
+  return { plan, rows, checks, hasHomeCandidate: coResident || possibleParent };
+}
 export interface ProjectionActivity {
   activityId: string;
   materiallyParticipates: boolean;
@@ -99,11 +170,13 @@ export function projectionContext(
   } = precomputedSnapshot
     ? { ...precomputedSnapshot, createdAt: "" }
     : taxPreparationSnapshot(state, yearId, "");
+  const planVersion = currentPlan(state, snapshot.year.year)?.version;
   return [
     ...sha256(
       new TextEncoder().encode(
         canonical({
           snapshot,
+          ...(planVersion ? { planVersion } : {}),
           annualLedger: transactionRecords(state).filter((r) =>
             r.date.startsWith(`${snapshot.year.year}-`),
           ),
@@ -159,17 +232,24 @@ export const module: FinanceModule = {
       "Edit the existing projection review for this year.",
     );
     check(
-      ["US-MO-2026.1", PROJECTION_RULES.id].includes(v.ruleVersion),
+      ["US-MO-2026.1", "US-MO-2026.2", PROJECTION_RULES.id].includes(v.ruleVersion),
       "Review the installed projection rules before saving.",
     );
     check(
       v.contextVersion === projectionContext(state, v.yearId),
       "Projection sources changed. Review the current inputs before saving.",
     );
+    const year = taxRows(state, "tax-year").find((y) => y.id === v.yearId)!;
+    const scope = v.ruleVersion === PROJECTION_RULES.id ? projectionHousehold(state, year) : null;
+    const checks = scope?.checks ?? PROJECTION_CHECKS;
     check(
       Array.isArray(v.checks) &&
         new Set(v.checks).size === v.checks.length &&
-        v.checks.every((c) => PROJECTION_CHECKS.some((s) => s.id === c)),
+        v.checks.every((c) => typeof c === "string") &&
+        validChildIdChecks(
+          scope?.rows ?? [],
+          v.checks.filter((c) => !checks.some((s) => s.id === c)),
+        ),
       "Invalid projection scope confirmations.",
     );
     text(v.notes, "Projection review and source notes", 4000);
@@ -219,16 +299,43 @@ export function taxProjection(
   const add = (condition: unknown, message: string) => {
     if (condition) issues.push(message);
   };
+  const { plan, rows, checks, hasHomeCandidate } = projectionHousehold(state, year);
+  if (plan) {
+    add(
+      plan.coverage.some((c) => c.kind === "marketplace"),
+      "Marketplace coverage needs separate premium tax credit reconciliation.",
+    );
+    add(
+      (rows.length || plan.filers) && Number(plan.filers) !== year.personIds.length,
+      "Resolve the household planner filer count.",
+    );
+  }
   const joint = year.filingStatus === "joint";
+  const head = year.filingStatus === "head-of-household";
+  const currentChecks =
+    review?.ruleVersion === PROJECTION_RULES.id && review.contextVersion === context
+      ? review.checks
+      : [];
+  const counts = claimCounts(rows, currentChecks);
+  const unresolvedClaims = rows.some((r) => r.problems.length);
+  add(
+    unresolvedClaims,
+    "Dependent claims need review. Complete the missing facts or revise the claims in Household planner.",
+  );
+  add(
+    !counts && !unresolvedClaims,
+    "Confirm identification for each child under 17 in the projection review.",
+  );
+  add(
+    head && !hasHomeCandidate,
+    "Head of household requires a claimed qualifying person in this projection. Review residence and home upkeep separately.",
+  );
   add(year.year !== 2026, "Only rule year 2026 is supported.");
   add(
-    !["single", "joint"].includes(year.filingStatus),
-    "Only single and married filing jointly are supported.",
+    !["single", "joint", "head-of-household"].includes(year.filingStatus),
+    "Only single, head of household and married filing jointly are supported.",
   );
-  add(
-    year.personIds.length !== (joint ? 2 : 1),
-    "Confirm exactly one single filer or two joint filers.",
-  );
+  add(year.personIds.length !== (joint ? 2 : 1), "Confirm one filer or two joint filers.");
   add(year.residency !== "full-year-mo", "Only full-year Missouri residents are supported.");
   add(year.sourceChanged, "Annual profile evidence changed.");
   add(!review, "Save an explicit projection scope review.");
@@ -238,8 +345,7 @@ export function taxProjection(
       "Installed projection rules changed; review them again.",
     );
     add(review.contextVersion !== context, "Projection input sources changed; review them again.");
-    for (const c of PROJECTION_CHECKS)
-      add(!review.checks.includes(c.id), `Scope not confirmed: ${c.label}`);
+    for (const c of checks) add(!review.checks.includes(c.id), `Scope not confirmed: ${c.label}`);
   }
   add(
     snapshot.activities.some((a) => !year.personIds.includes(a.personId)),
@@ -375,7 +481,7 @@ export function taxProjection(
     seTax = sum((m) => m.se.total),
     qbi = sum((m) => m.qbi),
     activeQbi = sum((m) => m.activeQbi);
-  const standard = joint ? 3220000n : 1610000n;
+  const standard = joint ? 3220000n : head ? 2415000n : 1610000n;
   const beforeQbi = positive(agi - standard);
   add(
     beforeQbi > (joint ? 40350000n : 20175000n),
@@ -391,33 +497,48 @@ export function taxProjection(
   );
   const earned = sum((m) => m.wages + m.profit - m.se.deduction);
   add(
-    earned > 0n && earned < (joint ? 2682000n : 1954000n) && agi < (joint ? 2682000n : 1954000n),
-    "Potential earned-income credit needs separate treatment; it is not silently set to zero.",
+    possibleEic(joint, rows, earned, agi),
+    "Potential earned-income credit needs separate federal and Missouri Working Family credit review, including unclaimed children, investment income and Schedule 3-A.",
   );
   const qbiAmount = qbiDeduction(qbi, activeQbi, beforeQbi);
   const taxable = positive(beforeQbi - qbiAmount),
-    federalIncomeTax = federalRateTax(taxable, joint);
+    beforeCredits = federalRateTax(taxable, joint, head);
+  // No other credit or Schedule 8812 income add-back is in scope. SE tax
+  // and withholding cannot increase the line 13 credit limit.
+  const credits = dependentCredits(counts ?? { children: 0, others: 0 }, joint, agi, beforeCredits);
+  const creditUsed = credits.used!;
+  add(
+    credits.possibleAdditional,
+    "Possible refundable Additional Child Tax Credit. Review Schedule 8812 Part II and Schedule 3-A before estimating a balance.",
+  );
+  const federalIncomeTax = beforeCredits - creditUsed;
   const moAgis = members.map((m) => wholeDollars(m.agi) - m.moBusinessSubtraction);
   add(
     moAgis.some((a) => a < 0n),
     "Negative Missouri member income needs separate spouse allocation treatment.",
   );
   const moAgi = moAgis.reduce((a, b) => a + b, 0n);
-  const federalDeduction = missouriFederalDeduction(moAgi, federalIncomeTax, joint);
-  const moTaxable = positive(moAgi - standard - federalDeduction);
+  const moExemption = head ? 140000n : 0n;
   const firstShare = moAgi > 0n ? ratio(positive(moAgis[0] ?? 0n), 100n, moAgi) : 100n;
-  const moMembers = members.map((m, i) => {
-    const percent = joint ? (i === 0 ? firstShare : 100n - firstShare) : 100n;
-    const allocated = wholeDollars(ratio(moTaxable, percent, 100n));
-    return {
-      personId: m.personId,
-      agiCents: (moAgis[i] ?? 0n).toString(),
-      percent: percent.toString(),
-      taxableCents: allocated.toString(),
-      taxCents: missouriRateTax(allocated).toString(),
-    };
-  });
-  const moTax = moMembers.reduce((n, m) => n + BigInt(m.taxCents), 0n);
+  function missouri(incomeTax: bigint) {
+    const federalDeduction = missouriFederalDeduction(moAgi, incomeTax, joint);
+    const moTaxable = positive(moAgi - standard - moExemption - federalDeduction);
+    const moMembers = members.map((m, i) => {
+      const percent = joint ? (i === 0 ? firstShare : 100n - firstShare) : 100n;
+      const allocated = wholeDollars(ratio(moTaxable, percent, 100n));
+      return {
+        personId: m.personId,
+        agiCents: (moAgis[i] ?? 0n).toString(),
+        percent: percent.toString(),
+        taxableCents: allocated.toString(),
+        taxCents: missouriRateTax(allocated).toString(),
+      };
+    });
+    const moTax = moMembers.reduce((n, m) => n + BigInt(m.taxCents), 0n);
+    return { federalDeduction, moTaxable, moMembers, moTax };
+  }
+  const { federalDeduction, moTaxable, moMembers, moTax } = missouri(federalIncomeTax);
+  const moChange = moTax - missouri(beforeCredits).moTax;
   const payments = snapshot.payments.filter((p) => p.status !== "excluded");
   for (const p of payments) {
     add(
@@ -454,6 +575,8 @@ export function taxProjection(
     activeQbiCents: activeQbi.toString(),
     qbiDeductionCents: qbiAmount.toString(),
     federalTaxableCents: taxable.toString(),
+    federalIncomeTaxBeforeCreditsCents: beforeCredits.toString(),
+    dependentCreditCents: creditUsed.toString(),
     federalIncomeTaxCents: federalIncomeTax.toString(),
     federalTaxCents: (federalIncomeTax + seTax).toString(),
     federalPaidCents: paid("federal").toString(),
@@ -461,6 +584,7 @@ export function taxProjection(
     missouriAgiCents: moAgi.toString(),
     missouriBusinessSubtractionCents: sum((m) => m.moBusinessSubtraction).toString(),
     missouriFederalDeductionCents: federalDeduction.toString(),
+    missouriAdditionalExemptionCents: moExemption.toString(),
     missouriTaxableCents: moTaxable.toString(),
     missouriTaxCents: moTax.toString(),
     missouriPaidCents: paid("missouri").toString(),
@@ -487,6 +611,19 @@ export function taxProjection(
     reconciliation: reconciliationCoverage(state, year.year),
     // No partial liability or balances escape when any unsupported or unresolved input exists.
     totals: issues.length ? null : totals,
+    dependentCredits:
+      issues.length || !counts || !(counts.children + counts.others)
+        ? null
+        : {
+            ...counts,
+            childMaximumCents: credits.child.toString(),
+            otherMaximumCents: credits.other.toString(),
+            phaseoutCents: credits.reduction.toString(),
+            afterPhaseoutCents: credits.available.toString(),
+            unusedCents: credits.remainder!.toString(),
+            missouriTaxChangeCents: moChange.toString(),
+            combinedReductionCents: (creditUsed - moChange).toString(),
+          },
     members: issues.length
       ? []
       : members.map((m) => ({

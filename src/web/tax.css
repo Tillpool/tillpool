@@ -452,3 +452,67 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.tax-credit-fields {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 18px 0;
+}
+.tax-credit-fields legend {
+  font-weight: 600;
+}
+.tax-claims {
+  margin: 14px 0;
+  padding: 16px;
+  background: var(--surface-soft);
+  border-radius: 12px;
+}
+.tax-claims h3,
+.tax-claims p,
+.tax-claim ul,
+.tax-claim .field {
+  margin: 0;
+}
+.tax-claims p {
+  color: var(--muted);
+  line-height: 1.55;
+  margin-top: 8px;
+}
+.tax-claim {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.tax-claim ul {
+  padding-left: 18px;
+  line-height: 1.55;
+}
+.tax-claim .field,
+.tax-claim select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .tax-claim {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.tax-claim-links {
+  margin: 16px 0;
+  gap: 12px 20px;
+}
+.tax-claim-links a.text-button {
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (min-width: 760px) {
+  .tax-balances {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

@@ -1,8 +1,8 @@
 /** Annual planning rules, not return tax tables or an installment/penalty engine. */
 export const PROJECTION_RULES = {
-  id: "US-MO-2026.2",
+  id: "US-MO-2026.3",
   year: 2026,
-  reviewed: "2026-10-30",
+  reviewed: "2026-12-28",
   status: "2026 annual planning; final return interviews and forms not certified",
   sources: [
     {
@@ -10,7 +10,7 @@ export const PROJECTION_RULES = {
       url: "https://www.irs.gov/individuals/net-investment-income-tax",
     },
     {
-      title: "IRS Revenue Procedure 2025-32, §§4.01, 4.05, 4.14, 4.24",
+      title: "IRS Revenue Procedure 2025-32, §§4.01, 4.05–06, 4.14, 4.23–24",
       url: "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
       sha256: "e9ada115fb43a4af5ea326ca91edd40ab0bf29b9be01d2c13d7b8fa96214635b",
     },
@@ -39,10 +39,35 @@ export const PROJECTION_RULES = {
       url: "https://revisor.mo.gov/main/OneSection.aspx?section=143.022",
     },
     {
-      title:
-        "MO-1040 instructions (2025), current statutory deduction worksheets and spouse rounding; 2026 return instructions pending",
-      url: "https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf",
-      sha256: "99b1d607e1c9c7623ecf3cd7a8f6fba2a732861dcb54164cc7e7e3a82c5df540",
+      title: "Missouri MO-1040 instructions (2026), lines 9–21 and tax chart",
+      url: "https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf",
+      sha256: "2c5cdf7d47b740dd3423c735e375271bd19ce744647d8aa8204eab4151bf84b8",
+    },
+    {
+      title: "IRS Schedule 8812 (2026), child and other dependent credits",
+      url: "https://www.irs.gov/pub/irs-pdf/f1040s8.pdf",
+      sha256: "05b96bd809b37cfd0c223ac0909d2d82645eb8bfd6244701189f40ab8a4ab45c",
+    },
+    {
+      title: "26 USC §24, identification and credit rules",
+      url: "https://uscode.house.gov/us/usc/t26/s24/",
+    },
+    {
+      title: "26 USC §152, qualifying children and relatives",
+      url: "https://uscode.house.gov/us/usc/t26/s152/",
+    },
+    {
+      title: "26 USC §2, head of household",
+      url: "https://uscode.house.gov/us/usc/t26/s2/",
+    },
+    {
+      title: "IRS Publication 596 (2026), earned income credit screening",
+      url: "https://www.irs.gov/pub/irs-prior/p596--2026.pdf",
+      sha256: "b849a1a05a4f99dc45923eb490a7ef70badc6f58024b9fb5be9f4ef68e52fa22",
+    },
+    {
+      title: "IRS refundable credit and Schedule 3-A review",
+      url: "https://www.irs.gov/credits-deductions/individuals/refundable-tax-credits",
     },
     {
       title: "IRS Topic 560, Additional Medicare threshold (unsupported gate)",
@@ -50,7 +75,7 @@ export const PROJECTION_RULES = {
     },
   ],
   rounding:
-    "All source values retain cents. Rate products round half up to cents. Missouri AGI, deductions and allocated taxable income round half up to dollars; spouse shares round to whole percentages, totaling 100%. Missouri chart tax rounds to dollars. Federal annual rate schedules are used, not filing tax tables. Differences from filing software are expected.",
+    "All source values retain cents. Rate products round half up to cents. The combined child and other dependent credit phaseout rounds positive excess income up to each $1,000. Missouri AGI, deductions and allocated taxable income round half up to dollars; spouse shares round to whole percentages, totaling 100%. Missouri chart tax rounds to dollars. Federal annual rate schedules are used, not filing tax tables. Differences from filing software are expected.",
 } as const;
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 export const positive = (n: bigint) => (n > 0n ? n : 0n);
@@ -60,10 +85,12 @@ export function ratio(n: bigint, numerator: bigint, denominator: bigint) {
   return sign * ((sign * n * numerator + denominator / 2n) / denominator);
 }
 export const wholeDollars = (n: bigint) => ratio(n, 1n, 100n) * 100n;
-export function federalRateTax(taxable: bigint, joint: boolean) {
+export function federalRateTax(taxable: bigint, joint: boolean, head = false) {
   const ends = joint
     ? [24800, 100800, 211400, 403550, 512450, 768700]
-    : [12400, 50400, 105700, 201775, 256225, 640600];
+    : head
+      ? [17700, 67450, 105700, 201750, 256200, 640600]
+      : [12400, 50400, 105700, 201775, 256225, 640600];
   const rates = [10n, 12n, 22n, 24n, 32n, 35n, 37n];
   let lower = 0n,
     numerator = 0n;

@@ -18,6 +18,16 @@ to a new directory under the system temporary directory; set `TMPDIR` to put the
 elsewhere. Run one script at a time on a machine with limited memory. Several
 browsers competing for it can slow a page enough to exceed a step's timeout.
 
+`npm run build && node scripts/household-plan-browser-check.mjs` checks income
+methods, dependent support allocations, invalid inputs, coverage periods, annual
+employer rates, comparisons, summary privacy, archive and carry-forward. It runs
+in Chromium and Firefox in both editions at desktop and 320px widths, including
+history navigation, save and reload, with a failed-save retry in service mode.
+The same script exercises [Support forecast](support-forecast.md) through the
+planner link. It checks linked premiums, cost reductions, savings, delayed
+approval, keyboard chart controls, downloaded CSV contents, neutral review
+navigation and a lost commit response with a single saved revision.
+
 `npm run build && node scripts/usability-browser-check.mjs` checks workspace
 creation and explicit opening-date choices, compact saved-entry feedback after
 navigation, AI Secretary visibility by edition, basic/advanced runner settings with
@@ -328,6 +338,13 @@ and annual archive downloads/member hashes, reload persistence, desktop/320px
 layouts, editor guards, independently changed source context and retained stale
 drafts. A changed source must suppress all liability/balance outputs. This adds no
 claims about final filing-software calculations, native dialogs or other engines.
+
+The dependent review scenario adds an older relative and child in Household
+planner. It changes claims temporarily, checks refundable caps and reset,
+then verifies a missing ID choice blocks the annual estimate. It checks the
+$2,681 combined reduction after confirmation, narrow and wide layouts, reload,
+and omission of planner aliases and support amounts from the annual archive.
+See the [testing matrix](testing-matrix.md) for current engine evidence.
 
 October 30 projection evidence, Chromium 156.0.8078.4 and Playwright Firefox 157.0:
 

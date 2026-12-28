@@ -1,3 +1,12 @@
+import {
+  blankPlan,
+  newDependent,
+  newCoverage,
+  currentPlan,
+  type Dependent,
+  type HouseholdPlan,
+} from "../src/shared/household-plan.js";
+import { taxPreparationSnapshot } from "../src/shared/tax-finance.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyCommand, createState, validateState, type State } from "../src/shared/domain.js";
@@ -13,6 +22,7 @@ import {
   PROJECTION_CHECKS,
   module as projectionModule,
   projectionContext,
+  projectionHousehold,
   projectionReviews,
   projectionVersion,
   taxProjection,
@@ -534,5 +544,349 @@ test("renaming an account linked to a tax workpaper keeps prior projection revie
   assert.equal(
     s.accounts.find((a) => a.id === "business-a.bank")?.name,
     "Studio Operating Checking",
+  );
+});
+test("planner changes invalidate a prior review without putting private people in the handoff", () => {
+  const s = ready(wage(fixture(), "6000000"));
+  const original = projectionContext(s, "year");
+  const p = blankPlan(2026);
+  p.people = [{ ...newDependent("sample"), name: "Private alias", member: "person-1" }];
+  assert.throws(() => post(s, "household-plan", p), /filer cannot/);
+  p.people[0]!.member = "person-2";
+  p.coverage = [{ ...newCoverage("sample"), kind: "marketplace", label: "Private policy" }];
+  const next = post(s, "household-plan", p);
+  assert.notEqual(projectionContext(next, "year"), original);
+  assert.doesNotMatch(
+    JSON.stringify(taxPreparationSnapshot(next, "year", now)),
+    /Private alias|Private policy/,
+  );
+  const r = taxProjection(next, "year", now);
+  assert.equal(r.totals, null);
+  assert.match(r.issues.join(), /Dependent/);
+  assert.match(r.issues.join(), /Marketplace/);
+  const y = taxRows(next, "tax-year")[0]!;
+  assert.throws(
+    () =>
+      post(next, "tax-year", {
+        ...y,
+        beforeVersion: next.financeEvents[0]!.id,
+        personIds: ["person-2"],
+      }),
+    /dependent link/,
+  );
+  validateState(next);
+});
+
+function dependent(key: string, patch: Partial<Dependent> = {}): Dependent {
+  return {
+    ...newDependent(key),
+    name: "Private " + key,
+    claim: "yes",
+    relation: "child",
+    age: "8",
+    stay: "majority",
+    general: "yes",
+    otherClaim: "no",
+    paid: "800",
+    reimbursed: "0",
+    lodging: "0",
+    own: "800",
+    savings: "0",
+    others: "0",
+    ...patch,
+  };
+}
+function relative() {
+  return dependent("listed", {
+    relation: "relative",
+    age: "54",
+    stay: "short",
+    qualifyingChild: "no",
+    gross: "5299.99",
+    paid: "800.01",
+  });
+}
+function planned(s: State, people: Dependent[], patch: Partial<HouseholdPlan> = {}) {
+  return post(s, "household-plan", {
+    ...blankPlan(2026),
+    beforeVersion: currentPlan(s, 2026)?.version ?? null,
+    filers: String(taxRows(s, "tax-year")[0]!.personIds.length),
+    people,
+    ...patch,
+  });
+}
+function confirmed(s: State, ids: string[] = []) {
+  const { checks } = projectionHousehold(s, taxRows(s, "tax-year")[0]!);
+  return ready(s, {
+    beforeVersion: projectionVersion(s, "review"),
+    contextVersion: projectionContext(s, "year"),
+    ruleVersion: PROJECTION_RULES.id,
+    checks: [...checks.map((c) => c.id), ...ids],
+  });
+}
+test("joint child and parent worksheet changes federal tax by $2,700, Missouri by $19 and combined tax by $2,681", () => {
+  const base = wage(
+    wage(fixture(true), "6000000", "person-1", { federalWithholdingCents: "500000" }),
+    "4000000",
+    "person-2",
+    { missouriWithholdingCents: "250000" },
+  );
+  const s = planned(base, [dependent("minor"), relative()], { agi: "12345", additions: "888" });
+  const result = taxProjection(confirmed(s, ["ctc-1"]), "year", now);
+  assert.equal(result.status, "estimate", result.issues.join());
+  const t = result.totals!;
+  assert.equal(t.agiCents, "10000000");
+  assert.equal(t.federalIncomeTaxBeforeCreditsCents, "764000");
+  assert.equal(t.dependentCreditCents, "270000");
+  assert.equal(t.federalTaxCents, "494000");
+  assert.equal(t.federalBalanceCents, "-6000");
+  assert.equal(t.missouriFederalDeductionCents, "74100");
+  assert.equal(t.missouriTaxableCents, "6705900");
+  assert.deepEqual(
+    result.missouriMembers.map((m) => [m.percent, m.taxableCents, m.taxCents]),
+    [
+      ["60", "4023500", "171100"],
+      ["40", "2682400", "108000"],
+    ],
+  );
+  assert.equal(t.missouriTaxCents, "279100");
+  assert.equal(t.missouriBalanceCents, "29100");
+  assert.deepEqual(result.dependentCredits, {
+    children: 1,
+    others: 1,
+    childMaximumCents: "220000",
+    otherMaximumCents: "50000",
+    phaseoutCents: "0",
+    afterPhaseoutCents: "270000",
+    unusedCents: "0",
+    missouriTaxChangeCents: "1900",
+    combinedReductionCents: "268100",
+  });
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /Private minor|Private listed|5299\.99|800\.01|household-plan\.2026/,
+  );
+});
+
+test("identification, age, support and income limits are separate from intent and filer income", () => {
+  const base = wage(fixture(), "6000000");
+  const run = (d: Dependent, ids: string[] = []) =>
+    taxProjection(confirmed(planned(base, [d]), ids), "year", now);
+  const minor = dependent("minor", { age: "16", gross: "18000", files: "yes", magi: "19000" });
+  const child = run(minor, ["ctc-1"]);
+  assert.equal(child.totals?.federalTaxCents, "282000");
+  assert.equal(child.totals?.missouriTaxCents, "186300");
+  assert.equal(run(minor).totals, null);
+  assert.equal(run(minor, ["odc-1"]).totals?.federalTaxCents, "452000");
+  for (const d of [
+    { ...minor, age: "17" },
+    { ...minor, age: "23", student: "yes" as const },
+    { ...minor, age: "30", disability: "yes" as const },
+    relative(),
+    { ...relative(), relation: "other" as const, stay: "full" as const },
+  ]) {
+    const r = run(d);
+    assert.equal(r.totals?.dependentCreditCents, "50000", r.issues.join());
+    assert.equal(r.totals?.missouriTaxCents, "185100");
+  }
+  for (const patch of [
+    { claim: "unknown" },
+    { age: "" },
+    { age: "19", student: "no" },
+    { age: "24", student: "yes" },
+    { stay: "short" },
+    { savings: "0.01" },
+    { general: "unknown" },
+    { otherClaim: "yes" },
+    { relation: "unknown" },
+  ] as const) {
+    const d = dependent("invalid", patch);
+    const r = run(d, d.age === "8" && d.claim === "yes" && d.relation === "child" ? ["ctc-1"] : []);
+    assert.equal(r.totals, null, JSON.stringify(patch));
+    assert.match(r.issues.join(), /Dependent claims/);
+    assert.equal(r.dependentCredits, null);
+    assert.deepEqual(r.missouriMembers, []);
+  }
+  for (const patch of [
+    { paid: "800" },
+    { gross: "5300" },
+    { gross: "" },
+    { reimbursed: "" },
+    { others: "" },
+    { qualifyingChild: "unknown" },
+    { qualifyingChild: "yes" },
+    { relation: "other", stay: "majority" },
+    { savings: "0.01" },
+  ] as const)
+    assert.equal(run({ ...relative(), ...patch }).totals, null);
+  assert.equal(run({ ...relative(), claim: "no", gross: "" }).totals?.federalTaxCents, "502000");
+  assert.equal(run({ ...minor, archived: true }).dependentCredits, null);
+});
+
+test("head of household needs a qualifying person and explicit separate home review, including a parent elsewhere", () => {
+  const initial = fixture();
+  const head = wage(
+    post(initial, "tax-year", {
+      ...taxRows(initial, "tax-year")[0]!,
+      beforeVersion: initial.financeEvents[0]!.id,
+      filingStatus: "head-of-household",
+    }),
+    "6000000",
+  );
+  assert.equal(federalRateTax(6745000n, false, true), 774000n);
+  assert.equal(federalRateTax(10570000n, false, true), 1615500n);
+  const people = [dependent("one")];
+  const base = planned(head, people);
+  const result = taxProjection(confirmed(base, ["ctc-1"]), "year", now);
+  assert.equal(result.totals?.standardDeductionCents, "2415000");
+  assert.equal(result.totals?.federalTaxCents, "174800");
+  assert.equal(result.totals?.missouriAdditionalExemptionCents, "140000");
+  assert.equal(result.totals?.missouriTaxCents, "142600");
+  const parent = planned(head, [relative()]);
+  assert.equal(taxProjection(confirmed(parent), "year", now).totals?.missouriTaxCents, "141400");
+  for (const missing of ["home-person", "home-upkeep", "dependent-ids", "dependent-tests"]) {
+    const checks = projectionReviews(confirmed(parent))[0]!.checks.filter((c) => c !== missing);
+    assert.equal(taxProjection(ready(parent, { checks }), "year", now).totals, null);
+  }
+  const other = planned(head, [{ ...relative(), relation: "other", stay: "full" }]);
+  for (const bad of [other, head])
+    assert.match(taxProjection(confirmed(bad), "year", now).issues.join(), /qualifying person/);
+});
+
+test("nonrefundable credit cannot offset SE tax and refundable interactions withhold balances", () => {
+  const business = activity(fixture(), "business", "10000000");
+  const r = taxProjection(confirmed(planned(business, [dependent("one")]), ["ctc-1"]), "year", now);
+  assert.equal(r.totals?.selfEmploymentTaxCents, "1412955");
+  assert.equal(r.totals?.federalTaxCents, "2016455");
+  assert.equal(r.totals?.missouriTaxCents, "244800");
+  const rental = activity(business, "rental", "900000");
+  const mixed = taxProjection(
+    confirmed(planned(rental, [dependent("one")]), ["ctc-1"]),
+    "year",
+    now,
+  );
+  assert.equal(mixed.totals?.federalTaxCents, "2034055");
+  assert.equal(mixed.totals?.missouriTaxCents, "249400");
+  const low = planned(activity(fixture(), "business", "2200000"), [relative()]);
+  const limited = taxProjection(confirmed(low), "year", now);
+  assert.equal(limited.totals?.federalTaxCents, limited.totals?.selfEmploymentTaxCents);
+  assert.equal(limited.totals?.dependentCreditCents, "34766");
+  assert.equal(limited.dependentCredits?.unusedCents, "15234");
+  const three = planned(
+    wage(fixture(true), "7500000"),
+    ["a", "b", "c"].map((k) => dependent(k)),
+  );
+  const blocked = taxProjection(confirmed(three, ["ctc-1", "ctc-2", "ctc-3"]), "year", now);
+  assert.match(blocked.issues.join(), /Additional Child Tax Credit/);
+  assert.doesNotMatch(blocked.issues.join(), /earned-income credit/);
+  assert.equal(blocked.totals, null);
+  assert.equal(blocked.dependentCredits, null);
+  const coverage = planned(wage(fixture(), "6000000"), [relative()], {
+    coverage: [{ ...newCoverage("sample"), kind: "marketplace", label: "Private coverage" }],
+  });
+  assert.equal(taxProjection(confirmed(coverage), "year", now).totals, null);
+});
+
+test("earned income screen includes unclaimed children independently of dependency, from zero through three-plus", () => {
+  for (const joint of [true, false]) {
+    const thresholds = joint
+      ? [26820, 58863, 65899, 70244, 70244]
+      : [19540, 51593, 58629, 62974, 62974];
+    for (const [count, threshold] of thresholds.entries()) {
+      const cases = Array.from({ length: count }, (_, i) =>
+        dependent("p" + i, { claim: "no", own: "2000" }),
+      );
+      const run = (amount: number) =>
+        taxProjection(confirmed(planned(wage(fixture(joint), String(amount)), cases)), "year", now);
+      const below = run(threshold * 100 - 1);
+      assert.equal(below.totals, null);
+      assert.match(below.issues.join(), /earned-income credit/);
+      assert.equal(run(threshold * 100).status, "estimate");
+    }
+  }
+  const low = planned(wage(fixture(true), "4000000"), [dependent("one")]);
+  const result = taxProjection(confirmed(low, ["ctc-1"]), "year", now);
+  assert.match(result.issues.join(), /Working Family/);
+  assert.match(result.issues.join(), /Additional Child Tax Credit/);
+});
+
+test("claim confirmations are tied to the saved plan, strictly replayed and restorable without postings", async () => {
+  const original = wage(fixture(), "6000000");
+  const start = planned(original, [dependent("private"), relative()]);
+  const reviewed = confirmed(start, ["ctc-1"]);
+  const first = projectionReviews(reviewed)[0]!;
+  assert.deepEqual(reviewed.entries, original.entries);
+  for (const ids of [
+    ["ctc-1", "odc-1"],
+    ["ctc-2"],
+    ["odc-01"],
+    ["odc-1", "odc-1"],
+    ["ctc-private"],
+    ["home-person"],
+  ])
+    assert.throws(() => confirmed(start, ids), /scope confirmations/);
+  assert.throws(
+    () => ready(start, { ...first, ruleVersion: "US-MO-2026.2" }),
+    /scope confirmations/,
+  );
+  const historical = ready(start, { ruleVersion: "US-MO-2026.2" });
+  validateState(historical);
+  assert.equal(taxProjection(historical, "year", now).totals, null);
+  const updated = planned(reviewed, [relative(), dependent("private")]);
+  assert.equal(taxProjection(updated, "year", now).totals, null);
+  assert.throws(
+    () => ready(updated, { ...first, beforeVersion: projectionVersion(updated, "review") }),
+    /sources changed/,
+  );
+  assert.throws(() => confirmed(updated, ["ctc-1"]), /scope confirmations/);
+  const second = confirmed(updated, ["odc-2"]);
+  const restored = await decryptBackup(
+    await encryptBackup(second, "synthetic credit tests"),
+    "synthetic credit tests",
+  );
+  assert.deepEqual(restored, second);
+  const current = taxProjection(restored, "year", now);
+  assert.equal(current.reviewHistory.length, 2);
+  assert.equal(current.totals?.dependentCreditCents, "100000");
+  const changed = structuredClone(restored);
+  const e = changed.financeEvents.at(-1)!;
+  e.value.checks = [...(e.value.checks as string[]), "ctc-2"];
+  changed.operations.at(-1)!.fingerprint = canonical({
+    type: "finance-change",
+    payload: { kind: e.type, value: e.value },
+  });
+  assert.throws(() => validateState(changed), /scope confirmations/);
+});
+
+test("a voided support allocation blocks the claim even after a new scope review", () => {
+  const base = wage(fixture(), "6000000");
+  const paid = applyCommand(base, {
+    id: "care",
+    expectedRevision: base.revision,
+    type: "personal-expense",
+    payload: {
+      date: "2026-03-16",
+      amount: "1.00",
+      fundingAccountId: "household.bank",
+      memo: "",
+      category: "Groceries",
+      payee: "Market",
+    },
+  });
+  const person = { ...relative(), paid: "800", costs: [{ source: "care", amount: "0.01" }] };
+  const start = confirmed(planned(paid, [person]));
+  assert.equal(taxProjection(start, "year", now).totals?.dependentCreditCents, "50000");
+  const after = applyCommand(start, {
+    id: "void",
+    expectedRevision: start.revision,
+    type: "void",
+    payload: { targetId: "care", reason: "Correction", recordedAt: now },
+  });
+  const renewed = confirmed(after);
+  validateState(renewed);
+  assert.equal(taxProjection(renewed, "year", now).totals, null);
+  assert.match(
+    projectionHousehold(renewed, taxRows(renewed, "tax-year")[0]!).rows[0]!.problems.join(),
+    /unavailable/,
   );
 });

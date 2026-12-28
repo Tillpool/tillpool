@@ -28,6 +28,24 @@ New configurations receive current defaults; incomplete saved configurations are
 not upgraded automatically. Runtime histories remain separate from financial
 backups.
 
+The [household planner](household-planner.md) adds an optional, non-posting
+`household-plan` finance event within the existing record and recovery formats.
+It stores a complete annual snapshot and the preceding version ID. Replay
+validates the exact fields, year, member and transaction references, allocations,
+coverage periods and version order. Existing histories without these events
+need no conversion and retain their prior projection context. Older readers
+reject the unknown event after the first save. Upgrade both editions together
+and retain a pre-save checkpoint for rollback.
+
+The [support forecast](support-forecast.md) uses its own optional
+`support-forecast` event. Each non-posting snapshot retains the previous
+operation ID, forecast settings, cash changes, awards, outside balances and
+selected annual premium references. Recovery checks those references at the
+corresponding point in history. Later changes can put the forecast itself
+back into review without preventing recovery. No fields were added to prior
+household plan snapshots. Readers that lack the new event reject it after
+the first forecast save. Temporary comparisons are never serialized.
+
 This is an intentional format boundary. No conversion tool or old-format reader
 is shipped. Do not point this release at unsupported installed data. Before an
 upgrade, preserve a private rollback checkpoint and use the matching older app to
@@ -71,11 +89,16 @@ release or later; keep service and browser assets together. Schema 15/FINREC03
 remain unchanged. `FINTAXPROJ01` is an unencrypted review export, never an accepted
 restore format or a filing-software import.
 
-The NIIT guard correction registers historical projection rule edition
-`US-MO-2026.1` alongside current `US-MO-2026.2` for strict audit replay. Historical
-reviews are preserved, not rewritten or treated as current confirmation. The
-calculator blocks their totals until a new current-edition review is saved.
-Unknown rule editions still fail validation. Schema 15 and FINREC03 are unchanged.
+Projection edition `US-MO-2026.3` adds conditional dependent, care and home
+confirmations to the existing review checks. A child under 17 can have one
+credit ID choice keyed by position among active people in the captured annual
+plan. A missing choice prevents an estimate. Conflicting or out-of-scope
+choices fail command validation and replay. Changing the plan invalidates
+the prior review before any position is reused. No ID numbers are stored.
+The checkpoint adds aggregate credit effects only on supported estimates.
+Historical `.1` and `.2` reviews replay with their original scope vocabulary
+and need a new review for current totals. Unknown editions fail validation.
+Older builds reject the new edition. Schema 15 and FINREC03 remain unchanged.
 
 Desktop document storage records `fileNames: "sha256"` in its private
 `document-storage.json` configuration. Physical filenames are hashes of the

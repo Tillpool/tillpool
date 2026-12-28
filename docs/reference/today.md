@@ -12,6 +12,10 @@ capture stay intact. This updates date-based summaries from the records already
 loaded; use **Refresh records** to load changes saved in another tab or device.
 Income and expense drafts retain their entered dates.
 
+A [support forecast](support-forecast.md) review uses a neutral title in Today.
+The review opens Benefits. Hypothetical forecast changes do not affect Today's
+bank projections.
+
 The upcoming window includes today and the following six calendar dates. The
 summary shows the first five planned calendar events and first three attention
 tasks, with links to the full review queue and calendar. The shared calendar omits

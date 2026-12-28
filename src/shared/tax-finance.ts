@@ -1,3 +1,4 @@
+import { currentPlan } from "./household-plan.js";
 import { taxWages, taxWageStale, taxWageSummary, WAGE_BOXES } from "./tax-wages.js";
 import type { State } from "./domain.js";
 import type { FinanceEvent, FinanceModule } from "./finance-types.js";
@@ -676,6 +677,12 @@ function validate(state: State, event: FinanceEvent) {
         new Set(v.personIds).size === v.personIds.length,
       "Choose one or two distinct people for this preparation profile.",
     );
+    check(
+      !currentPlan(state, v.year)?.plan.people.some(
+        (d) => !d.archived && d.member && v.personIds.includes(d.member),
+      ),
+      "Remove the dependent link before adding this filer.",
+    );
     const people = workspaceData(state).people;
     for (const person of v.personIds)
       check(
@@ -918,6 +925,10 @@ export function taxPreparationIssues(
     "Workpaper amounts are preparation inputs before limitations. Use the separate bounded projection review for supported annual federal/Missouri estimates; depreciation and allowed losses require separate calculations.",
     "Transaction coverage and manual-summary overlap require review; these workpapers do not certify a complete return.",
   ];
+  if (!activityId && currentPlan(state, year.year))
+    issues.push(
+      "Review household planning assumptions separately. The handoff excludes private planner details.",
+    );
   if (year.filingStatus === "unknown" || year.residency === "unknown")
     issues.push("Confirm filing status and Missouri residency.");
   if (taxEvidenceStale(state, "tax-year", year, index))

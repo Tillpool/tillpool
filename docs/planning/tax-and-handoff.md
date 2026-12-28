@@ -12,6 +12,11 @@ calculations below remain design targets. A unified revision-stamped annual
 archive with source history, cash-ledger reconciliation, unresolved items and
 manual vendor entry guides is now available; see the reference for its scope.
 
+The [child and adult dependent plan](dependents.md) sequences annual support
+worksheets, credit review and Missouri projections. Its
+[December 28 research](../research/2026-12-28-dependents.md) includes a joint
+wage example and state guidance to reconcile before calculating refundable credits.
+
 The [October 24 research](../research/2026-10-24-tax-support.md) records the updated
 scope, official sources, delivery sequence and acceptance cases. The
 [October 12 research](../research/2026-10-12-research.md) preserves earlier product-scope
@@ -31,9 +36,8 @@ inputs; reconciliation does not establish deductibility.
 | Payments | Separate federal/Missouri dates/targets; liability, balance due, and reserve are distinct | [R05](../research/2026-10-12-research.md#r05--federal-estimated-payments-and-withholding), [Missouri instructions](../research/primary/mo-1040es-2026.pdf) |
 | Sales/use/local taxes | Jurisdiction, registration, responsible party, periods, remittances, and unresolved obligations | [R10–R13](../research/2026-10-12-research.md#r10--missouri-physical-presence-and-registration), [R22](../research/2026-10-12-research.md#r22--missouri-city-obligations) |
 
-Current spreadsheets hold totals without inventory tracking. Intake must establish
-accounting methods and earlier balances; the app cannot reconstruct missing
-inventory, depreciation or suspended losses from totals. Start with annual summary
+Ask about accounting methods and opening balances. Annual totals cannot
+reconstruct missing inventory, depreciation or suspended losses. Start with summary
 workpapers and sourced, reviewed adjustments.
 
 Track rental activity independently of the bank account or business book. A
@@ -60,6 +64,105 @@ or property-manager statements must not post bank movements again. Tax adjustmen
 use a separate audited layer, preserving reconciled ledger history. Corrections
 supersede reviewed facts and invalidate dependent estimates without altering
 previously frozen packages.
+
+## Income worksheets for planning
+
+Proposed December 28, 2026. First let users reconcile income measures and
+identify missing evidence. Then add specialized worksheets independently.
+Keep the [existing projection limits](../reference/tax-preparation.md#bounded-2026-annual-projection)
+until each new combination has passed its own calculation tests.
+
+### First release
+
+Start each year with actuals through an explicit date. Offer a separate
+remaining-year estimate by source, including a low and high scenario for
+irregular income. Do not extrapolate deposits or overwrite statement facts.
+Make each subtotal expandable to the source, reporting person, adjustments,
+missing periods and review status.
+
+| Show separately | Include and check |
+| --- | --- |
+| Spendable cash | Take-home deposits, actual settlements, operating and household outflows, debt service, reserves and anticipated payments. Explain transfers and earmarks. |
+| Federal AGI | Reviewed taxable wages, business results by owner, allowed property results, other taxable income and applicable adjustments. Keep unreviewed losses visible outside calculated totals. |
+| Program income | Build [Marketplace household income](../research/2026-12-28-health-coverage.md) from AGI. Maintain separate worksheets for earned income, EITC investment income, passive loss limits and each person's dependency tests. |
+| Taxable income and payments | Apply standard or itemized deductions and qualified business income (QBI) at their proper steps. Show Missouri adjustments separately. Compare actual withholding, tax payments and planned reserves without counting any twice. |
+
+Changing an estimate should flag the affected coverage or payment review.
+Leave unknown amounts blank. Let users compare forecast ranges while a full
+liability estimate is blocked. The preparer export must distinguish actuals,
+user estimates and externally reviewed amounts. For payment planning, compare
+additional wage withholding with dated installments under the separate
+[federal](https://www.irs.gov/pub/irs-pdf/f1040es.pdf) and
+[Missouri](https://dor.mo.gov/forms/MO-1040ES_2026.pdf) worksheets.
+
+### Activity workpapers
+
+- **Owner and activity.** Confirm filing classification and ownership dates.
+  Group [Schedule C](https://www.irs.gov/instructions/i1040sc) activity by
+  trade and [Schedule SE](https://www.irs.gov/instructions/i1040sse) by earner.
+  Reconcile gross receipts, returns, withheld fees, [information returns](https://www.irs.gov/businesses/what-to-do-with-form-1099-k)
+  and deposits. Keep sales tax collected or remitted by another party identifiable.
+  Check [MO-A line 17](https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf)
+  separately from QBI. Its 2026 worksheet uses 20% of the qualifying
+  Missouri-source base and distinguishes Schedule E Part II from Part I.
+- **Inventory.** Track the accounting method, opening and closing quantities
+  and values, purchases, production costs, personal withdrawals and write-offs.
+  Allow batch costing and separate raw materials, work in progress and finished
+  goods. Reconcile the result to Schedule C Part III. A small-business method
+  still needs a documented recognition rule. Block duplicate expense claims.
+- **Project costs.** Distinguish client services, licensing and other product
+  receipts from the treatment of costs. Record who owns the rights and bears
+  financial risk, work location, project dates, current expenditures, prior
+  capitalized balances and elections. [26 USC §174A](https://uscode.house.gov/us/usc/t26/s174A/)
+  addresses domestic research and software development. Separate foreign work,
+  acquired assets and unresolved contracts for review. Do not infer treatment
+  from a platform, payer or product label.
+- **Shared space.** Capture business-use areas and dates, changes of use and
+  allocation methods. Review ordinary exclusive-use requirements separately
+  from the [inventory storage exception](https://www.irs.gov/taxtopics/tc509).
+  Prevent overlap across expense, home office and personal deduction schedules.
+
+### Property and financing
+
+Use separate identifiers for property, debt, legal owner, tax reporting party
+and cash account. Permit several loans and changes of servicer. Link existing
+[debt payments](../reference/debts-and-net-worth.md) to statement splits for
+principal, interest, fees and escrow. Track later escrow disbursements, annual
+interest statements, taxes and insurance. A new escrow posting needs explicit
+ledger and recovery tests. Do not hide it in interest or fees. Route personal
+costs to [itemization review](https://www.irs.gov/publications/p530) and rental
+costs to the appropriate [Schedule E](https://www.irs.gov/instructions/i1040se)
+activity without allocating a dollar twice.
+
+For fiduciary ownership, request the reviewed reporting method, owner shares,
+effective dates and type of tax statement available. [Form 1041 instructions](https://www.irs.gov/instructions/i1041)
+distinguish grantor, partial grantor and other reporting. Do not infer ownership
+percentages, entitlement to losses or the need for a K-1 from title alone.
+Keep unresolved treatment outside direct-owner calculations and avoid storing
+legal instruments in the worksheet.
+
+Track [placed-in-service dates, land and building basis](https://www.irs.gov/publications/p527),
+improvements, repairs, prior depreciation, personal-use days and carryovers. Separate active
+participation, material participation, allowed loss and QBI decisions. Review
+[Form 8582](https://www.irs.gov/instructions/i8582) across activities, then
+recheck passive income under [Publication 596, Worksheet 1](https://www.irs.gov/publications/p596)
+and [MO-WFTC](https://dor.mo.gov/forms/MO-WFTC_2026.pdf). A positive bank
+balance cannot establish a taxable profit. Verify target-year editions of
+Publications 527 and 530 and Form 1041 before automating these treatments.
+
+### Independent acceptance examples
+
+- A $960 payout after $40 of fees reconciles to $1,000 of gross receipts in
+  a simple sale. A matching information return adds no further income.
+- Under a standard inventory worksheet, $300 opening plus $900 of allowable
+  additions less $450 closing gives $750 cost of goods sold. Do not deduct
+  the purchases a second time.
+- A $900 loan payment split into $250 principal, $500 interest and $150 escrow
+  reduces cash by $900 once and loan principal by $250. A later tax payment
+  from escrow does not reduce checking again.
+- A change in reporting party, a restated opening balance or a newly allowed
+  loss reopens dependent reviews while preserving the ledger and previous
+  exports. Test owner allocation, reversals, stale drafts and recovery separately.
 
 ## Delivery order
 
@@ -122,6 +225,7 @@ withholding and payments, assumptions and unresolved evidence. A projection may
 not call an entered rental loss allowed without implementing its limitations.
 The first bounded engine is now delivered as `US-MO-2026.1`; see the
 [scope, authorities and independent release cases](../research/2026-10-30-projection-rules.md).
-It consumes separately reviewed allowed rental amounts rather than deciding loss
-limitations. Expansion must repeat this gate; the current estimate is not a return
+It consumes separately reviewed allowed rental amounts. Edition `.3` adds
+[dependent credits and Missouri effects](../reference/tax-preparation.md#dependent-credit-review)
+with [independent examples](../research/2026-12-28-dependents.md#projection-edition-us-mo-20263). Expansion must repeat this gate; the current estimate is not a return
 or an installment/penalty engine.

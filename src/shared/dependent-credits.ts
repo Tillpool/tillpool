@@ -8,6 +8,7 @@ import {
   type HouseholdPlan,
   type SupportSources,
 } from "./household-plan.js";
+import { eicIncomeLimit } from "./earned-income.js";
 import { positive, ratio } from "./tax-projection-rules.js";
 
 // The saved plan determines order. A new plan version invalidates the review.
@@ -97,13 +98,14 @@ export function validChildIdChecks(rows: ClaimRow[], checks: string[]) {
 
 // No support or dependency-claim test for EIC. Screen conservatively, including
 // children the household won't claim and people whose relationship is unknown.
-export function possibleEic(joint: boolean, rows: ClaimRow[], earned: bigint, agi: bigint) {
-  const count = rows.filter(
+export function eicCandidates(rows: ClaimRow[]) {
+  return rows.filter(
     ({ person: d }) =>
       d.relation === "child" || d.relation === "unknown" || d.qualifyingChild === "yes",
-  ).length;
-  const limits = joint ? [26820, 58863, 65899, 70244] : [19540, 51593, 58629, 62974];
-  const limit = BigInt(limits[Math.min(3, count)]!) * 100n;
+  );
+}
+export function possibleEic(joint: boolean, rows: ClaimRow[], earned: bigint, agi: bigint) {
+  const limit = eicIncomeLimit(joint, eicCandidates(rows).length);
   return earned > 0n && earned < limit && agi < limit;
 }
 
@@ -128,6 +130,30 @@ export function dependentCredits(
   return { ...counts, child, other, reduction, available, used, remainder, possibleAdditional };
 }
 
+// Schedule 8812 Part II. The three-child alternative is the net payroll
+// worksheet amount after EIC. Only require it when it could increase the credit.
+export function additionalChildCredit(
+  children: number,
+  limit: bigint | null,
+  earned: bigint | null,
+  payrollAlternative: bigint | null,
+) {
+  const regular = earned === null ? null : ratio(positive(earned - 250000n), 15n, 100n);
+  const needsPayroll = children >= 3 && limit !== null && regular !== null && regular < limit;
+  const alternative = needsPayroll ? payrollAlternative : 0n;
+  const allowance =
+    alternative === null || regular === null ? null : regular > alternative ? regular : alternative;
+  const additional =
+    limit === 0n
+      ? 0n
+      : allowance === null || limit === null
+        ? null
+        : allowance < limit
+          ? allowance
+          : limit;
+  return { additional, needsPayroll, regular };
+}
+
 // A temporary line 27 illustration only. Never post or include this amount in
 // projected liability or payments without resolving Schedule 3-A.
 export function creditIllustration(
@@ -144,22 +170,12 @@ export function creditIllustration(
   const counts = claimCounts(rows, checks);
   if (!counts) return null;
   const credit = dependentCredits(counts, plan.filers === "2", agi, amount(capacity));
-  const limit = credit.possibleAdditional;
-  const earned = amount(earnedIncome);
-  const regular = earned === null ? null : ratio(positive(earned - 250000n), 15n, 100n);
-  const needsPayroll =
-    counts.children >= 3 && limit !== null && regular !== null && regular < limit;
-  const alternative = needsPayroll ? amount(payrollAlternative) : 0n;
-  const allowance =
-    alternative === null || regular === null ? null : regular > alternative ? regular : alternative;
-  const additional =
-    limit === 0n
-      ? 0n
-      : allowance === null || limit === null
-        ? null
-        : allowance < limit
-          ? allowance
-          : limit;
+  const { additional, needsPayroll } = additionalChildCredit(
+    counts.children,
+    credit.possibleAdditional,
+    amount(earnedIncome),
+    amount(payrollAlternative),
+  );
   return {
     ...credit,
     additional,

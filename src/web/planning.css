@@ -70,11 +70,6 @@
 .planning-page button {
   white-space: normal;
 }
-.planning-category-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px 32px;
-}
 .planning-empty {
   padding: 22px 0;
   color: var(--muted);
@@ -142,7 +137,6 @@
   max-width: 100%;
 }
 @media (max-width: 700px) {
-  .planning-category-grid,
   .planning-totals,
   .planning-page .two-col {
     grid-template-columns: minmax(0, 1fr);

@@ -1076,18 +1076,6 @@ function validateTrackedBalances(state: State, entries: Map<string, Entry[]>) {
     }
   }
 }
-export function paycheckContributions(state: State, benefitId: string) {
-  return portfolioData(state)
-    .paychecks.filter((p) => !p.voided)
-    .flatMap((p) => p.contributions.filter((c) => c.benefitId === benefitId))
-    .reduce(
-      (sum, c) => ({
-        employee: sum.employee + parseMoney(c.employee),
-        employer: sum.employer + parseMoney(c.employer),
-      }),
-      { employee: 0n, employer: 0n },
-    );
-}
 // Check only bounded integer input at API boundaries; forecast helpers work in exact cents.
 export function forecastHorizon(value: number) {
   return integer(value, 1, 3660);

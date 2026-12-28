@@ -8,14 +8,10 @@ import {
   transferAccounts,
   TRANSFER_TYPES,
   TRANSFER_LABELS,
-  voidFor,
   type Command,
   type State,
-  type Transfer,
   type TransferType,
 } from "../shared/domain.js";
-import { ImportEvidence } from "./import-evidence.js";
-import { CorrectionDetails } from "./corrections.js";
 import { paymentAccounts } from "../shared/accounts.js";
 import { PageTitle, Field, Icon, today, type Submission } from "./ui.js";
 import { RouteLink } from "./route-link.js";
@@ -460,77 +456,6 @@ export function TransferForm({
           )}
         </aside>
       </div>
-    </>
-  );
-}
-
-export function TransferRow({
-  transfer: t,
-  state,
-  correct,
-}: {
-  transfer: Transfer;
-  state: State;
-  correct: (id: string) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const voided = voidFor(state, t.id),
-    route = transferAccounts(t);
-  return (
-    <>
-      <tr className={`${expanded ? "expanded" : ""} ${voided ? "voided" : ""}`}>
-        <td className="date-cell">{t.date}</td>
-        <th scope="row">
-          <button
-            className="payee-button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {TRANSFER_LABELS[t.type]}
-            <span aria-hidden="true">{expanded ? "−" : "+"}</span>
-          </button>
-          <small>
-            {state.books.find((b) => b.id === t.bookId)?.name}
-            {voided && " · Voided"}
-          </small>
-        </th>
-        <td className="source-cell">{accountLabel(state, route.from)}</td>
-        <td className="source-cell">{accountLabel(state, route.to)}</td>
-        <td className="amount-cell">{money(t.cents)}</td>
-      </tr>
-      {expanded && (
-        <tr className="detail-row">
-          <td colSpan={5}>
-            <div className="transaction-detail">
-              <div>
-                <h3>Transfer details</h3>
-                {t.memo && <p>{t.memo}</p>}
-                <CorrectionDetails state={state} targetId={t.id} correct={correct} />
-                <ImportEvidence state={state} targetId={t.id} />
-              </div>
-              <div className="entry-list">
-                {state.entries
-                  .filter((e) => e.linkId === t.id || e.linkId === voided?.id)
-                  .map((e) => (
-                    <div className="entry" key={e.id}>
-                      <strong>
-                        {state.books.find((b) => b.id === e.bookId)?.name} · {e.date} · {e.kind}
-                      </strong>
-                      {e.postings.map((p) => (
-                        <div key={p.accountId}>
-                          <span>{state.accounts.find((a) => a.id === p.accountId)?.name}</span>
-                          <span>
-                            {p.side} {money(p.cents)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-              </div>
-            </div>
-          </td>
-        </tr>
-      )}
     </>
   );
 }

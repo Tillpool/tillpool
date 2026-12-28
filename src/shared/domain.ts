@@ -1,4 +1,3 @@
-import { CATEGORY_DEFAULTS } from "./category-defaults.js";
 import { refundDueReduction } from "./returns-finance.js";
 import { applyFinance, financeAccounts, financialEvent, validateFinance } from "./finance.js";
 import type { FinanceCommand, FinanceEvent } from "./finance-types.js";
@@ -92,10 +91,7 @@ export const TRANSFER_LABELS: Record<TransferType, string> = {
 };
 export const MAX_RECEIPT_BYTES = 2 * 1024 * 1024;
 export const MAX_STATE_BYTES = 8 * 1024 * 1024;
-export const CATEGORIES = CATEGORY_DEFAULTS["business-expense"];
 export type Category = string;
-export const INCOME_CATEGORIES = CATEGORY_DEFAULTS["business-income"];
-export const INCOME_CHANNELS = CATEGORY_DEFAULTS.channel;
 export type IncomeCategory = string;
 export type IncomeChannel = string;
 export type BookId = string;

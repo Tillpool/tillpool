@@ -8,7 +8,7 @@
   color: var(--ink);
 }
 .portfolio-page summary:focus-visible {
-  outline: 2px solid var(--teal, var(--ink));
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 .portfolio-form {
@@ -55,7 +55,7 @@
   margin: 20px 0;
 }
 .portfolio-negative {
-  color: var(--danger, #9c2f2f);
+  color: #9c2f2f;
   font-weight: 700;
 }
 .portfolio-page .table-wrap {

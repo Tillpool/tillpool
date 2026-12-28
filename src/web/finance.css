@@ -65,14 +65,3 @@
     padding: 16px;
   }
 }
-.workflow-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  margin-block: 20px;
-}
-.workflow-links a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}

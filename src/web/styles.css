@@ -211,9 +211,6 @@ p {
   flex-wrap: wrap;
   gap: 10px;
 }
-.income-amount {
-  color: #286b53;
-}
 .income-guidance {
   font-size: 11px;
   border-left: 2px solid #e3ac55;
@@ -229,11 +226,6 @@ p {
 }
 .auth-dialog > .text-button {
   margin-top: 17px;
-}
-.ledger-totals .ledger-period {
-  margin-left: auto;
-  font: 10px var(--mono);
-  letter-spacing: 0.8px;
 }
 .ledger-section {
   --section-inset: 17px;
@@ -309,38 +301,8 @@ td small {
   font: 10px var(--sans);
   margin-top: 5px;
 }
-.balances-table th:first-child {
-  width: 37%;
-}
-.balances-table thead th:not(:first-child),
 .transactions-table thead th:nth-child(n + 4) {
   text-align: right;
-}
-.balances-table tbody th {
-  font-weight: 600;
-  font-size: 12px;
-}
-.balances-table tbody th small {
-  margin-left: 14px;
-  font-weight: 400;
-}
-.book-indicator {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  background: #60778b;
-  border-radius: 1px;
-  vertical-align: middle;
-  margin-right: 8px;
-}
-.book-indicator.business-a {
-  background: var(--accent);
-}
-.book-indicator.business-b {
-  background: #c17526;
-}
-.book-indicator.household {
-  background: #368a78;
 }
 .transactions-table .date-cell {
   text-align: left;
@@ -376,9 +338,6 @@ td small {
   text-align: left;
   font: 11px var(--sans);
 }
-.transfers-table thead th:nth-child(4) {
-  text-align: left;
-}
 .account-editor,
 .reconcile-inputs {
   max-width: 760px;
@@ -387,20 +346,11 @@ td small {
 .account-editor h2 {
   margin-bottom: 20px;
 }
-.accounts-table {
-  min-width: 950px;
-}
-.accounts-table .numeric-cell {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.accounts-table .source-cell,
 .reconciliation-table .source-cell,
 .statement-history .source-cell {
   text-align: left;
   font: 11px var(--sans);
 }
-.accounts-table .date-cell,
 .reconciliation-table .date-cell {
   text-align: left;
   font-size: 11px;
@@ -484,17 +434,8 @@ td small {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.amount-owed {
-  background: #fff1db;
-  color: #8d5a1f;
-  padding: 4px 6px;
-  border-radius: 8px;
-}
 .transactions-table tbody tr:hover {
   background: var(--surface-soft);
-}
-.transactions-table tr.expanded {
-  background: var(--wash);
 }
 .transactions-table .detail-row:hover {
   background: var(--surface-soft);
@@ -504,14 +445,6 @@ td small {
   text-align: left;
   white-space: normal;
   background: var(--surface-soft);
-}
-.transaction-detail {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 30px;
-}
-.transaction-detail p {
-  font: 11px var(--sans);
 }
 .entry-list {
   display: grid;
@@ -662,9 +595,6 @@ td small {
   background: var(--wash);
   border-color: var(--line-strong);
   color: var(--accent);
-}
-.period-presets {
-  margin-top: 18px;
 }
 .field input[type="file"] {
   font-size: 11px;
@@ -876,12 +806,6 @@ footer {
     display: block;
     margin-top: 5px;
   }
-  .transaction-detail {
-    grid-template-columns: 1fr;
-  }
-  .balances-table th:first-child {
-    width: auto;
-  }
 }
 @media (max-width: 720px) {
   .topbar {
@@ -894,9 +818,6 @@ footer {
   .ledger-totals {
     gap: 20px;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .ledger-totals .ledger-period {
-    display: none;
   }
   .ledger-totals strong {
     font-size: 20px;
@@ -1028,16 +949,10 @@ footer {
 .period-filter button {
   min-height: 44px;
 }
-.period-caption {
-  color: var(--muted);
-  font-size: 13px;
-  margin: 0 0 22px;
-}
 .voided > td,
 .voided > th {
   background: #f4f5f6;
 }
-.voided .income-amount,
 .voided > td:nth-child(5) {
   text-decoration: line-through;
 }
@@ -1073,11 +988,6 @@ footer {
 }
 .correction-blockers p {
   margin: 0;
-}
-.repayment-detail {
-  border-top: 1px solid var(--line);
-  margin-top: 16px;
-  padding-top: 4px;
 }
 @media (max-width: 600px) {
   .period-filter {
@@ -1198,7 +1108,7 @@ fieldset {
   padding-bottom: 18px;
   font-size: 13px;
 }
-.table-spacing-roomy :is(.date-cell, .source-cell, .payee-button, .balances-table tbody th) {
+.table-spacing-roomy :is(.date-cell, .source-cell, .payee-button) {
   font-size: 13px;
 }
 .table-spacing-roomy :is(th, td) small {
@@ -1223,20 +1133,6 @@ fieldset {
     grid-template-columns: 1fr;
     gap: 3px;
   }
-}
-
-.household-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
-  padding: 12px 0;
-  margin-bottom: 0;
-  color: var(--ink);
-  font-size: 12px;
-}
-.household-summary strong {
-  font-family: var(--mono);
-  margin-left: 8px;
 }
 
 .import-upload {

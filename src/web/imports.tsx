@@ -249,7 +249,9 @@ export function ImportsPage({
                   <th>{hasDates ? "Rows in range" : "Rows"}</th>
                   <th>Needs review</th>
                   <th>Recorded</th>
-                  <th />
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -920,7 +922,9 @@ function ImportReview({
               <th>Description</th>
               <th>Movement</th>
               <th>Status</th>
-              <th />
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>

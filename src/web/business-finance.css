@@ -83,7 +83,7 @@
   font-weight: 600;
 }
 .business-finance-page summary:focus-visible {
-  outline: 2px solid var(--teal, var(--ink));
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 .business-empty {

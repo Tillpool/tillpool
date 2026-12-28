@@ -1,12 +1,9 @@
-import { CATEGORY_DEFAULTS } from "./category-defaults.js";
 import { categoryNames, workspaceData } from "./workspace.js";
 import type { BookId, Entry, State } from "./domain.js";
 import { paymentAccount } from "./accounts.js";
 import { check, object, id, text, cents, validDate } from "./validation.js";
 import { parseMoney } from "./money.js";
 
-export const HOUSEHOLD_INCOME_CATEGORIES = CATEGORY_DEFAULTS["household-income"];
-export const PERSONAL_EXPENSE_CATEGORIES = CATEGORY_DEFAULTS["personal-expense"];
 export type HouseholdIncomeCategory = string;
 export type PersonalExpenseCategory = string;
 interface HouseholdBase {

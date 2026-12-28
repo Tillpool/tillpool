@@ -7,7 +7,6 @@ import {
   type RecurringPayment,
   type IntakeItem,
 } from "../shared/workspace.js";
-import { ImportEvidence } from "./import-evidence.js";
 import { type HouseholdIncomeCategory } from "../shared/household.js";
 import { useRef, useState, type FormEvent } from "react";
 import {
@@ -17,13 +16,11 @@ import {
   voidFor,
   type BookId,
   type Command,
-  type Income,
   type IncomeCategory,
   type State,
 } from "../shared/domain.js";
-import { fromBase64, makeReceipt } from "../shared/backup.js";
-import { PageTitle, download, Field, SuggestedField, Icon, today, type Submission } from "./ui.js";
-import { CorrectionDetails } from "./corrections.js";
+import { makeReceipt } from "../shared/backup.js";
+import { PageTitle, Field, SuggestedField, Icon, today, type Submission } from "./ui.js";
 import { paymentAccounts } from "../shared/accounts.js";
 import { accountLabel } from "./transfers.js";
 
@@ -600,108 +597,6 @@ export function IncomeForm({
           </p>
         </aside>
       </div>
-    </>
-  );
-}
-
-export function IncomeRow({
-  income,
-  state,
-  correct,
-}: {
-  income: Income;
-  state: State;
-  correct: (id: string) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const voided = voidFor(state, income.id);
-  const business = state.books.find((b) => b.id === income.bookId);
-  return (
-    <>
-      <tr className={`${expanded ? "expanded" : ""} ${voided ? "voided" : ""}`}>
-        <td className="date-cell">{income.date}</td>
-        <th scope="row">
-          <button
-            className="payee-button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {income.payer}
-            <span aria-hidden="true">{expanded ? "−" : "+"}</span>
-          </button>
-          <small>
-            <span className={`book-indicator ${income.bookId}`} />
-            {business?.name} · {income.category}
-            {voided && " · Voided"}
-          </small>
-        </th>
-        <td className="source-cell">
-          {state.accounts.find((a) => a.id === income.destinationAccountId)?.name}
-          <small>{income.channel}</small>
-        </td>
-        <td className="income-amount">{money(income.grossCents)}</td>
-        <td>
-          {money(income.feesCents)}
-          <small>withheld fees</small>
-        </td>
-        <td>—</td>
-        <td />
-      </tr>
-      {expanded && (
-        <tr className="detail-row">
-          <td colSpan={7}>
-            <div className="transaction-detail">
-              <div>
-                <h3>Income details</h3>
-                <p>
-                  Gross {money(income.grossCents)} · Fees {money(income.feesCents)} · Net deposit{" "}
-                  {money(income.netCents)}
-                </p>
-                {income.reference && <p>Reference: {income.reference}</p>}
-                {income.memo && <p>{income.memo}</p>}
-                <CorrectionDetails state={state} targetId={income.id} correct={correct} />
-                <ImportEvidence state={state} targetId={income.id} />
-                {income.receiptIds.length === 0 && <p>No evidence attached.</p>}
-                {income.receiptIds.map((id) => {
-                  const r = state.receipts.find((r) => r.id === id);
-                  return (
-                    r && (
-                      <button
-                        className="secondary small"
-                        key={id}
-                        onClick={() =>
-                          download(fromBase64(r.data), r.name, "application/octet-stream")
-                        }
-                      >
-                        Download evidence · {r.name}
-                      </button>
-                    )
-                  );
-                })}
-              </div>
-              <div className="entry-list">
-                {state.entries
-                  .filter((e) => e.linkId === income.id || e.linkId === voided?.id)
-                  .map((e) => (
-                    <div className="entry" key={e.id}>
-                      <strong>
-                        {business?.name} · {e.date} · {e.kind}
-                      </strong>
-                      {e.postings.map((p, i) => (
-                        <div key={i}>
-                          <span>{state.accounts.find((a) => a.id === p.accountId)?.name}</span>
-                          <span>
-                            {p.side} {money(p.cents)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-              </div>
-            </div>
-          </td>
-        </tr>
-      )}
     </>
   );
 }

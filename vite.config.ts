@@ -77,6 +77,11 @@ export default defineConfig(({ command, mode }) => {
       emptyOutDir: true,
       target: "es2022",
     },
-    server: { host: "127.0.0.1" },
+    server: {
+      host: "127.0.0.1",
+      // The dev server can sit behind a proxy. Serve app sources only, so private notes,
+      // databases and generated bundles in the checkout stay unreachable.
+      fs: { allow: ["index.html", "src", "assets", "node_modules"] },
+    },
   };
 });

@@ -53,8 +53,11 @@ selected files and competing workloads the same; timings depend on the machine.
 
 The build
 produces the service and self-contained browser bundles; both share the financial
-core. `npm run dev` starts browser mode on loopback. To exercise server workflows,
-build first and run a separate instance with private disposable data:
+core. `npm run dev` starts browser mode on loopback. The dev server can read only
+`index.html`, `src/`, `assets/` and `node_modules/`; extend `server.fs.allow` in
+[vite.config.ts](vite.config.ts) if the app needs another source directory. It has no
+offline worker or OCR files, so check those with a built edition. To exercise server
+workflows, build first and run a separate instance with private disposable data:
 
 ```sh
 npm start -- --host 127.0.0.1 --port 3001 --data /tmp/tillpool-review-UNIQUE --session-cookie tillpool_review

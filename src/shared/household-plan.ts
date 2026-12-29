@@ -36,6 +36,7 @@ export const frequencies = { monthly: 12, semimonthly: 24, biweekly: 26, weekly:
 export const plans = {
   employer: "Employer",
   marketplace: "Marketplace",
+  individual: "Private medical or dental plan",
   medicare: "Medicare",
   medicaid: "Medicaid / CHIP",
   other: "Other or uninsured",

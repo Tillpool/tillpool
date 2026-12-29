@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { taxRows, type TaxYear } from "../shared/tax-finance.js";
 import { workspaceData } from "../shared/workspace.js";
+import { DeductionResults, HealthReview } from "./projection-deductions.js";
+import { trustSummary } from "../shared/trust-rentals.js";
+import type { HealthChoice } from "../shared/self-employed-health.js";
 import { AnnualCreditReview, CreditResults } from "./annual-credit-review.js";
 import { decimal, money, parseMoney, parseSignedMoney } from "../shared/money.js";
 import { PROJECTION_RULES } from "../shared/tax-projection-rules.js";
@@ -21,6 +24,7 @@ import { External } from "./plan-fields.js";
 
 type Draft = {
   value: TaxProjectionReview;
+  health: HealthChoice[];
   premiums: string[];
   amounts: Record<string, { allowed: string; qbi: string }>;
 };
@@ -182,6 +186,7 @@ export function TaxProjectionPanel({
     };
     setDraft({
       value,
+      health: review?.contextVersion === value.contextVersion ? (review.health ?? []) : [],
       premiums: year.personIds.map((_, i) =>
         review?.moPremiumsCents?.[i] !== undefined && review.contextVersion === value.contextVersion
           ? decimal(review.moPremiumsCents[i]!)
@@ -264,6 +269,7 @@ export function TaxProjectionPanel({
                 );
               const value = {
                 ...draft.value,
+                ...(draft.health.length ? { health: draft.health } : {}),
                 ...(premiums.some(Boolean)
                   ? { moPremiumsCents: premiums.map((s) => parseMoney(s).toString()) }
                   : {}),
@@ -327,6 +333,26 @@ export function TaxProjectionPanel({
                 editPremiums={(premiums) => setDraft({ ...draft, premiums })}
               />
             </fieldset>
+          )}
+          {!changedContext && year.year === 2026 && (
+            <HealthReview
+              busy={busy}
+              plan={household.plan}
+              activities={activities}
+              choices={draft.health}
+              change={(health) =>
+                setDraft({
+                  ...draft,
+                  health,
+                  value: {
+                    ...draft.value,
+                    checks: draft.value.checks.filter(
+                      (c) => !["health-scope", "missouri-scope"].includes(c),
+                    ),
+                  },
+                })
+              }
+            />
           )}
           {year.filingStatus === "head-of-household" && (
             <p>
@@ -400,6 +426,20 @@ export function TaxProjectionPanel({
                 </label>
                 {source.kind === "rental" && (
                   <>
+                    {source.trust && (
+                      <p>
+                        <strong>
+                          {trustSummary(
+                            source.trust,
+                            (id) => people.find((p) => p.id === id)?.name ?? id,
+                          )}
+                        </strong>
+                        .{" "}
+                        {source.trust.method === "beneficiary"
+                          ? "Use this beneficiary’s reviewed box 7 rental amount only."
+                          : "Enter the full property's amounts once, before the owner split."}
+                      </p>
+                    )}
                     <p>
                       Enter allowed Schedule E income/loss and eligible QBI from a separate reviewed
                       worksheet. These amounts can differ from before-limit workpapers because of
@@ -521,6 +561,7 @@ export function TaxProjectionPanel({
                   </div>
                 ))}
               </dl>
+              <DeductionResults result={result} />
               <CreditResults result={result} />
               <CreditEffect result={result} />
               <details>
@@ -532,6 +573,7 @@ export function TaxProjectionPanel({
                       ["standardDeductionCents", "Standard deduction"],
                       ["selfEmploymentTaxCents", "Self-employment tax"],
                       ["halfSeDeductionCents", "Half-SE adjustment"],
+                      ["healthDeductionCents", "Self-employed health insurance"],
                       ["qbiDeductionCents", "Qualified business income deduction"],
                       ["federalTaxableCents", "Federal taxable income"],
                       ["federalIncomeTaxBeforeCreditsCents", "Federal tax on taxable income"],

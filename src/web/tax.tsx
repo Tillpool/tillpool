@@ -181,16 +181,22 @@ function specs(editor: Editor, state: State): Spec[] {
         label: "Ownership and reporting treatment",
         type: "textarea",
         optional: true,
-        hint: a.trust
-          ? "Summarize reporting evidence and allocation. Omit names, identifying numbers and legal documents."
-          : "Record the actual ownership and reporting treatment. No election is made here.",
+        hint:
+          a.classification === "trust-property"
+            ? "Summarize reporting evidence and allocation. Omit names, identifying numbers and legal documents."
+            : "Record the actual ownership and reporting treatment. No election is made here.",
       },
       {
         key: "location",
         label: a.kind === "rental" ? "Property address, city and state" : "Business location",
         optional: true,
       },
-      ...(a.kind === "rental"
+      ...(a.kind === "rental" &&
+      !(
+        a.classification === "trust-property" &&
+        a.trust?.method === "beneficiary" &&
+        !Number(a.personalDays)
+      )
         ? [
             {
               key: "availableDate",
@@ -296,7 +302,10 @@ function specs(editor: Editor, state: State): Spec[] {
       key: "amountCents",
       label: "Amount to include (USD)",
       type: "money",
-      hint: "Use negative amounts for returns or reductions. This records a preparation amount; it does not calculate deductibility.",
+      hint:
+        w.line === "trust-k1-rent"
+          ? "Use the signed net real estate amount for this activity from box 7. Enter a loss with a minus sign. Omit cash distributions."
+          : "Use negative amounts for returns or reductions. This records a preparation amount; it does not calculate deductibility.",
     },
     {
       key: "status",
@@ -1592,7 +1601,10 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
               </div>
               {activity.trust && (
                 <p className="planning-note">
-                  {trustSummary(activity.trust)}
+                  {trustSummary(
+                    activity.trust,
+                    (id) => workspaceData(state).people.find((p) => p.id === id)?.name ?? id,
+                  )}
                   {activity.trust.method === "beneficiary" &&
                     " · Report the beneficiary amount only."}
                 </p>

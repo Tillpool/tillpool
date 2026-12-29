@@ -44,7 +44,7 @@ const controls = `data:text/javascript,${encodeURIComponent(`
     TaxReviewReport = control("TaxReviewReport"),
     RouteLink = control("RouteLink"), TaxSecretary = control("TaxSecretary"),
     TaxWagesPanel = control("TaxWagesPanel"), TaxPackagePanel = control("TaxPackagePanel"),
-    TaxProjectionPanel = control("TaxProjectionPanel"),
+    TaxProjectionPanel = control("TaxProjectionPanel"), TrustFields = control("TrustFields"),
     ImportEvidence = control("ImportEvidence"), CorrectionDetails = control("CorrectionDetails"),
     InvoiceDocumentTools = control("InvoiceDocumentTools"), InvoiceItemComposer = control("InvoiceItemComposer"), GoalProgress = control("GoalProgress"), CashPlanning = control("CashPlanning"), DebtPayoff = control("DebtPayoff"), MonthlyInsights = control("MonthlyInsights"), PaychecksPanel = control("PaychecksPanel"), PeriodFilter = control("PeriodFilter");
   export const CompleteRecoveryPanel = control("CompleteRecoveryPanel"),

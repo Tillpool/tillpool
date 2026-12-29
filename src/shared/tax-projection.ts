@@ -9,7 +9,14 @@ import {
 } from "./dependent-credits.js";
 import { refundablePortion, workingFamilyCredit } from "./earned-income.js";
 import { marketplacePeriods } from "./marketplace.js";
-import { projectEic, reconcilePremiums, validCreditChoices } from "./projection-credits.js";
+import {
+  healthPeriods,
+  projectHealth,
+  validateHealth,
+  type HealthChoice,
+} from "./self-employed-health.js";
+import { rentalShares, trustIssues } from "./trust-rentals.js";
+import { projectEic, validCreditChoices } from "./projection-credits.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { transactionRecords } from "./transactions.js";
 import type { State } from "./domain.js";
@@ -50,12 +57,12 @@ export const PROJECTION_CHECKS = [
   {
     id: "standard-deduction",
     label:
-      "Each filer is age 25–64, not blind and not another person's dependent. We use the standard deduction, with no other adjustments or deductions (including IRA/SEP, self-employed health insurance, tips, overtime, car interest or cash charity).",
+      "Each filer is age 25–64, not blind and not another person's dependent. We use the standard deduction, with no adjustments or deductions beyond those modeled here (including no IRA/SEP, tips, overtime, car interest or cash charity deductions).",
   },
   {
     id: "ordinary-tax",
     label:
-      "All dependents and potential earned income credit children are listed in the annual plan, or there are none. I marked potential earned income credit children as children even when unclaimed. All Marketplace policies are recorded. No other credits, care benefits, investments outside these activities, other income, AMT preferences, foreign exclusions or taxes, recapture, carryforwards or special taxes apply.",
+      "All dependents and potential earned income credit children are listed in the annual plan, or there are none. I marked potential earned income credit children as children even when unclaimed. All Marketplace policies and potential self-employed health deductions are recorded. No other credits, care benefits, investments outside these activities, other income, AMT preferences, foreign exclusions or taxes, recapture, carryforwards or special taxes apply.",
   },
   {
     id: "business-scope",
@@ -68,7 +75,11 @@ export const PROJECTION_CHECKS = [
       "All reported income is Missouri-source, full-year resident income. I reviewed qualified health premiums for MO-A line 13. Blank means none apply. No other Missouri adjustments, credits or other-state allocation apply. Local earnings taxes are outside this federal/state projection.",
   },
 ] as const;
-export function projectionHousehold(state: State, year: TaxYear) {
+export function projectionHousehold(
+  state: State,
+  year: TaxYear,
+  activities: TaxActivity[] = taxRows(state, "tax-activity").filter((a) => a.yearId === year.id),
+) {
   const plan = currentPlan(state, year.year)?.plan;
   const sources = plan?.people.some((d) => !d.archived && d.costs.length)
     ? supportSources(state, year.year)
@@ -76,11 +87,23 @@ export function projectionHousehold(state: State, year: TaxYear) {
   const rows = claimRows(plan, sources);
   const claims = rows.filter((r) => r.person.claim === "yes");
   const checks: { id: string; label: string }[] = [...PROJECTION_CHECKS];
+  if (activities.some((a) => a.trust))
+    checks.push({
+      id: "trust-reporting",
+      label:
+        "I confirmed domestic trust reporting and full-year ownership. Each owner reports the documented share of both allowed rent and QBI. Each beneficiary item uses only that person's K-1 rental detail. I checked loss limits, other statements and Missouri adjustments separately.",
+    });
+  if (activities.some((a) => a.kind === "business") && healthPeriods(plan).length)
+    checks.push({
+      id: "health-scope",
+      label:
+        "I reviewed all health periods and employer offers. Each selected plan was established under the chosen business for those months and covers eligible people only. Premiums were fully paid, after tax and unreimbursed except Marketplace advances. No duplicate Schedule C or Missouri deduction, long-term care, special allocation or income-sensitive loss adjustment applies. Unassigned periods have no deduction.",
+    });
   if (marketplacePeriods(plan).length) {
     checks.push({
       id: "marketplace-scope",
       label:
-        "I checked all Form 1095-A months, payments, corrected benchmarks, tax family, employer offers and other coverage. Each period has one eligibility result. No shared allocations, special exceptions, marriage alternative or self-employed health deduction coordination applies.",
+        "I checked all Form 1095-A months, payments, corrected benchmarks, tax family, employer offers and other coverage. Each period has one eligibility result. No shared allocations, special exceptions or marriage alternative apply.",
     });
   }
   if (rows.length) {
@@ -154,6 +177,7 @@ export interface TaxProjectionReview {
   recordedAt: string;
   checks: string[];
   activities: ProjectionActivity[];
+  health?: HealthChoice[];
   moPremiumsCents?: string[];
   notes: string;
 }
@@ -247,6 +271,7 @@ export const module: FinanceModule = {
         "recordedAt",
         "checks",
         "activities",
+        ...(Object.hasOwn(event.value, "health") ? ["health"] : []),
         ...(Object.hasOwn(event.value, "moPremiumsCents") ? ["moPremiumsCents"] : []),
         "notes",
       ],
@@ -276,7 +301,13 @@ export const module: FinanceModule = {
       "Edit the existing projection review for this year.",
     );
     check(
-      ["US-MO-2026.1", "US-MO-2026.2", "US-MO-2026.3", PROJECTION_RULES.id].includes(v.ruleVersion),
+      [
+        "US-MO-2026.1",
+        "US-MO-2026.2",
+        "US-MO-2026.3",
+        "US-MO-2026.4",
+        PROJECTION_RULES.id,
+      ].includes(v.ruleVersion),
       "Review the installed projection rules before saving.",
     );
     check(
@@ -292,14 +323,24 @@ export const module: FinanceModule = {
         : taxRows(state, "tax-activity")
     ).filter((a) => a.yearId === v.yearId);
     const current = v.ruleVersion === PROJECTION_RULES.id;
+    const creditsVersion = current || v.ruleVersion === "US-MO-2026.4";
     const scope =
-      current || v.ruleVersion === "US-MO-2026.3" ? projectionHousehold(state, year) : null;
+      creditsVersion || v.ruleVersion === "US-MO-2026.3"
+        ? projectionHousehold(state, year, activities)
+        : null;
+    if (Object.hasOwn(v, "health")) {
+      check(current, "Use current projection rules for self-employed health coverage.");
+      validateHealth(v.health!, scope!.plan, activities);
+    }
     const checks = (scope?.checks ?? PROJECTION_CHECKS).filter(
-      (c) => current || c.id !== "marketplace-scope",
+      (c) =>
+        current ||
+        (!["trust-reporting", "health-scope"].includes(c.id) &&
+          (creditsVersion || c.id !== "marketplace-scope")),
     );
     if (Object.hasOwn(v, "moPremiumsCents")) {
       check(
-        current &&
+        creditsVersion &&
           Array.isArray(v.moPremiumsCents) &&
           v.moPremiumsCents.length === year.personIds.length,
         "Review Missouri health premiums for each filer.",
@@ -314,7 +355,7 @@ export const module: FinanceModule = {
     );
     const extra = v.checks.filter((c) => !checks.some((s) => s.id === c));
     check(
-      current
+      creditsVersion
         ? validCreditChoices(
             scope!.rows,
             scope!.plan,
@@ -370,7 +411,11 @@ export function taxProjection(
   const add = (condition: unknown, message: string) => {
     if (condition) issues.push(message);
   };
-  const { plan, rows, checks, hasHomeCandidate } = projectionHousehold(state, year);
+  const { plan, rows, checks, hasHomeCandidate } = projectionHousehold(
+    state,
+    year,
+    snapshot.activities,
+  );
   if (plan) {
     add(
       (rows.length || plan.filers || marketplacePeriods(plan).length) &&
@@ -380,10 +425,8 @@ export function taxProjection(
   }
   const joint = year.filingStatus === "joint";
   const head = year.filingStatus === "head-of-household";
-  const currentChecks =
-    review?.ruleVersion === PROJECTION_RULES.id && review.contextVersion === context
-      ? review.checks
-      : [];
+  const current = review?.ruleVersion === PROJECTION_RULES.id && review.contextVersion === context;
+  const currentChecks = current ? review.checks : [];
   const counts = claimCounts(rows, currentChecks);
   const unresolvedClaims = rows.some((r) => r.problems.length);
   add(
@@ -434,6 +477,21 @@ export function taxProjection(
       `Wage statement ${w.statementReference}: additional Medicare withholding needs separate treatment.`,
     );
   }
+  const businesses: { activityId: string; personId: string; profit: bigint; active: boolean }[] =
+    [];
+  const rentals = snapshot.activities
+    .filter((a) => a.kind === "rental")
+    .flatMap((a) => {
+      const input = review?.activities.find((r) => r.activityId === a.id);
+      const allowed = BigInt(input?.allowedRentalCents ?? "0");
+      const qbi = BigInt(input?.rentalQbiCents ?? "0");
+      return rentalShares(a, allowed, qbi).map((share) => ({
+        ...share,
+        activityId: a.id,
+        active: !!input?.materiallyParticipates,
+        trust: !!a.trust,
+      }));
+    });
   const members = year.personIds.map((personId) => {
     const memberWages = wages.filter((w) => w.personId === personId);
     const wageSum = (
@@ -448,6 +506,11 @@ export function taxProjection(
       rental = 0n,
       rentalQbi = 0n,
       activeRentalQbi = 0n;
+    for (const share of rentals.filter((r) => r.personId === personId)) {
+      rental += share.allowed;
+      rentalQbi += share.qbi;
+      if (share.active) activeRentalQbi += share.qbi;
+    }
     for (const a of snapshot.activities.filter((a) => a.personId === personId)) {
       const activityLines = snapshot.lines.filter((w) => w.activityId === a.id);
       let income = 0n,
@@ -475,7 +538,7 @@ export function taxProjection(
         a.archived,
         `${a.name}: archived activities require separate treatment; no amounts are silently omitted.`,
       );
-      add(!a.ownership.trim(), `${a.name}: document individual ownership.`);
+      add(!a.ownership.trim(), `${a.name}: document ownership and reporting.`);
       if (a.kind === "business") {
         add(
           !["sole-proprietor", "single-member-llc"].includes(a.classification),
@@ -489,21 +552,37 @@ export function taxProjection(
           report.lines.some((l) => l.status !== "excluded" && l.line === "business-costs"),
           `${a.name}: classify general business expenses before projecting.`,
         );
+        businesses.push({
+          activityId: a.id,
+          personId,
+          profit: report.net,
+          active: !!input?.materiallyParticipates,
+        });
         profit += report.net;
         if (input?.materiallyParticipates) activeProfit += report.net;
       } else {
-        add(
-          a.classification !== "direct-property" ||
-            a.personalDays !== 0 ||
-            a.rentalDays === null ||
-            !a.availableDate ||
-            !a.location ||
-            a.priorDepreciationCents === null ||
-            a.suspendedLossCents === null,
-          `${a.name}: only reviewed directly owned rentals without personal use are supported; complete property and loss history.`,
-        );
+        issues.push(...trustIssues(a, year.year));
         const allowed = BigInt(input?.allowedRentalCents ?? "0"),
           qbi = BigInt(input?.rentalQbiCents ?? "0");
+        if (a.trust?.method === "beneficiary") {
+          add(
+            !!a.personalDays || allowed > positive(report.net) || allowed < -positive(-report.net),
+            a.name +
+              ": use only the reviewed share of the box 7 amount. Personal use or additional losses need separate review.",
+          );
+        } else {
+          add(
+            !["direct-property", "trust-property"].includes(a.classification) ||
+              a.personalDays !== 0 ||
+              a.rentalDays === null ||
+              !a.availableDate ||
+              !a.location ||
+              a.priorDepreciationCents === null ||
+              a.suspendedLossCents === null,
+            a.name +
+              ": complete property and loss history for a direct or grantor rental without personal use.",
+          );
+        }
         add(
           qbi < 0n,
           `${a.name}: negative rental QBI and carryforwards require separate treatment.`,
@@ -512,9 +591,6 @@ export function taxProjection(
           qbi > positive(allowed),
           `${a.name}: rental QBI exceeds allowed positive rental income; review separate adjustments.`,
         );
-        rental += allowed;
-        rentalQbi += qbi;
-        if (input?.materiallyParticipates) activeRentalQbi += qbi;
       }
     }
     const se = selfEmploymentTax(profit, wageSum("socialSecurityWagesCents"));
@@ -525,12 +601,9 @@ export function taxProjection(
     // Allocate the half-SE adjustment proportionally when material participation differs across trades.
     const activeDeduction = profit > 0n ? ratio(se.deduction, activeProfit, profit) : 0n;
     const agi = wageSum("federalWagesCents") + profit + rental - se.deduction;
-    add(
-      agi < 0n,
-      `${personId}: negative member AGI and spouse allocation need separate treatment.`,
-    );
     return {
       personId,
+      health: 0n,
       wages: wageSum("federalWagesCents"),
       medicareWages: wageSum("medicareWagesCents"),
       profit,
@@ -543,6 +616,28 @@ export function taxProjection(
       moBusinessSubtraction: wholeDollars(ratio(positive(profit), 1n, 5n)),
     };
   });
+  const { premium, detail: healthInsurance } = projectHealth(
+    plan,
+    current ? (review.health ?? []) : [],
+    businesses,
+    members,
+    currentChecks,
+    issues,
+  );
+  for (const member of members) {
+    for (const trade of healthInsurance?.trades ?? []) {
+      if (member.personId !== trade.personId) continue;
+      const deduction = BigInt(trade.deductionCents);
+      member.health += deduction;
+      member.agi -= deduction;
+      member.qbi -= deduction;
+      if (trade.active) member.activeQbi -= deduction;
+    }
+    add(
+      member.agi < 0n,
+      member.personId + ": negative member AGI and spouse allocation need separate treatment.",
+    );
+  }
   const sum = (f: (m: (typeof members)[number]) => bigint) =>
     members.reduce((n, m) => n + f(m), 0n);
   const agi = sum((m) => m.agi),
@@ -564,7 +659,6 @@ export function taxProjection(
     "Potential Net Investment Income Tax on rental income requires separate treatment.",
   );
   const earned = sum((m) => m.wages + m.profit - m.se.deduction);
-  const premium = reconcilePremiums(plan, year.personIds, agi, currentChecks, issues);
   const repayment = BigInt(premium?.repaymentCents ?? "0");
   const netPremium = BigInt(premium?.netCreditCents ?? "0");
   const eic = projectEic(
@@ -706,6 +800,7 @@ export function taxProjection(
     agiCents: agi.toString(),
     standardDeductionCents: standard.toString(),
     selfEmploymentTaxCents: seTax.toString(),
+    healthDeductionCents: sum((m) => m.health).toString(),
     halfSeDeductionCents: sum((m) => m.se.deduction).toString(),
     qbiCents: qbi.toString(),
     activeQbiCents: activeQbi.toString(),
@@ -760,6 +855,17 @@ export function taxProjection(
     // No partial liability or balances escape when any unsupported or unresolved input exists.
     totals: issues.length ? null : totals,
     marketplace: issues.length ? null : premium,
+    healthInsurance: issues.length ? null : healthInsurance,
+    trustAllocations: issues.length
+      ? []
+      : rentals
+          .filter((r) => r.trust)
+          .map((r) => ({
+            activityId: r.activityId,
+            personId: r.personId,
+            allowedRentalCents: r.allowed.toString(),
+            rentalQbiCents: r.qbi.toString(),
+          })),
     refundable: issues.length
       ? null
       : {
@@ -803,6 +909,7 @@ export function taxProjection(
           seSocialSecurityCents: m.se.socialSecurity.toString(),
           seMedicareCents: m.se.medicare.toString(),
           seTaxCents: m.se.total.toString(),
+          healthDeductionCents: m.health.toString(),
           halfSeDeductionCents: m.se.deduction.toString(),
         })),
     missouriMembers: issues.length ? [] : moMembers,

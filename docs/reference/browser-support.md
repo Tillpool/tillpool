@@ -344,6 +344,15 @@ planner. It changes claims temporarily, checks refundable caps and reset,
 then verifies a missing ID choice blocks the annual estimate. It checks the
 $2,681 combined reduction after confirmation, narrow and wide layouts, reload,
 and omission of planner aliases and support amounts from the annual archive.
+
+The trust and health scenario changes a direct property to a grantor rental,
+rejects an invalid share, refreshes the changed workpaper and reviews the
+owner allocation. A declined subsidized offer excludes three months from
+Form 7206. Nine months at $410 with no allowed premium credit give a $3,690
+deduction. The test checks the annual archive, repayment, privacy and reload,
+then adds a negative beneficiary K-1 item and checks that the projection
+needs fresh review.
+
 See the [testing matrix](testing-matrix.md) for current engine evidence.
 
 October 30 projection evidence, Chromium 156.0.8078.4 and Playwright Firefox 157.0:

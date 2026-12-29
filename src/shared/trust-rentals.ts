@@ -88,12 +88,14 @@ export function trustIssues(a: TaxActivity, year: number) {
   return problems.map((p) => a.name + ": " + p);
 }
 
-export function trustSummary(t: TrustReporting) {
+export function trustSummary(t: TrustReporting, name: (id: string) => string = (id) => id) {
   const split = t.share
     ? " · Primary owner " +
       t.share +
       "%" +
-      (t.secondId ? " · " + t.secondId + " " + decimal(10000n - parseMoney(t.share)) + "%" : "")
+      (t.secondId
+        ? " · " + name(t.secondId) + " " + decimal(10000n - parseMoney(t.share)) + "%"
+        : "")
     : "";
   return (
     trustMethods[t.method] +

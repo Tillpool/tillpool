@@ -148,11 +148,15 @@ The [calculation checks](../research/2026-12-28-annual-credits.md) cover the
 published EIC table, Form 8962 percentages and both reconciliation directions.
 Recheck draft materials when final forms are published.
 
+Edition `US-MO-2026.5` adds [Form 7206 coordination and reviewed trust rental allocations](../research/2026-12-28-trust-rentals-and-health.md).
+Employer eligibility, paid premiums and the business earnings limit are separate
+from Marketplace eligibility. The annual estimate uses the resulting AGI.
+
 ### 4. Remaining review cases
 
 | Priority | Add | Required before showing totals |
 | --- | --- | --- |
-| 1 | Wider insurance coverage | Verify Form 7206 and Publication 974 coordination, split policies, changes in family coverage and exceptions below the poverty line. |
+| 1 | Wider insurance coverage | Verify split policies, changes within a policy, long-term care, income-sensitive losses and exceptions below the poverty line. |
 | 2 | Wider investment and refundable credit coverage | Separate additional income types and resolve the [Missouri guidance questions](../research/2026-12-28-dependents.md#missouri-decisions) where the ordinary calculation is insufficient. |
 | 3 | Work-related child and adult care | Form 2441, provider exclusions, eligible service dates, each spouse's earnings, benefit exclusion, W-2 box 10, taxable excess, prior-year costs and reimbursement checks. Compare employer plan scenarios only with confirmed plan terms. |
 | 4 | Missouri Shared Care, foster care, adoption, 529 and ABLE | Add separate worksheets with current forms, certifications, limits, recapture and ordering as applicable. Keep unsupported interactions with federal education, medical, adoption or insurance credits in review. |

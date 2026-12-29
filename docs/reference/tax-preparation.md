@@ -61,6 +61,38 @@ shows a warning and does not select a different property or offer a Secretary
 review with a broader scope. Select an available activity or use **Show this
 year's preparation** to leave the unavailable scope explicitly.
 
+### Trust-owned rentals
+
+Under **Businesses & rentals**, add a rental or edit its activity. Select
+**Trust-owned rental** and the reporting member. Review the tax records for
+the reporting method, statement type and effective dates within this year.
+Use an alias and summarize the evidence without copying trust instruments
+or tax identification numbers. Editing an existing activity requires a fresh
+review of its tax entries.
+
+- **Grantor**. Confirm the owner statement or records under optional reporting.
+  Record the entire property's cash and tax entries once. Enter the primary
+  reporter's share up to two decimal places. Enter 100 for one tax owner.
+  On joint profiles the other filer receives the remainder. Enter full-property
+  allowed Schedule E income or loss and qualifying business income (QBI) in
+  the projection. Both use the same percentages. The estimate shows the
+  allocated amounts for each owner.
+- **Beneficiary K-1**. Select the beneficiary. Use one activity per rental
+  item and **Add K-1 rental item** to record the signed box 7 amount on
+  Schedule K-1 (Form 1041). Use the separate statement detail. This amount
+  is already allocated. Omit cash distributions and the property's underlying
+  rents, costs and depreciation. Use the separately reviewed allowed share
+  and documented QBI for the estimate. Check Schedule E Part III.
+- **Unresolved, part grantor or trust reports income**. Retain workpapers
+  for handoff. No household estimate is available until the treatment is
+  resolved. Mixed treatment, changes during the year and ownership outside
+  the filing unit need separate review. Tillpool does not prepare federal
+  or Missouri fiduciary returns.
+
+Exclude existing entries before changing between property and beneficiary
+reporting. Review the retained history for duplicate activities. The title
+and mortgage alone do not determine who reports income or can deduct a loss.
+
 ## Workpapers and source allocation
 
 **Add income or expense** opens a tax preparation entry. **What should I enter?**
@@ -356,13 +388,13 @@ before using an estimate. Keep actual annual statement records accurate.
 
 Each activity needs treatment/source notes and an explicit material-participation
 choice. Ordinary long-term rental income is separate from SE income. Rentals
-need complete property history and separately reviewed **allowed income/loss and
+need property history (except beneficiary items) and separately reviewed **allowed income/loss and
 eligible rental QBI**, with worksheet sources and explanations. Unknown is not
 zero. The app does not determine rental loss allowances, depreciation or QBI
 eligibility. Before-limit workpaper net remains visible separately in the source
 snapshot. Rentals with personal use/services or negative QBI need separate review.
 
-The versioned `US-MO-2026.4` engine calculates ordinary federal rates, member-specific
+The versioned `US-MO-2026.5` engine calculates ordinary federal rates, member-specific
 SE and half-SE adjustments, bounded QBI including the 2026 active-business minimum,
 Missouri business subtraction, Missouri's federal-income-tax deduction and spouse
 allocation. It subtracts reviewed annual W-2 income-tax withholding and reviewed
@@ -389,7 +421,9 @@ blocked items. A supported credit estimate includes aggregate counts, limits,
 credit used and the Missouri and combined changes. The file also includes
 the EIC and refundable worksheets, reviewed state premium amounts, household
 income for Form 8962, enrolled period totals and coverage decisions when
-applicable. Treat the file as private. Review history includes
+applicable. It also records trust allocations and each reviewed health
+period, business cap, credit used and deduction. Treat the file as private.
+Review history includes
 confirmation codes by position in the active list, without ID numbers. Blocked
 checkpoints have null totals, null credit results and no member tax outputs.
 Original document bytes are omitted. When a projection review exists, the annual
@@ -445,6 +479,40 @@ EIC and payments fixed. It recalculates the nonrefundable and additional child
 credits, Schedule 3-A adjustment and Missouri effects. A smaller federal deduction
 can raise Missouri tax. The nonrefundable credit cannot pay SE tax.
 
+### Self-employed health insurance
+
+1. In **Household planner → Coverage**, record each enrolled Marketplace
+   policy, private medical or dental plan, or eligible voluntary Medicare
+   premium. Split periods at changes in amounts, business coverage or
+   eligibility. Enter the monthly payment after assistance. For Marketplace
+   policies, confirm the payment plus advance equals the enrollment premium.
+   Record employer offers separately, even if declined.
+2. In **Tax preparation → Businesses & rentals**, complete each Schedule C
+   activity. In the projection review, choose the business that established
+   each eligible plan under **Self-employed health insurance**. Use **No
+   deduction** for periods outside the claim. Check coverage for the owner,
+   spouse, dependents or eligible children under 27 at year end.
+3. Review any additional subsidized offers available to the business owner,
+   including through a spouse, dependent or child under 27. An offer marked
+   for the owner or household automatically excludes the subsidized months.
+   Even one day of eligibility excludes that month. A Marketplace affordability
+   determination cannot override this rule. Split periods for partial changes
+   and resolve unknown subsidies in the planner.
+4. Review **Form 7206** results. Each business has one limit based on its
+   profit after its share of the owner's half-SE adjustment. The deduction
+   reduces AGI and attributable QBI. Leave Schedule C profit intact. The
+   projection recalculates Marketplace credit with the deduction and uses
+   the IRS alternative method if exact iteration cycles or reaches its limit.
+   Confirm any remaining eligible Missouri premiums separately after federal
+   coordination. Do not count the same deduction twice.
+
+This review covers fully paid, after-tax ordinary premiums. Long-term care,
+special reimbursements, split eligibility within a policy, retirement plan
+adjustments and income-sensitive passive losses need separate calculations.
+See [authorities and worked examples](../research/2026-12-28-trust-rentals-and-health.md).
+Saved plan changes invalidate period assignments for the next review. Cash
+forecasts continue to use actual payments.
+
 ### Marketplace and refundable credits
 
 Use **Household planner → Coverage** for a quick estimate. For a complete
@@ -469,9 +537,9 @@ describe the calculation and its provisional sources.
    Advances above the allowed credit increase tax before the child credit
    limit. A net premium credit increases refundable credits. Reviewed monthly
    credits and premiums paid stay separate. No repayment cap is applied.
-   Resolve overlapping policies, shared allocations, a marriage alternative,
-   below-poverty exceptions and self-employed health insurance coordination
-   outside this projection.
+   Resolve overlapping policies, shared allocations, a marriage alternative
+   and below-poverty exceptions outside this projection. Check
+   [Form 7206](#self-employed-health-insurance) for business coverage.
 4. **Review EIC independently.** The income screen includes potential children
    even if unclaimed. Verify all filer tests and review each child separately,
    including the age or disability, residence, joint return, qualifying

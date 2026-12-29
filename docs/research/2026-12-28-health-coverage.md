@@ -3,8 +3,8 @@
 Reviewed December 28, 2026. Target year 2026, with a limited look ahead to
 published 2027 parameters. These are inputs to the [planning proposal](../planning/dependents.md).
 The [household planner](../reference/household-planner.md) screens employer
-affordability and compares reviewed amounts. Allowed credits still require a
-separate calculation.
+affordability and compares reviewed amounts. The [annual projection](../reference/tax-preparation.md#marketplace-and-refundable-credits)
+reconciles supported policies separately.
 
 ## Keep three lists
 
@@ -70,9 +70,9 @@ spouse's plan, even if declined. An unaffordable offer for PTC purposes can
 still be a subsidized plan for this test. Ask separately. Check which business
 established the plan, the relevant earnings limit and premiums actually paid.
 The deduction can change AGI and therefore the PTC, which can change the
-available deduction. Use a separately reviewed joint calculation until the
-year's [Publication 974](https://www.irs.gov/publications/p974) methods have
-independent cases. The accessible edition at review was 2025.
+available deduction. See the [coordination methods and independent cases](2026-12-28-trust-rentals-and-health.md#coordinate-with-the-marketplace-credit).
+Recheck the final 2026 [Publication 974](https://www.irs.gov/publications/p974)
+when available.
 
 ## Reconcile before forecasting a balance
 

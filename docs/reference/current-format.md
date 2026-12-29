@@ -110,6 +110,28 @@ Earlier `.1`, `.2` and `.3` reviews replay with their original vocabulary and
 need a fresh review for totals. Unknown editions fail validation. Older builds
 reject the new edition. Schema 15 and FINREC03 remain unchanged.
 
+Edition `US-MO-2026.5` adds trust reporting and the Form 7206 worksheet.
+Only a rental classified as `trust-property` accepts and requires `trust`.
+Its exact fields are `method`, `statement`, `from`, `through`, `share` and
+`secondId`. Grantor shares use decimal percentages with two-place precision.
+A split requires the other joint filer. Switching between beneficiary and
+property reporting requires exclusion of existing active lines. A beneficiary
+accepts one active manual `trust-k1-rent` line. Excluded history is retained.
+
+Household coverage adds `individual` for private plans. Projection checks
+add conditional `trust-reporting` and `health-scope`. Optional `health`
+contains one or more assignments with `period`, `activityId` and `offer`.
+The one-based positions index enrolled Marketplace, individual and Medicare
+periods in plan order. Each assignment references one business in this year.
+Unknown, additional eligibility and no further eligibility use `unknown`,
+`eligible` and `none`. Duplicate or invalid assignments fail validation.
+Changed plan versions invalidate the review. The checkpoint includes
+`trustAllocations` and `healthInsurance` only as monetary results of an
+unblocked estimate. Coverage names, policy keys and planner aliases stay out.
+Editions .1 through .4 remain replayable and require fresh confirmations for
+an estimate. Older builds reject new records. Schema 15, FINREC03 and
+FINTAXPROJ01 identifiers remain unchanged. No existing records are rewritten.
+
 Desktop document storage records `fileNames: "sha256"` in its private
 `document-storage.json` configuration. Physical filenames are hashes of the
 original case-sensitive IDs; public IDs, record schema 15 and FINREC03 remain

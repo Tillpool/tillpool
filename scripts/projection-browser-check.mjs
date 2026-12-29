@@ -312,6 +312,146 @@ for (const kind of ["business", "rental"]) {
   };
   post("tax-workpaper", { ...value, contextVersion: taxContextVersion(state, value) });
 }
+const regularCase = state;
+post("household-plan", {
+  ...blankPlan(2026),
+  filers: "1",
+  additions: "0",
+  coverage: [
+    {
+      ...newCoverage("hidden-period"),
+      person: "person-1",
+      kind: "marketplace",
+      label: "Private enrollment",
+      status: "enrolled",
+      paid: "310",
+      premium: "410",
+      benchmark: "400",
+      advance: "100",
+    },
+    {
+      ...newCoverage("hidden-employer"),
+      person: "person-1",
+      label: "Private employer",
+      subsidized: "yes",
+      status: "declined",
+      through: "3",
+      decision: "yes",
+    },
+  ],
+});
+const deductionCase = state;
+state = regularCase;
+
+async function checkDeductions(page, panel, engine, mode) {
+  if (mode === "browser") await seedBrowser(page, deductionCase);
+  else {
+    const current = await store.load();
+    await store.restore(deductionCase, current.slotId, current.state.revision);
+  }
+  await page.goto(base + (mode === "browser" ? "/local/" : "/") + "?page=taxes&year=2026");
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const narrow = async () =>
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.locator(".tax-activities button").filter({ hasText: "Oak rental" }).click();
+  await click("Edit activity");
+  await field("Ownership / tax classification").selectOption("trust-property");
+  await field("Trust reporting method").selectOption("grantor");
+  await field("Trust statement reviewed").selectOption("owner");
+  await click("Use full tax year");
+  await field("Ownership and reporting treatment").fill("Synthetic full grantor statement");
+  await field("Reporting member’s share (%)").fill("150");
+  await click("Save activity");
+  await page.getByRole("alert").filter({ hasText: "grantor share" }).waitFor();
+  await field("Reporting member’s share (%)").fill("100");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await narrow();
+  await page.setViewportSize({ width: 320, height: 1300 });
+  await page
+    .locator("section.tax-source")
+    .filter({ hasText: "Trust reporting method" })
+    .screenshot({ path: join(evidence, engine + "-" + mode + "-trust.png") });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await click("Save activity");
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Source or profile changed" })
+    .getByRole("button", { name: "Edit", exact: true })
+    .click();
+  await field("Review status").selectOption("reviewed");
+  await click("Save tax entry");
+  await click("Set up projection review");
+  await field("Period 1 · Private enrollment · months 1–12").selectOption("ptc-eligible-1");
+  await field("Business for health period 1").selectOption("business");
+  await field("Other subsidized offers · period 1").selectOption("none");
+  await panel.getByText(/Excluded for employer eligibility · Jan, Feb, Mar/).waitFor();
+  await narrow();
+  const section = panel.getByRole("group", { name: /Self-employed health insurance/ });
+  await page.setViewportSize({ width: 320, height: 1300 });
+  await section.screenshot({ path: join(evidence, engine + "-" + mode + "-coverage.png") });
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const check of await panel.locator(".tax-projection-checks input").all())
+    await check.check();
+  for (const name of ["Studio projection", "Oak rental"])
+    await field("Treatment and source worksheet · " + name).fill("Reviewed full-year activity");
+  await field("Allowed rental income or loss · Oak rental (USD)").fill("12000");
+  await field("Eligible rental QBI · Oak rental (USD)").fill("0");
+  await field("Projection review and source notes").fill("Synthetic premiums and ownership");
+  await click("Save projection review");
+  await panel
+    .getByRole("heading", { name: /Self-employed health insurance · \$3,690.00 deducted/ })
+    .waitFor();
+  await narrow();
+  await page.reload();
+  await panel.getByRole("heading", { name: "Trust rental allocations" }).waitFor();
+  await page.setViewportSize({ width: 1100, height: 850 });
+  await panel
+    .locator(".tax-claims")
+    .filter({ hasText: "Form 7206 deduction" })
+    .screenshot({ path: join(evidence, engine + "-" + mode + "-deduction.png") });
+  const pending = page.waitForEvent("download");
+  await click("Download annual tax archive");
+  const files = readTar(await downloadBytes(await pending));
+  const result = JSON.parse(files.get("projection.json"));
+  assert.equal(result.trustAllocations[0].allowedRentalCents, "1200000");
+  assert.equal(result.healthInsurance.trades[0].deductionCents, "369000");
+  assert.equal(result.marketplace.repaymentCents, "120000");
+  for (const text of files.values())
+    assert.doesNotMatch(
+      String(text),
+      /hidden-period|hidden-employer|Private enrollment|Private employer/,
+    );
+  await click("Review projection inputs");
+  assert.equal(await field("Business for health period 1").inputValue(), "business");
+  assert.equal(await field("Other subsidized offers · period 1").inputValue(), "none");
+  assert.equal(await panel.locator(".tax-projection-checks input:checked").count(), 0);
+  await click("Cancel projection review");
+  await click("Add rental property");
+  await field("Property name").fill("Synthetic beneficiary item");
+  await field("Ownership / tax classification").selectOption("trust-property");
+  await field("Trust reporting method").selectOption("beneficiary");
+  await field("Trust statement reviewed").selectOption("k1");
+  await click("Use full tax year");
+  await field("Ownership and reporting treatment").fill("Synthetic Form 1041 statement");
+  await click("Save activity");
+  await click("Add K-1 rental item");
+  assert.equal(await field("Preparation category").inputValue(), "trust-k1-rent");
+  assert.equal(await field("Preparation category").locator("option").count(), 1);
+  await field("Amount to include (USD)").fill("-112.04");
+  await field("Review status").selectOption("reviewed");
+  await field("Evidence, explanation and review notes").fill("Synthetic box 7 statement");
+  await click("Save tax entry");
+  await page
+    .getByRole("row")
+    .filter({ hasText: "box 7" })
+    .filter({ hasText: "−$112.04" })
+    .waitFor();
+  await panel.getByRole("heading", { name: "Projection needs review" }).waitFor();
+  await click("Review projection inputs");
+  assert.equal(await field("Business for health period 1").inputValue(), "");
+}
+
 await store.restore(state, null, null);
 const server = appServer(
   store,
@@ -571,9 +711,10 @@ try {
             );
           }
           await checkAnnualCredits(page, panel, engine, mode);
+          await checkDeductions(page, panel, engine, mode);
           assert.deepEqual(errors, []);
           console.log(
-            `${engine} ${browser.version()} ${mode}: projection scope, exact estimate, dependent review, credit comparison, Form 8962, EIC, ACTC, Missouri credits, exports, reload, narrow layout and stale draft passed`,
+            `${engine} ${browser.version()} ${mode}: projection scope, exact estimate, dependent review, credit comparison, Form 8962, EIC, ACTC, Missouri credits, trust rent, Form 7206, exports, reload, narrow layout and stale draft passed`,
           );
         } finally {
           await context.close();

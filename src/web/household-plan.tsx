@@ -607,7 +607,9 @@ function CoveragePage({ p, edit, state }: Editor) {
           <h2>Offers and enrollment</h2>
           <p>
             Record each offer, even if declined. Split periods when premiums or eligibility change.
-            Record a shared policy just once.
+            Record a shared policy just once. For Form 7206, save enrolled coverage and the monthly
+            amount paid after advances. Assign it to a business in Tax preparation. Mark employer
+            offers for the person eligible, even if declined. Household offers apply to every filer.
           </p>
         </div>
         <button
@@ -719,9 +721,8 @@ function CoveragePage({ p, edit, state }: Editor) {
                   )}
                   {c.subsidized !== "no" && (
                     <p>
-                      Check Form 7206 separately. Months eligible for subsidized employer coverage,
-                      including through a spouse, generally cannot count toward the self-employed
-                      deduction.
+                      For Form 7206, months eligible for subsidized employer coverage, including
+                      through a spouse, generally cannot count toward the self-employed deduction.
                     </p>
                   )}
                 </div>

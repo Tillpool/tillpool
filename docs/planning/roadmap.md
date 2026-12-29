@@ -91,8 +91,9 @@ delivered. A revision-stamped annual archive now joins preparation and all-book
 ledger/reconciliation reports, source history, unresolved items, hashes and
 separate source-reviewed manual filing guides. Automated filing-software imports remain separate integrations. Bounded 2026
 federal/Missouri annual projections now support reviewed ordinary wages, Schedule C
-profits and externally reviewed rental adjustments, with independent worksheet
-examples and explicit unsupported cases. Broader credits, losses, income types,
+profits and externally reviewed rental adjustments. The latest edition supports
+[trust owner and beneficiary allocations and coordination of business health premiums with Marketplace credits](../research/2026-12-28-trust-rentals-and-health.md),
+with independent worksheet examples and explicit unsupported cases. Broader credits, losses, income types,
 residency and installment targets remain outside that supported scope.
 
 The four-mode browser suite now exercises a complete synthetic month through

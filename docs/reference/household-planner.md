@@ -90,7 +90,15 @@ review enrolled premiums. The timeline shows only entered periods.
   one payment, with the threshold applied before rounding. The displayed monthly
   ceiling rounds down to the cent. Review nonstandard payroll calendars, partial
   years, competing offers and non-calendar plans separately. Eligibility for a
-  subsidized employer plan requires a separate Form 7206 check.
+  subsidized employer plan requires a separate Form 7206 check. Mark the
+  person eligible for the offer. A household offer applies to both filers.
+  Record a shared premium once and avoid repeating its cost on offer rows.
+- **Private medical or dental plan** records individually purchased coverage.
+  For the [self-employed health deduction](tax-preparation.md#self-employed-health-insurance),
+  enter actual monthly payments. Save the plan and assign eligible periods
+  to a business in the annual projection. Marketplace and voluntary Medicare
+  coverage use their own types. Other or uninsured periods stay outside the
+  calculation. The temporary planner comparison does not compute Form 7206.
 - For enrolled Marketplace policies, compare Form 1095-A advances with an
   independently reviewed allowed monthly amount. Positive differences suggest
   potential repayment. Replace corrected periods in place. Overlapping enrolled

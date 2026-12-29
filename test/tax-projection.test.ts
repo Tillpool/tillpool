@@ -6,7 +6,7 @@ import {
   type Dependent,
   type HouseholdPlan,
 } from "../src/shared/household-plan.js";
-import { taxPreparationSnapshot } from "../src/shared/tax-finance.js";
+import { taxPreparationSnapshot, type TaxActivity } from "../src/shared/tax-finance.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyCommand, createState, validateState, type State } from "../src/shared/domain.js";
@@ -87,7 +87,13 @@ function wage(s: State, amount: string, personId = "person-1", patch: Partial<Ta
     ...patch,
   });
 }
-function activity(s: State, kind: "business" | "rental", amount: string) {
+function activity(
+  s: State,
+  kind: "business" | "rental",
+  amount: string,
+  patch: Partial<TaxActivity> = {},
+) {
+  const activityId = patch.id ?? kind;
   s = post(s, "tax-activity", {
     id: kind,
     beforeVersion: null,
@@ -107,13 +113,19 @@ function activity(s: State, kind: "business" | "rental", amount: string) {
     archived: false,
     notes: "Reviewed annual activity",
     sourceItemId: "",
+    ...patch,
   });
   const line = {
-    id: `line-${kind}`,
+    id: `line-${activityId}`,
     beforeVersion: null,
-    activityId: kind,
+    activityId,
     contextVersion: "",
-    line: kind === "business" ? "receipts" : "rent",
+    line:
+      kind === "business"
+        ? "receipts"
+        : patch.trust?.method === "beneficiary"
+          ? "trust-k1-rent"
+          : "rent",
     amountCents: amount,
     transactionId: "",
     sourceBookId: "",
@@ -615,13 +627,14 @@ function planned(s: State, people: Dependent[], patch: Partial<HouseholdPlan> = 
     ...patch,
   });
 }
-function confirmed(s: State, ids: string[] = []) {
+function confirmed(s: State, ids: string[] = [], patch: Partial<TaxProjectionReview> = {}) {
   const { checks } = projectionHousehold(s, taxRows(s, "tax-year")[0]!);
   return ready(s, {
     beforeVersion: projectionVersion(s, "review"),
     contextVersion: projectionContext(s, "year"),
     ruleVersion: PROJECTION_RULES.id,
     checks: [...checks.map((c) => c.id), ...ids],
+    ...patch,
   });
 }
 test("joint child and parent worksheet changes federal tax by $2,700, Missouri by $19 and combined tax by $2,681", () => {
@@ -1135,4 +1148,361 @@ test("missing credit and coverage reviews, known conflicts and source correction
   assert.equal(taxProjection(confirmed(historical, ["ctc-1"]), "year", now).status, "estimate");
   assert.throws(() => ready(old, { ruleVersion: "US-MO-2026.3", moPremiumsCents: ["0"] }));
   assert.throws(() => ready(old, { ruleVersion: "US-MO-2026.3", checks: ["eic-eligible"] }));
+});
+
+const grantor = {
+  method: "grantor",
+  statement: "owner",
+  share: "37.5",
+  secondId: "person-2",
+  from: "2026-01-01",
+  through: "2026-12-31",
+} as const;
+test("joint owners split reviewed trust rent and QBI once, preserving signed cents and Missouri shares", async () => {
+  const start = wage(wage(fixture(true), "4500000"), "2600000", "person-2");
+  const s = activity(start, "rental", "1500000", {
+    classification: "trust-property",
+    trust: grantor,
+  });
+  assert.match(taxProjection(ready(s), "year", now).issues.join(), /confirmed domestic trust/);
+  const inputs = review(s).activities.map((r) => ({
+    ...r,
+    materiallyParticipates: true,
+    allowedRentalCents: "800003",
+    rentalQbiCents: "600002",
+  }));
+  const saved = confirmed(s, [], { activities: inputs });
+  const projected = taxProjection(saved, "year", now);
+  assert.equal(projected.status, "estimate", projected.issues.join());
+  assert.deepEqual(
+    projected.trustAllocations.map((r) => [r.personId, r.allowedRentalCents, r.rentalQbiCents]),
+    [
+      ["person-1", "300001", "225001"],
+      ["person-2", "500002", "375001"],
+    ],
+  );
+  assert.deepEqual(
+    projected.members.map((m) => m.agiCents),
+    ["4800001", "3100002"],
+  );
+  assert.deepEqual(
+    projected.missouriMembers.map((m) => m.agiCents),
+    ["4800000", "3100000"],
+  );
+  assert.equal(projected.totals?.activeQbiCents, "600002");
+  assert.equal(projected.totals?.agiCents, "7900003");
+  assert.equal(projected.totals?.selfEmploymentTaxCents, "0");
+  assert.deepEqual(
+    projected,
+    taxProjection(
+      await decryptBackup(await encryptBackup(saved, "synthetic ownership"), "synthetic ownership"),
+      "year",
+      now,
+    ),
+  );
+  const losses = taxProjection(
+    confirmed(s, [], {
+      activities: inputs.map((r) => ({ ...r, allowedRentalCents: "-10004", rentalQbiCents: "0" })),
+    }),
+    "year",
+    now,
+  );
+  assert.deepEqual(
+    losses.trustAllocations.map((a) => a.allowedRentalCents),
+    ["-3752", "-6252"],
+  );
+});
+test("beneficiary rental is already allocated, unsupported trust statements and reporting changes withhold estimates", () => {
+  const start = wage(fixture(true), "4200000");
+  const beneficiary = {
+    ...grantor,
+    method: "beneficiary",
+    statement: "k1",
+    share: "",
+    secondId: "",
+  } as const;
+  const report = (trust: NonNullable<TaxActivity["trust"]>, amount = "100000") => {
+    const s = activity(start, "rental", amount, {
+      classification: "trust-property",
+      trust,
+      personId: "person-2",
+      ...(trust.method === "beneficiary"
+        ? {
+            availableDate: "",
+            location: "",
+            rentalDays: null,
+            personalDays: null,
+            priorDepreciationCents: null,
+            suspendedLossCents: null,
+          }
+        : {}),
+    });
+    return taxProjection(confirmed(s), "year", now);
+  };
+  const r = report(beneficiary);
+  assert.equal(r.status, "estimate", r.issues.join());
+  assert.deepEqual(
+    r.members.map((m) => m.allowedRentalCents),
+    ["0", "100000"],
+  );
+  assert.equal(r.totals?.agiCents, "4300000");
+  assert.match(report(beneficiary, "90000").issues.join(), /box 7/);
+  for (const trust of [
+    { ...beneficiary, statement: "unknown" },
+    { ...beneficiary, method: "partial" },
+    { ...beneficiary, method: "fiduciary" },
+    { ...beneficiary, method: "unknown" },
+    { ...grantor, secondId: "person-1", statement: "k1" },
+    { ...grantor, secondId: "person-1", through: "2026-09-30" },
+  ] as const) {
+    assert.equal(report(trust).totals, null);
+    assert.deepEqual(report(trust).trustAllocations, []);
+  }
+});
+
+const privateMedical = {
+  ...newCoverage("alias-one"),
+  kind: "individual",
+  label: "Private alias",
+  status: "enrolled",
+  paid: "216.75",
+} as const;
+const offer = {
+  ...newCoverage("offer"),
+  person: "person-1",
+  label: "Synthetic offer",
+  status: "declined",
+  subsidized: "yes",
+  decision: "yes",
+  from: "3",
+  through: "5",
+} as const;
+const selectPlan = { period: 1, activityId: "business", offer: "none" } as const;
+const healthReview = { health: [selectPlan] };
+test("Form 7206 excludes declined subsidized offers and preserves payroll, SE and earned income", async () => {
+  const base = planned(
+    activity(wage(fixture(true), "4900000", "person-2"), "business", "3900000"),
+    [],
+    { coverage: [offer, privateMedical] },
+  );
+  const before = taxProjection(confirmed(base), "year", now);
+  const saved = confirmed(base, [], healthReview);
+  const result = taxProjection(saved, "year", now);
+  assert.equal(result.status, "estimate", result.issues.join());
+  assert.equal(before.totals?.healthDeductionCents, "0");
+  assert.deepEqual(result.healthInsurance?.periods[0]?.excluded, [3, 4, 5]);
+  assert.deepEqual(
+    result.members.map((m) => m.healthDeductionCents),
+    ["195075", "0"],
+  );
+  assert.equal(result.totals?.agiCents, "8329398");
+  assert.equal(result.totals?.activeQbiCents, "3429398");
+  assert.equal(result.totals?.qbiCents, "3429398");
+  assert.equal(result.totals?.missouriAgiCents, "7549400");
+  assert.equal(result.totals?.missouriBusinessSubtractionCents, "780000");
+  assert.equal(result.totals?.missouriPremiumSubtractionCents, "0");
+  assert.equal(result.totals?.selfEmploymentTaxCents, before.totals?.selfEmploymentTaxCents);
+  assert.equal(result.refundable?.earnedCents, before.refundable?.earnedCents);
+  assert.deepEqual(saved.entries, base.entries);
+  assert.doesNotMatch(JSON.stringify(result), /alias-one|Private alias|Synthetic offer/);
+  assert.deepEqual(
+    taxProjection(
+      await decryptBackup(await encryptBackup(saved, "private plan backup"), "private plan backup"),
+      "year",
+      now,
+    ),
+    result,
+  );
+  const all = taxProjection(
+    confirmed(base, [], { health: [{ ...selectPlan, offer: "eligible" }] }),
+    "year",
+    now,
+  );
+  assert.equal(all.totals?.healthDeductionCents, "0");
+  assert.deepEqual(all.totals, before.totals);
+});
+test("Form 7206 caps premiums once per business, allocates half SE per filer and reduces only attributable QBI", () => {
+  const first = activity(fixture(true), "business", "1000000");
+  const second = activity(first, "business", "3000000", { id: "second", name: "Other trade" });
+  const third = activity(second, "business", "2500000", {
+    id: "third",
+    personId: "person-2",
+    name: "Separate trade",
+  });
+  const s = planned(third, [], {
+    coverage: [
+      { ...privateMedical, paid: "600" },
+      { ...privateMedical, key: "second", label: "Dental alias", paid: "250" },
+    ],
+  });
+  const activities = review(s).activities.map((a) => ({
+    ...a,
+    materiallyParticipates: a.activityId !== "business",
+  }));
+  const r = taxProjection(
+    confirmed(s, [], { activities, health: [selectPlan, { ...selectPlan, period: 2 }] }),
+    "year",
+    now,
+  );
+  assert.equal(r.status, "estimate", r.issues.join());
+  const trade = r.healthInsurance!.trades[0]!;
+  assert.equal(trade.halfSeCents, "70648");
+  assert.equal(trade.premiumCents, "1020000");
+  assert.equal(trade.limitCents, "929352");
+  assert.equal(trade.deductionCents, "929352");
+  assert.equal(r.healthInsurance!.trades.length, 1);
+  assert.equal(r.totals?.qbiCents, r.totals?.activeQbiCents);
+  assert.equal(r.members[1]?.healthDeductionCents, "0");
+});
+test("coordinated Form 7206 uses final allowed credit, with advances affecting only settlement", () => {
+  function run(advance: string, paid: string) {
+    const base = planned(activity(fixture(), "business", "3900000"), [], {
+      additions: "0",
+      coverage: [{ ...marketplace, advance, paid }],
+    });
+    return taxProjection(confirmed(base, ["ptc-eligible-1"], healthReview), "year", now);
+  }
+  const r = run("325", "85");
+  assert.equal(r.status, "estimate", r.issues.join());
+  // Gross 4,920, benchmark 4,800. MAGI 33,713.73 at 215% uses 7.15%, or 2,411.
+  assert.equal(r.healthInsurance?.method, "Iterative");
+  assert.equal(r.marketplace?.magiCents, "3371373");
+  assert.equal(r.marketplace?.allowedCents, "238900");
+  assert.equal(r.totals?.healthDeductionCents, "253100");
+  assert.equal(r.totals?.excessAdvanceCents, "151100");
+  assert.equal(r.totals?.qbiCents, "3371373");
+  assert.equal(r.refundable?.earnedCents, "3624473");
+  const less = run("0", "410");
+  assert.equal(less.totals?.netPremiumCreditCents, "238900");
+  assert.equal(less.totals?.healthDeductionCents, "253100");
+  assert.equal(run("50", "410").totals, null);
+});
+test("income crossing the 400% cutoff uses the IRS alternative, never a last unstable iterate", () => {
+  const base = planned(activity(fixture(), "business", "7500000"), [], {
+    additions: "0",
+    coverage: [{ ...marketplace, premium: "900", benchmark: "900", paid: "575" }],
+  });
+  const r = taxProjection(confirmed(base, ["ptc-eligible-1"], healthReview), "year", now);
+  assert.equal(r.status, "estimate", r.issues.join());
+  // Initial 58,901.42 * 9.96% rounds to 5,867. The final income is above 400%.
+  assert.equal(r.healthInsurance?.method, "Alternative");
+  assert.equal(r.healthInsurance?.trades[0]?.creditUsedCents, "493300");
+  assert.equal(r.totals?.healthDeductionCents, "586700");
+  assert.equal(r.marketplace?.allowedCents, "0");
+  assert.equal(r.totals?.excessAdvanceCents, "390000");
+  assert.equal(r.totals?.agiCents, "6383442");
+});
+
+test("multiple businesses share annual Marketplace credit only for months with eligible premiums", () => {
+  const first = activity(fixture(), "business", "1900000");
+  const second = activity(first, "business", "2000000", { id: "second", name: "Other trade" });
+  const split = [
+    { ...marketplace, through: "6" },
+    { ...marketplace, key: "rest", from: "7" },
+  ];
+  const health = [selectPlan, { ...selectPlan, period: 2, activityId: "second" }];
+  function run(coverage: HouseholdPlan["coverage"]) {
+    const s = planned(second, [], { additions: "0", coverage });
+    return taxProjection(
+      confirmed(s, ["ptc-eligible-1", "ptc-eligible-2"], { health }),
+      "year",
+      now,
+    );
+  }
+  const r = run([...split, { ...offer, from: "1", through: "3", person: "" }]);
+  assert.equal(r.status, "estimate", r.issues.join());
+  assert.ok(r.marketplace?.annual);
+  const [one, two] = r.healthInsurance!.trades;
+  assert.equal(one?.premiumCents, "123000");
+  assert.equal(two?.premiumCents, "246000");
+  assert.equal(BigInt(two!.finalCreditCents), BigInt(r.marketplace.allowedCents) / 2n);
+  assert.equal(BigInt(one!.finalCreditCents), BigInt(r.marketplace.allowedCents) / 4n);
+  const monthly = run([
+    split[0]!,
+    { ...split[1]!, benchmark: "600" },
+    { ...offer, from: "1", through: "6" },
+  ]);
+  assert.equal(monthly.status, "estimate", monthly.issues.join());
+  assert.equal(monthly.marketplace?.annual, false);
+  assert.equal(monthly.healthInsurance?.trades[0]?.creditUsedCents, "0");
+  assert.equal(
+    monthly.healthInsurance?.trades[1]?.creditUsedCents,
+    monthly.marketplace?.periods[1]?.allowedCents,
+  );
+  assert.equal(monthly.healthInsurance?.trades[0]?.deductionCents, "0");
+});
+
+test("health review rejects missing payments, uncertain offers, incompatible coverage and malformed replay", () => {
+  const start = activity(fixture(), "business", "3900000");
+  const base = planned(start, [], {
+    coverage: [privateMedical, { ...privateMedical, key: "policy-2", label: "Other" }],
+  });
+  for (const health of [
+    [],
+    [selectPlan, selectPlan],
+    [{ ...selectPlan, activityId: "rental" }],
+    [{ ...selectPlan, period: 3 }],
+    [{ ...selectPlan, offer: "bypass" }],
+    [{ ...selectPlan, extra: "alias" }],
+    null,
+  ])
+    assert.throws(
+      () => confirmed(base, [], { health } as unknown as Partial<TaxProjectionReview>),
+      /period|business/,
+    );
+  const valid = confirmed(base, [], healthReview);
+  const stale = planned(valid, [], { coverage: [privateMedical] });
+  assert.equal(taxProjection(stale, "year", now).healthInsurance, null);
+  assert.throws(
+    () => ready(stale, { beforeVersion: projectionVersion(stale, "review") }),
+    /sources changed/,
+  );
+  const invalid = structuredClone(valid);
+  invalid.financeEvents.at(-1)!.value.health = [{ ...selectPlan, period: 0 }];
+  assert.throws(() => validateState(invalid), /period/);
+  const unresolved = confirmed(base, [], { health: [{ ...selectPlan, offer: "unknown" }] });
+  assert.match(taxProjection(unresolved, "year", now).issues.join(), /employer eligibility/);
+  for (const coverage of [
+    [{ ...privateMedical, paid: "" }],
+    [privateMedical, { ...offer, subsidized: "unknown" as const }],
+    [{ ...privateMedical, person: "person-2" }],
+  ]) {
+    const s = planned(start, [], { coverage });
+    const result = taxProjection(confirmed(s, [], healthReview), "year", now);
+    assert.equal(result.totals, null);
+    assert.equal(result.healthInsurance, null);
+    assert.deepEqual(result.members, []);
+  }
+  const other = planned(start, [], { coverage: [{ ...privateMedical, kind: "other" }] });
+  assert.throws(() => confirmed(other, [], healthReview), /health deduction/);
+  const noProfit = planned(activity(wage(fixture(), "4100000"), "business", "0"), [], {
+    coverage: [{ ...privateMedical, kind: "medicare" }],
+  });
+  const capped = taxProjection(confirmed(noProfit, [], healthReview), "year", now);
+  assert.equal(capped.healthInsurance?.trades[0]?.limitCents, "0");
+  assert.equal(capped.totals?.healthDeductionCents, "0");
+});
+
+test("edition .4 Marketplace decisions and state premiums replay, with a fresh review required for Form 7206", () => {
+  const base = annualCase();
+  const old = confirmed(base, credited, {
+    ruleVersion: "US-MO-2026.4",
+    moPremiumsCents: ["102000"],
+  });
+  validateState(old);
+  const r = taxProjection(old, "year", now);
+  assert.equal(r.totals, null);
+  assert.match(r.issues.join(), /rules changed/);
+  assert.equal(
+    taxProjection(confirmed(old, credited), "year", now).totals?.missouriPremiumSubtractionCents,
+    "102000",
+  );
+  assert.throws(
+    () => confirmed(base, credited, { ruleVersion: "US-MO-2026.4", ...healthReview }),
+    /current projection rules/,
+  );
+  assert.throws(
+    () => confirmed(base, [...credited, "health-scope"], { ruleVersion: "US-MO-2026.4" }),
+    /scope confirmations/,
+  );
 });

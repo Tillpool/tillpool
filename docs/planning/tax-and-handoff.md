@@ -135,7 +135,7 @@ costs to [itemization review](https://www.irs.gov/publications/p530) and rental
 costs to the appropriate [Schedule E](https://www.irs.gov/instructions/i1040se)
 activity without allocating a dollar twice.
 
-For fiduciary ownership, request the reviewed reporting method, owner shares,
+For [trust rentals](../reference/tax-preparation.md#trust-owned-rentals), record the reviewed reporting method, owner shares,
 effective dates and type of tax statement available. [Form 1041 instructions](https://www.irs.gov/instructions/i1041)
 distinguish grantor, partial grantor and other reporting. Do not infer ownership
 percentages, entitlement to losses or the need for a K-1 from title alone.
@@ -231,5 +231,6 @@ It consumes separately reviewed allowed rental amounts. Edition `.3` adds
 with [independent examples](../research/2026-12-28-dependents.md#projection-edition-us-mo-20263).
 Edition `.4` adds
 [Marketplace and refundable credits](../reference/tax-preparation.md#marketplace-and-refundable-credits).
+Edition `.5` adds [trust rental reporting and coordinated Form 7206 deductions](../research/2026-12-28-trust-rentals-and-health.md).
 Further expansion must repeat this gate. Filing and installment calculations
 remain outside this estimate.

@@ -114,7 +114,7 @@ export const TAX_FINDING_SCHEMA = {
   },
 };
 
-export const TAX_REVIEW_INSTRUCTIONS = `Review the selected year's preparation records. Identify missing facts and evidence, changed sources, possible duplicate counting between annual statements and bank activity, and questions for my tax preparer. For rentals, check property use, opening depreciation/loss history, deposits, manager gross receipts versus net deposits, and mortgage components. Keep federal and Missouri treatment separate. Give specific next steps with source links. Do not make changes or treat this as a complete return.`;
+export const TAX_REVIEW_INSTRUCTIONS = `Review the selected year's preparation records. Identify missing facts and evidence, changed sources, possible duplicate counting between annual statements and bank activity, and questions for my tax preparer. For trust rentals, check reporting evidence and owner splits or beneficiary K-1 treatment before attributing income. For property workpapers, check property use, opening depreciation/loss history, deposits, manager gross receipts versus net deposits, and mortgage components. Keep federal and Missouri treatment separate. Give specific next steps with source links. Do not make changes or treat this as a complete return.`;
 
 export const TAX_INPUT_GUIDANCE: Partial<
   Record<(typeof TAX_LINES)[number]["id"], { text: string; referenceId: string }>

@@ -1,5 +1,5 @@
 /** Public, year-pinned references. No household URLs or identifiers belong here. */
-export const TAX_REFERENCE_REVIEWED = "2026-10-30";
+export const TAX_REFERENCE_REVIEWED = "2026-12-28";
 export const TAX_REFERENCES = [
   {
     id: "w2",
@@ -24,6 +24,30 @@ export const TAX_REFERENCES = [
     year: 2025,
     href: "https://www.irs.gov/pub/irs-prior/i1040se--2025.pdf",
     purpose: "Property-level rental income and expenses; related schedules.",
+  },
+  {
+    id: "trust-owner",
+    title: "Grantor trust reporting · Form 1041 instructions",
+    authority: "IRS",
+    year: 2025,
+    href: "https://www.irs.gov/pub/irs-prior/i1041--2025.pdf",
+    purpose: "Check owner statements, optional reporting and mixed trust treatment.",
+  },
+  {
+    id: "trust-beneficiary",
+    title: "Beneficiary instructions · Schedule K-1 (Form 1041)",
+    authority: "IRS",
+    year: 2025,
+    href: "https://www.irs.gov/pub/irs-prior/i1041sk1--2025.pdf",
+    purpose: "Check box 7 and separate activity statements before reviewing loss limitations.",
+  },
+  {
+    id: "self-employed-health",
+    title: "Self-employed health insurance · Form 7206",
+    authority: "IRS",
+    year: 2026,
+    href: "https://www.irs.gov/pub/irs-prior/i7206--2026.pdf",
+    purpose: "Eligibility by month, business-specific limits and the Schedule 1 adjustment.",
   },
   {
     id: "rental",

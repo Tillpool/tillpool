@@ -1,6 +1,7 @@
 import { trustMethods, trustStatements, type TrustReporting } from "../shared/trust-rentals.js";
 import type { TaxYear } from "../shared/tax-finance.js";
 import { decimal, parseMoney } from "../shared/money.js";
+import { Field } from "./ui.js";
 import { External, fields } from "./plan-fields.js";
 
 export function TrustFields({
@@ -14,7 +15,7 @@ export function TrustFields({
   other?: { id: string; name: string };
   change: (t: TrustReporting) => void;
 }) {
-  const { pick, date, input } = fields(t, (patch) => {
+  const { pick, date } = fields(t, (patch) => {
     const next = { ...t, ...patch };
     if (next.method !== "grantor") next.share = "";
     if (patch.method) next.statement = "unknown";
@@ -35,8 +36,20 @@ export function TrustFields({
         <External to="https://www.irs.gov/instructions/i1041">Form 1041 reporting rules</External>
       </p>
       <div className="tax-form-grid">
-        {pick("method", "Trust reporting method", trustMethods)}
-        {pick("statement", "Trust statement reviewed", trustStatements)}
+        {pick("method", "Trust reporting method", {
+          ...trustMethods,
+          grantor: "Grantor · owner reports",
+          beneficiary: "Beneficiary K-1",
+          partial: "Part grantor",
+          fiduciary: "Trust reports income",
+        })}
+        {pick("statement", "Trust statement reviewed", {
+          ...trustStatements,
+          owner: "Owner statement",
+          records: "Optional owner records",
+          k1: "K-1 with rental detail",
+          return: "Fiduciary or mixed",
+        })}
         {date("from", "Reporting starts this year")}
         {date("through", "Reporting ends this year")}
         <div className="planning-actions tax-wide">
@@ -52,11 +65,18 @@ export function TrustFields({
         </div>
         {t.method === "grantor" && (
           <>
-            {input(
-              "share",
-              "Reporting member’s share (%)",
-              "Enter the documented percentage, up to two decimal places. Enter 100 for a sole tax owner.",
-            )}
+            <Field
+              label="Reporting member’s share (%)"
+              hint="Enter the documented percentage, up to two decimal places. Enter 100 for a sole tax owner."
+            >
+              <input
+                value={t.share}
+                inputMode="decimal"
+                maxLength={6}
+                placeholder="%"
+                onChange={(e) => change({ ...t, share: e.target.value })}
+              />
+            </Field>
             <p className="tax-caption">
               {share > 0n && share < 10000n && other
                 ? other.name + " reports the remaining " + decimal(10000n - share) + "%. "

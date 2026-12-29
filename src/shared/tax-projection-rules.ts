@@ -1,10 +1,58 @@
 /** Annual planning rules, not return tax tables or an installment/penalty engine. */
 export const PROJECTION_RULES = {
-  id: "US-MO-2026.4",
+  id: "US-MO-2026.5",
   year: 2026,
   reviewed: "2026-12-28",
   status: "2026 planning with provisional Form 8962 instructions and draft Schedule 3-A",
   sources: [
+    {
+      title: "IRS Schedule E (2026), Parts I and III",
+      url: "https://www.irs.gov/pub/irs-prior/f1040se--2026.pdf",
+      sha256: "e42733cb9e7e8de228a0d8d98a0194600d62d344db5e41c77fe3f8b66e64dafa",
+    },
+    {
+      title: "IRS Form 1041 instructions (2025), grantor reporting",
+      url: "https://www.irs.gov/pub/irs-prior/i1041--2025.pdf",
+      sha256: "46b0412208e267bc26c3fd1542983a9a376c2685279286f5e285773b3196ffbb",
+    },
+    {
+      title: "IRS Schedule 1 (2026), line 17",
+      url: "https://www.irs.gov/pub/irs-prior/f1040s1--2026.pdf",
+      sha256: "975a0829bf951d2fd8e9120a7e24b795eed4d7651b0fd5969cca2c7188cb62c7",
+    },
+    {
+      title: "IRS Form 7206 (2026), business earnings limit",
+      url: "https://www.irs.gov/pub/irs-prior/f7206--2026.pdf",
+      sha256: "863c82bd31b674d693653546a6479c34b8fa0b2e8a2a97a7a11d0d4f5030c9bb",
+    },
+    {
+      title: "IRS Form 7206 instructions (2026), eligible months",
+      url: "https://www.irs.gov/pub/irs-prior/i7206--2026.pdf",
+      sha256: "db62a53a54bd570d2aed76d9946e6ef885072503e952d93d7306db5db88bd9fd",
+    },
+    {
+      title: "IRS Revenue Procedure 2014-41, §§5–6",
+      url: "https://www.irs.gov/pub/irs-drop/rp-14-41.pdf",
+      sha256: "c69d61b2fc4c4c84ed6c8309ac7b3f79688deab554b806898532aa6d2133827f",
+    },
+    {
+      title: "IRS Publication 974 (2025), coordination methods only",
+      url: "https://www.irs.gov/pub/irs-prior/p974--2025.pdf",
+      sha256: "e17265a7ff82e0b2541dbf7bd90797bdaa1eb5678c3d23d059f42939274f0845",
+    },
+    {
+      title: "26 CFR §1.671-3, trust ownership",
+      url: "https://www.law.cornell.edu/cfr/text/26/1.671-3",
+    },
+    {
+      title: "IRS Schedule K-1 (Form 1041), box 7",
+      url: "https://www.irs.gov/pub/irs-prior/i1041sk1--2025.pdf",
+      sha256: "516ed87ce8108a138c8b978512e50bf8af500ba0ea1ea1aa6462991ddca9f6f4",
+    },
+    {
+      title: "26 CFR §1.199A-3, deductions attributable to a business",
+      url: "https://www.law.cornell.edu/cfr/text/26/1.199A-3",
+    },
     {
       title: "IRS Form 1040 (2026), lines 16–33",
       url: "https://www.irs.gov/pub/irs-pdf/f1040.pdf",

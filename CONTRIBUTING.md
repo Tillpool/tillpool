@@ -77,6 +77,29 @@ different storage capabilities; describe which mode was actually checked.
 Fully consume or close fixture document download streams before deleting their
 data directory.
 
+## Optional Basaltwater integration
+
+Use `basaltw node doctor --project .` to check the selected runtime. If the shell
+uses a different Node version, prefix a command with `basaltw node exec --project . --`,
+for example `basaltw node exec --project . -- npm ci`.
+
+After `npm run verify`, [the project recipes](basaltwater-agent.json) select the
+pinned Node runtime and reuse the fresh builds. With the project's Playwright
+browsers installed, run the checks sequentially on disposable records.
+
+```sh
+basaltw agent visuals check loading --repository . --timeout 600
+basaltw agent visuals check ocr --repository . --timeout 600
+basaltw agent visuals check transfers --repository . --timeout 600
+```
+
+The [browser guide](docs/reference/browser-support.md) covers the same checks
+without Basaltwater. Use `basaltw manifest survey` after changing a referenced
+script or output path. The [hosting guide](docs/reference/local-hosting.md#update-an-existing-installation)
+covers read-only checks for an existing forward.
+
+## Project conventions
+
 Financial changes belong in `src/shared`, with regressions for meaningful money,
 audit, conflict, and recovery cases. Keep exact-cent arithmetic and revision
 checks. A UI filter or recent-activity limit must leave totals and full exports

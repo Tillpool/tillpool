@@ -1,6 +1,8 @@
 // Read-only checks against explicitly supplied Tillpool service origins.
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { parseArgs } from "node:util";
 import { SCHEMA_VERSION } from "../src/shared/schema.ts";
 
 function serviceOrigin(input) {
@@ -76,11 +78,42 @@ async function request(origin, path, status = 200) {
   return response;
 }
 
-async function checkEdition(origin, prefix, root) {
+// Parse only the JSON header emitted by precache.mjs. Never execute a worker.
+async function offlineManifest(root, entries) {
+  const worker = await readFile(join(root, "sw.js"), "utf8");
+  const header = /^const OFFLINE_BUILD = (.+);\n/.exec(worker);
+  if (!header) throw new Error("Missing offline manifest in local worker.");
+  const { assets, version } = JSON.parse(header[1]);
+  const build = JSON.parse(await readFile(join(root, "build.json"), "utf8"));
+  if (!Array.isArray(assets) || !version || version !== build.version)
+    throw new Error("Offline manifest does not match the local build marker.");
+  const files = new Map();
+  for (const [path, integrity] of assets) {
+    if (
+      typeof path !== "string" ||
+      !/^(?:index\.html|icon\.svg|(?:assets|ocr)(?:\/[\w-][\w.-]*)+)$/.test(path) ||
+      files.has(path)
+    )
+      throw new Error("Unexpected offline asset in local worker.");
+    files.set(path, integrity);
+  }
+  for (const path of ["index.html", "icon.svg", ...entries])
+    if (!files.has(path)) throw new Error(`Missing offline entry in local worker: ${path}.`);
+  return files;
+}
+
+async function checkEdition(origin, prefix, root, offlineAssets) {
   const html = await readFile(join(root, "index.html"));
-  for (const file of ["", ...entryFiles(html.toString()), "build.json", "sw.js"]) {
+  const entries = entryFiles(html.toString());
+  const manifest = offlineAssets ? await offlineManifest(root, entries) : new Map();
+  for (const file of new Set(["", ...entries, "build.json", "sw.js", ...manifest.keys()])) {
     const path = prefix + file;
     const expected = file ? await readFile(join(root, file)) : html;
+    if (
+      manifest.has(file) &&
+      manifest.get(file) !== "sha256-" + createHash("sha256").update(expected).digest("base64")
+    )
+      throw new Error(`Offline integrity mismatch in local build at ${path}.`);
     const response = await request(origin, path);
     let offset = 0;
     const mismatch = new Error(`Served bytes differ from local build at ${origin}${path}.`);
@@ -90,9 +123,10 @@ async function checkEdition(origin, prefix, root) {
     }
     if (offset !== expected.length) throw mismatch;
   }
+  return manifest.size;
 }
 
-export async function checkHosting(inputs, dist = "dist") {
+export async function checkHosting(inputs, dist = "dist", { offlineAssets = false } = {}) {
   if (!inputs.length) throw new Error("Supply at least one Tillpool service origin.");
   const origins = inputs.map(serviceOrigin);
   const web = join(dist, "web"),
@@ -103,17 +137,24 @@ export async function checkHosting(inputs, dist = "dist") {
     if (health?.ok !== true || health.schemaVersion !== SCHEMA_VERSION)
       throw new Error(`Unexpected health or schema at ${origin}.`);
     await request(origin, "/api/workspace", 401);
-    await checkEdition(origin, "/", web);
-    await checkEdition(origin, "/local/", browser);
+    const serviceCount = await checkEdition(origin, "/", web, offlineAssets);
+    const browserCount = await checkEdition(origin, "/local/", browser, offlineAssets);
     console.log(
-      `${origin} passed health, locked API, HTML, entry assets and offline worker checks in both modes.`,
+      `${origin} passed health, locked API, HTML, entry assets and offline worker checks in both modes.` +
+        (offlineAssets
+          ? ` Matched ${serviceCount} service and ${browserCount} browser offline assets.`
+          : ""),
     );
   }
 }
 
 if (import.meta.main) {
   try {
-    await checkHosting(process.argv.slice(2));
+    const { values, positionals } = parseArgs({
+      options: { "offline-assets": { type: "boolean" } },
+      allowPositionals: true,
+    });
+    await checkHosting(positionals, "dist", { offlineAssets: values["offline-assets"] });
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

@@ -13,10 +13,16 @@ import { RecoveryService } from "../build/src/server/recovery.js";
 import { applyCommand, createState, accountBalance } from "../build/src/shared/domain.js";
 import { remapRecoveryState } from "../build/src/shared/recovery.js";
 import { canonical } from "../build/src/shared/validation.js";
-import { downloadBytes, localWorkspace, readTar, seedBrowser } from "./browser-test-utils.mjs";
+import {
+  downloadBytes,
+  localWorkspace,
+  readTar,
+  screenshotDirectory,
+  seedBrowser,
+} from "./browser-test-utils.mjs";
 
+const evidence = await screenshotDirectory("transfer");
 const directory = await mkdtemp(join(tmpdir(), "tillpool-transfer-check-"));
-const evidence = await mkdtemp(join(tmpdir(), "tillpool-transfer-evidence-"));
 const store = new SQLiteStore(join(directory, "ledger.sqlite"));
 const documents = new DocumentStore(
   join(directory, "documents.json"),

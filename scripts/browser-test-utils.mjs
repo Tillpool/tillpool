@@ -1,4 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export function screenshotDirectory(scenario) {
+  const root = process.env.BASALTWATER_VISUAL_EVIDENCE || tmpdir();
+  return mkdtemp(join(root, `tillpool-${scenario}-evidence-`));
+}
 
 export function readTar(bytes) {
   const files = new Map();

@@ -162,9 +162,26 @@ local `dist/web/local/` copy against the entire `dist/static/` tree. At each
 origin it then checks the health response and schema, requires HTTP 401 from
 `/api/workspace` without a session, and compares the served bytes for both editions
 against their builds. This covers `/` and `/local/`, entry scripts, preloaded
-modules, stylesheets, build markers and offline workers. It does not fetch every
-deferred screen or OCR asset. Redirects, TLS trust failures, missing files and
-mismatches fail the check. Keep your household key out of the command.
+modules, stylesheets, build markers and offline workers. Redirects, TLS trust
+failures, missing files and mismatches fail the check. Keep your household key
+out of the command.
+
+For a release or proxy change, add `--offline-assets` to check every file listed
+in each local offline worker, including deferred screens, styles, PDF workers and
+OCR data. This makes hundreds of requests per origin. It checks the worker's
+version against the local build marker, each file against its recorded SHA-256
+digest and the served bytes against the local file. The default check skips
+these extra downloads.
+
+```sh
+npm run check:hosting -- --offline-assets http://127.0.0.1:3000 https://books.example.org
+```
+
+On a Basaltwater host, `basaltwater-web routes --project . --json` lists linked
+forwards. Confirm the target port and the backing user unit's working directory
+against the private operator notes before restarting it. Use the trusted HTTPS
+origin from the matching route. If Node needs the system trust store, set
+`NODE_OPTIONS=--use-system-ca` for the check.
 
 Preserve the established URL, ports, proxy upload limit and
 private state. Leave the configured service running.

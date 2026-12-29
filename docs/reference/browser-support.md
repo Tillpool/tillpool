@@ -13,9 +13,12 @@ their historical passes do not automatically apply to a newer candidate.
 
 ## Repeatable changed-flow checks
 
-Each script uses a free loopback port and its own synthetic data. Screenshots go
-to a new directory under the system temporary directory; set `TMPDIR` to put them
-elsewhere. Run one script at a time on a machine with limited memory. Several
+Each script uses a free loopback port and its own synthetic data. By default,
+screenshots go to a new directory under the system temporary directory. Set
+`TMPDIR` to put them elsewhere. The [Basaltwater loading and transfer recipes](../../CONTRIBUTING.md#optional-basaltwater-integration)
+save screenshots under `BASALTWATER_VISUAL_EVIDENCE` alongside the private
+check report. Disposable service data stays in temporary storage.
+Run one script at a time on a machine with limited memory. Several
 browsers competing for it can slow a page enough to exceed a step's timeout.
 
 `npm run build && node scripts/household-plan-browser-check.mjs` checks income
@@ -96,7 +99,7 @@ logs stay private.
 `npm run build && node scripts/loading-browser-check.mjs` checks deferred screens
 in Chromium/Firefox service and browser-only modes with disposable records.
 It runs the [hosting checks](local-hosting.md#update-an-existing-installation)
-on the disposable loopback service before opening either browser. It covers
+with `--offline-assets` on the disposable loopback service before opening either browser. It covers
 cold startup without Transactions, Accounts, Income, Expense, Reconciliation,
 Tax or Media screen scripts or page-specific styles, the independently styled
 Overview storage summary, Transactions/Media/Tax failed-chunk retry and Media

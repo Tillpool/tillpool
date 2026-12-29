@@ -8,10 +8,10 @@ import { chromium, firefox } from "playwright";
 import { SQLiteStore } from "../build/src/server/store.js";
 import { startService } from "../build/src/server/runtime.js";
 import { MemorySessions } from "../build/src/server/sessions.js";
-import { localWorkspace, seedBrowser } from "./browser-test-utils.mjs";
+import { localWorkspace, screenshotDirectory, seedBrowser } from "./browser-test-utils.mjs";
 
+const evidence = await screenshotDirectory("loading");
 const directory = await mkdtemp(join(tmpdir(), "tillpool-loading-check-"));
-const evidence = await mkdtemp(join(tmpdir(), "tillpool-loading-evidence-"));
 const store = new SQLiteStore(join(directory, "ledger.sqlite"));
 await store.create({
   name: "Synthetic loading",
@@ -94,7 +94,7 @@ async function moneyOpened(page, label) {
   else await page.getByLabel("Statement ending balance (USD)", { exact: true }).waitFor();
 }
 try {
-  await checkHosting([base]);
+  await checkHosting([base], "dist", { offlineAssets: true });
   for (const [engine, type] of Object.entries({ chromium, firefox })) {
     const browser = await type.launch({ headless: true });
     try {

@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "required_tools": ["node", "npm"],
+  "artifact_directories": ["build", "dist", "out", "release"],
+  "recipes": {
+    "loading": {
+      "description": "After npm run verify, use Playwright Chromium and Firefox to check both editions, deferred screens and offline assets on a disposable service.",
+      "argv": [
+        "basaltw",
+        "node",
+        "exec",
+        "--project",
+        ".",
+        "--",
+        "node",
+        "scripts/loading-browser-check.mjs"
+      ],
+      "requires": ["basaltw"]
+    },
+    "ocr": {
+      "description": "After npm run verify, read a synthetic PDF online and offline in browser mode with Playwright Chromium and Firefox.",
+      "argv": [
+        "basaltw",
+        "node",
+        "exec",
+        "--project",
+        ".",
+        "--",
+        "node",
+        "scripts/ocr-browser-check.mjs"
+      ],
+      "requires": ["basaltw"]
+    },
+    "transfers": {
+      "description": "After npm run verify, reuse both builds for synthetic backup, document and recovery transfers in Playwright Chromium and Firefox.",
+      "argv": [
+        "basaltw",
+        "node",
+        "exec",
+        "--project",
+        ".",
+        "--",
+        "node",
+        "scripts/data-transfer-browser-check.mjs"
+      ],
+      "requires": ["basaltw"]
+    }
+  }
+}

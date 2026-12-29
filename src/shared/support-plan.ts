@@ -183,6 +183,16 @@ export function validWindow(asOf: string, months: string) {
   );
   return new Date(Date.UTC(year, month + Number(months), 0)).toISOString().slice(0, 10);
 }
+export function premiumPeriod(
+  { year, row }: Pick<ReturnType<typeof premiumOptions>[number], "year" | "row">,
+  day: number,
+) {
+  const firstDay = Math.min(day, new Date(Date.UTC(year, Number(row.from), 0)).getUTCDate());
+  return {
+    start: year + "-" + row.from.padStart(2, "0") + "-" + String(firstDay).padStart(2, "0"),
+    end: new Date(Date.UTC(year, Number(row.through), 0)).toISOString().slice(0, 10),
+  };
+}
 /** A copied premium must still have the same source, months, payer and cash amount. */
 export function premiumChanges(state: State, p: SupportPlan, replay = false): Change[] {
   const choices = premiumOptions(state, replay);
@@ -205,16 +215,14 @@ export function premiumChanges(state: State, p: SupportPlan, replay = false): Ch
     seen.add(identity);
     check(typeof link.day === "string" && /^[1-9]\d?$/.test(link.day), "Choose a premium due day.");
     const day = integer(Number(link.day), 1, 31);
-    const { row: c, year } = option;
-    const firstDay = Math.min(day, new Date(Date.UTC(year, Number(c.from), 0)).getUTCDate());
-    const first = year + "-" + c.from.padStart(2, "0") + "-" + String(firstDay).padStart(2, "0");
+    const { start, end } = premiumPeriod(option, day);
     return {
-      ...newChange(link.key, first),
+      ...newChange(link.key, start),
       kind: "premium",
       person: option.person,
-      label: c.label,
-      amount: c.paid,
-      end: new Date(Date.UTC(year, Number(c.through), 0)).toISOString().slice(0, 10),
+      label: option.row.label,
+      amount: option.row.paid,
+      end,
     };
   });
 }

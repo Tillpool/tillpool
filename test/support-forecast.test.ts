@@ -22,6 +22,7 @@ import {
   newAward,
   newChange,
   newFund,
+  premiumOptions,
   savedSupport,
   supportHistory,
   validateSupport,
@@ -29,6 +30,7 @@ import {
 } from "../src/shared/support-plan.js";
 import {
   projectSupport,
+  premiumPreview,
   defaultTrial,
   supportCsv,
   supportBaseline,
@@ -162,6 +164,15 @@ test("approved benefits, date-limited offsets and savings cap at the actual cost
   );
   assert.equal(r.funds[0]!.exhausted, "2026-03-01");
   assert.equal(r.funds[0]!.remaining, 2000n);
+  assert.deepEqual(r.schedules.get("one"), {
+    name: "Care and transportation",
+    count: 4,
+    first: "2026-02-01",
+    last: "2026-02-22",
+    total: 16000n,
+    covered: 15000n,
+  });
+  assert.equal(r.schedules.get("two")!.covered, 3520n);
   assert.equal(
     projectSupport(s, p, { ...defaultTrial, benefits: "pending" }).available - r.available,
     4530n,
@@ -249,6 +260,51 @@ test("partial months, leap years, anchored month ends and quarterly payments ret
   assert.equal(r.end, "2028-04-30");
   assert.equal(r.impact, -8800n);
 });
+test("premium previews and change totals count only dates after the balance date, without assuming renewal", () => {
+  const annual = blankPlan(2026);
+  annual.coverage = [
+    {
+      ...newCoverage("policy"),
+      label: "Test policy",
+      status: "enrolled",
+      from: "11",
+      through: "12",
+      paid: "17.65",
+    },
+  ];
+  const state = command(initial(), "finance-change", { kind: "household-plan", value: annual });
+  const option = premiumOptions(state)[0]!;
+  const p = newSupportPlan("2026-12-01");
+  p.premiums = [
+    { key: "linked", policy: option.policy, version: option.version, year: 2026, day: "1" },
+  ];
+  p.changes = [
+    { ...newChange("late", "2028-01-01"), amount: "23.45", frequency: "once" },
+    { ...newChange("gap", "2026-11-30"), end: "2026-12-24", amount: "9" },
+  ];
+  const none = projectSupport(state, p);
+  assert.equal(none.impact, 0n);
+  assert.equal(premiumPreview(option, none).count, 0);
+  assert.deepEqual(
+    [...none.schedules.values()].map((r) => [r.count, r.first, r.last, r.total]),
+    Array(3).fill([0, undefined, undefined, 0n]),
+  );
+  p.premiums[0]!.day = "31";
+  const last = projectSupport(state, p);
+  assert.equal(last.impact, -1765n);
+  assert.equal(last.schedules.get("linked")!.first, "2026-12-31");
+  assert.equal(last.schedules.get("linked")!.count, 1);
+  assert.equal(last.schedules.get("linked")!.total, 1765n);
+  assert.equal(
+    premiumPreview(option, { asOf: "2026-11-30", end: "2026-12-31" }).first,
+    "2026-12-01",
+  );
+  assert.equal(premiumPreview(option, { asOf: "2026-06-30", end: "2026-10-31" }).count, 0);
+  assert.equal(
+    projectSupport(state, { ...p, asOf: "2026-12-31" }).schedules.get("linked")!.count,
+    0,
+  );
+});
 test("linked policies are opt in, restricted to enrolled months and invalidated on correction", () => {
   const annual = blankPlan(2026);
   annual.coverage = [
@@ -272,6 +328,8 @@ test("linked policies are opt in, restricted to enrolled months and invalidated 
     ["2026-02-28", "2026-03-31"],
   );
   assert.equal(r.impact, -2304n);
+  assert.equal(r.schedules.get("linked")!.first, "2026-02-28");
+  assert.equal(r.schedules.get("linked")!.last, "2026-03-31");
   assert.throws(
     () => save(s, { ...p, premiums: [...p.premiums, { ...p.premiums[0]!, key: "repeat" }] }),
     /once/,

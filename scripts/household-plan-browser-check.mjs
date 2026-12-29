@@ -151,10 +151,41 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         }))
           await control(name).fill(value);
         await control("Household transaction").selectOption("original-expense");
-        await control("Amount to allocate").fill("8");
+        await control("Amount to allocate").fill("8.25");
         await click("Link amount");
+        await click("Edit amount");
+        await control("Amount to allocate").fill("18.01");
+        await panel.getByText(/Only \$18.00 is available/).waitFor();
+        assert.ok(await panel.getByRole("button", { name: "Update amount" }).isDisabled());
+        assert.ok(await panel.getByRole("button", { name: "Save plan" }).isDisabled());
+        await narrow();
+        await control("Amount to allocate").fill("8");
+        await tab("View source");
+        await page.getByRole("heading", { name: "Synthetic Corner Store", exact: true }).waitFor();
+        await page.goBack();
+        assert.equal(await control("Nickname").inputValue(), "Sample");
+        assert.equal(await control("Other support you paid").inputValue(), "2");
+        assert.equal(await control("Amount to allocate").inputValue(), "8");
+        assert.ok(await control("Amount to allocate").isVisible());
+        await tab("Coverage");
+        await tab("Return to dependents");
+        await click("Update amount");
+        await panel.getByText(/\$10.00 left of \$18.00/).waitFor();
         await panel.locator(".hp-totals").getByText("Half or less", { exact: true }).waitFor();
 
+        await click("+ Add dependent");
+        const other = panel.locator(".hp-person").first();
+        await other.locator("summary").filter({ hasText: "Annual support" }).click();
+        await other.getByLabel("Household transaction").selectOption("original-expense");
+        assert.equal(await other.getByLabel("Amount to allocate").inputValue(), "10.00");
+        await other.getByRole("button", { name: "Link amount" }).click();
+        const first = panel.locator(".hp-person").last();
+        await first.getByRole("button", { name: "Edit amount" }).click();
+        await first.getByLabel("Amount to allocate").fill("8.01");
+        await first.getByText(/Only \$8.00 is available/).waitFor();
+        await click("Cancel split");
+        await other.getByRole("button", { name: "Remove draft" }).click();
+        await panel.getByText(/\$10.00 left of \$18.00/).waitFor();
         await panel.locator("summary").filter({ hasText: "Tax and filing" }).click();
         await control("Income requires a return?").selectOption("no");
         await narrow();
@@ -207,6 +238,13 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         }
         await click("Save plan");
         await panel.getByText("Saved plan · 2026").waitFor();
+        await page.reload();
+        assert.equal(await control("Whole family").inputValue(), "498.01");
+        await control("Whole family").fill("700");
+        await tab("Forecast care costs and benefits");
+        await panel.getByText("New forecast", { exact: true }).waitFor();
+        await page.goBack();
+        assert.equal(await control("Whole family").inputValue(), "700");
         await page.reload();
         assert.equal(await control("Whole family").inputValue(), "498.01");
         await page.setViewportSize({ width: 1280, height: 800 });
@@ -327,6 +365,8 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         else {
           await loseReply("Save plan", async () => {
             await control("Paid per month").fill("35");
+            await tab("Forecast care costs and benefits");
+            await page.goBack();
             await refresh();
             await panel.getByText(/A newer plan was saved/).waitFor();
             assert.equal(await control("Paid per month").inputValue(), "35");
@@ -351,13 +391,35 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await summary("Base cash and timing");
         await ending("$982.00");
         await tab("Cash changes");
+        await panel.getByText(/First payment 2026-12-01/).waitFor();
         await click("Include premium");
+        await panel.getByText("Once on 2026-12-01").waitFor();
+        await tab("Outlook");
+        await summary("Base cash and timing");
+        await control("Balances through").fill("2026-12-01");
+        await tab("Check cash changes");
+        await panel.getByText(/No premium payments in this forecast/).waitFor();
+        await control("Monthly due day").fill("31");
+        await panel.getByText("Once on 2026-12-31").waitFor();
+        await tab("Review 2027 coverage");
+        assert.equal(await control("Plan year").inputValue(), "2027");
+        await page.goBack();
+        assert.equal(await control("Monthly due day").inputValue(), "31");
+        await tab("Outlook");
+        await summary("Base cash and timing");
+        await control("Balances through").fill("2026-11-30");
+        await tab("Cash changes");
+        await control("Monthly due day").fill("1");
         await ending("$962.00");
         await click("+ Add change");
         assert.equal(await panel.getByRole("button", { name: "Save forecast" }).isDisabled(), true);
         await control("Short label").fill("Synthetic cost");
         await control("For whom").selectOption({ label: "Sample" });
         await control("Amount each time").fill("125");
+        await panel.getByText("$1,500.00 scheduled", { exact: true }).waitFor();
+        await control("First date").fill("2028-01-01");
+        await panel.getByText(/No dates in this forecast/).waitFor();
+        await control("First date").fill("2026-12-01");
         await ending("−$538.00");
         await tab("Benefits");
         await click("+ Add benefit");
@@ -416,7 +478,12 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         assert.match(csv.trim().split("\r\n").at(-1), /,-338.00,/);
         assert.doesNotMatch(csv, /Sample|Synthetic|respite|262.00/);
         if (local) await click("Save forecast");
-        else await loseReply("Save forecast", refresh);
+        else
+          await loseReply("Save forecast", async () => {
+            await tab("Household planner");
+            await page.goBack();
+            await refresh();
+          });
         await panel.getByText("Forecast saved", { exact: true }).waitFor();
         await page.reload();
         await ending("−$338.00");
@@ -429,7 +496,12 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("Application status").selectOption("approved");
         await ending("$262.00");
         if (local) await click("Save forecast");
-        else await loseReply("Save forecast", () => click("Save forecast"));
+        else
+          await loseReply("Save forecast", async () => {
+            await tab("Household planner");
+            await page.goBack();
+            await click("Save forecast");
+          });
         await panel.getByText("Forecast saved", { exact: true }).waitFor();
         await page.goto(root + "?page=attention&from=2027-01-02");
         const row = page.locator(".attention-list li").filter({ hasText: "Review household plan" });

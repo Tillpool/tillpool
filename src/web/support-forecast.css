@@ -4,6 +4,20 @@
 .sf .hp-fields {
   gap: 14px;
 }
+.sf-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.sf-schedule b {
+  color: var(--seafoam-ink);
+}
 .sf .sf-settings {
   padding: 14px 20px;
 }

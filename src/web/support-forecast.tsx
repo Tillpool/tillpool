@@ -22,6 +22,7 @@ import {
 } from "../shared/support-plan.js";
 import {
   defaultTrial,
+  premiumPreview,
   projectSupport,
   supportBaseline,
   type Trial,
@@ -92,8 +93,77 @@ function attempt<T>(fn: () => T) {
 function baselineStart(asOf: string) {
   return attempt(() => addDays(asOf, 1)).value ?? "";
 }
-function Changes({ editor, state }: { editor: Editor; state: State }) {
-  const { p, edit, people, options, first } = editor;
+
+function ScheduleLine({
+  projection,
+  id,
+  premium = false,
+}: {
+  projection: SupportProjection | null;
+  id: string;
+  premium?: boolean;
+}) {
+  const row = projection?.schedules.get(id);
+  if (!row || !projection) return null;
+  if (!row.count)
+    return (
+      <p className="hp-warn" role="status">
+        No {premium ? "premium payments" : "dates"} in this forecast. Only dates after{" "}
+        {projection.asOf} through {projection.end} count.{" "}
+        {premium
+          ? "Check the due day and saved coverage period."
+          : "Check the dates and repeat interval."}
+      </p>
+    );
+  return (
+    <div className="sf-schedule">
+      <b>{money(row.total)} scheduled</b>
+      <span>
+        {row.count === 1
+          ? "Once on " + row.first
+          : row.count + " dates · " + row.first + " to " + row.last}
+      </span>
+      {row.covered > 0n && (
+        <span>
+          Household pays {money(row.total - row.covered)} after benefits and outside savings
+        </span>
+      )}
+    </div>
+  );
+}
+
+function PremiumTiming({
+  option,
+  base,
+}: {
+  option: Editor["options"][number];
+  base: SupportBaseline | null;
+}) {
+  if (!base || !option.ready) return null;
+  const preview = premiumPreview(option, base);
+  return (
+    <small>
+      {preview.count
+        ? "First payment " + preview.first + " if due on day 1"
+        : preview.end <= base.asOf
+          ? "Coverage ended by the balance date. No payments in this forecast."
+          : preview.start > base.end
+            ? "Coverage begins after this forecast ends."
+            : "No payments on day 1 remain. Check the due day after linking."}
+    </small>
+  );
+}
+
+function Changes({
+  editor,
+  state,
+  base,
+}: {
+  editor: Editor;
+  state: State;
+  base: SupportBaseline | null;
+}) {
+  const { p, edit, people, options, first, projection } = editor;
   const used = new Set(p.awards.filter((a) => a.use === "offset").map((a) => a.target));
   return (
     <>
@@ -165,11 +235,7 @@ function Changes({ editor, state }: { editor: Editor; state: State }) {
                 Check for the same payment in payroll, recurring bills and linked premiums.
               </small>
             )}
-            {((c.end && c.end <= p.asOf) || (c.frequency === "once" && c.start <= p.asOf)) && (
-              <p className="hp-warn">
-                This period is already past the balance date and adds no future cash flows.
-              </p>
-            )}
+            <ScheduleLine projection={projection} id={c.key} />
           </section>
         );
       })}
@@ -183,8 +249,24 @@ function Changes({ editor, state }: { editor: Editor; state: State }) {
         <p>
           Include an enrolled premium only if paid from household cash outside payroll and other
           scheduled spending. Check the due day and partial months. Coverage ends with the saved
-          period.
+          period. Save changes in Household planner before linking them here.
         </p>
+        {base &&
+          planYears
+            .filter(
+              (year) =>
+                year > Number(base.asOf.slice(0, 4)) && year <= Number(base.end.slice(0, 4)),
+            )
+            .map((year) => (
+              <p key={year}>
+                Premiums do not renew automatically.{" "}
+                <RouteLink
+                  route={{ page: "household-plan", year: String(year), planSection: "coverage" }}
+                >
+                  Review {year} coverage
+                </RouteLink>
+              </p>
+            ))}
         {p.premiums.map((l) => {
           const option = options.find((o) => o.year === l.year && o.policy === l.policy);
           const { input } = fields(l, (patch) => edit({ premiums: update(p.premiums, l, patch) }));
@@ -221,6 +303,7 @@ function Changes({ editor, state }: { editor: Editor; state: State }) {
                   "age",
                 )}
               </div>
+              <ScheduleLine projection={projection} id={l.key} premium />
               {used.has(l.key) && (
                 <small>Remove the cost link under Benefits before unlinking this premium.</small>
               )}
@@ -238,6 +321,7 @@ function Changes({ editor, state }: { editor: Editor; state: State }) {
                     ? money(amount(o.row.paid)!) + " per month"
                     : "Review missing premiums, duplicate people or overlapping Marketplace periods."}
                 </small>
+                <PremiumTiming option={o} base={base} />
               </span>
               <button
                 className="secondary"
@@ -705,7 +789,7 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
   const history = useMemo(() => supportHistory(state), [state]);
   const saved = history.at(-1);
   const [trial, setTrial] = useState(defaultTrial);
-  const { draft, setDraft, save, message } = usePlanDraft(state, submit, saved);
+  const { draft, setDraft, save, message } = usePlanDraft("support-forecast", state, submit, saved);
   const p =
     draft ?? (saved ? { ...saved.plan, beforeVersion: saved.version } : newSupportPlan(today));
   const edit = (patch: Partial<SupportPlan>) => setDraft({ ...p, ...patch });
@@ -732,6 +816,7 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
     ? attempt(() => projectSupport(state, p, defaultTrial, base))
     : { value: null, error: baseline.error };
   const projection = result.value;
+  const outside = projection ? [...projection.schedules.values()].filter((s) => !s.count) : [];
   const active =
     trial.excluded.length ||
     trial.benefits !== "approved" ||
@@ -749,7 +834,7 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
     : result.error;
   async function persist() {
     if (!draft || error) return;
-    if (await save("support-forecast", { ...draft })) setDraft(null);
+    if (await save(draft)) setDraft(null);
   }
   return (
     <div className="planning-page hp sf">
@@ -778,6 +863,14 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
             <b>Forecast paused</b>
             <span>{error}</span>
           </div>
+        )}
+        {outside.length > 0 && route.supportTab !== "changes" && (
+          <p className="hp-warn">
+            No dates in this forecast for {outside.map((s) => s.name).join(", ")}.{" "}
+            <RouteLink route={{ page: "support-forecast", supportTab: "changes" }}>
+              Check cash changes
+            </RouteLink>
+          </p>
         )}
         {!route.supportTab ? (
           <>
@@ -851,7 +944,7 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
                 <p>Resolve the forecast inputs to see monthly detail.</p>
               )
             ) : (
-              <Changes editor={editor} state={state} />
+              <Changes editor={editor} state={state} base={base} />
             )}
           </>
         )}
@@ -902,7 +995,7 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
               {draft
                 ? message && message !== "Saved."
                   ? message
-                  : "Save changes before leaving"
+                  : "Unsaved · Save before reloading or switching workspaces"
                 : saved
                   ? "Forecast saved"
                   : "New forecast"}

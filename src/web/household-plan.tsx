@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import {
   amount,
@@ -36,6 +36,7 @@ import { money, decimal } from "../shared/money.js";
 import { taxRows, taxWorkpaperSummary } from "../shared/tax-finance.js";
 import { taxWages, taxWageStale } from "../shared/tax-wages.js";
 import { workspaceData } from "../shared/workspace.js";
+import { useWorkspaceFormDraft } from "./workspace-form-drafts.js";
 import { usePlanDraft } from "./finance-submit.js";
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
@@ -246,30 +247,186 @@ function Income({ p, edit, state }: Editor) {
     </>
   );
 }
+type Allocation = { person: string; source: string; amount: string };
+type LinkEditor = {
+  sources: SupportSources;
+  remaining: Map<string, bigint>;
+  pending: Allocation | null;
+  stage: (next: Allocation | null) => void;
+};
+function SupportLinks({
+  d,
+  edit,
+  links,
+}: {
+  d: Dependent;
+  edit: Patch<Dependent>;
+  links: LinkEditor;
+}) {
+  const { sources, remaining, pending, stage } = links;
+  const amountField = useRef<HTMLInputElement>(null);
+  const current = pending?.person === d.key ? pending : null;
+  const selected = current?.source ?? "";
+  const original = d.costs.find((c) => c.source === selected);
+  const maximum = (remaining.get(selected) ?? 0n) + (original ? amount(original.amount)! : 0n);
+  const value = amount(current?.amount ?? "");
+  const problem = !current
+    ? ""
+    : !sources.has(selected)
+      ? "Transaction unavailable. Cancel and review the source."
+      : !value
+        ? "Enter a positive amount with up to two decimal places."
+        : value > maximum
+          ? "Only " + money(maximum) + " is available for this person."
+          : "";
+  return (
+    <>
+      <h3>Link recorded costs and reimbursements</h3>
+      <p>
+        Use the household share of each transaction. Only select income for reimbursements. Links do
+        not move money.
+      </p>
+      {d.costs.map((c) => {
+        const src = sources.get(c.source);
+        return (
+          <div key={c.source} className="hp-line">
+            <span>
+              {src ? src.date + " · " + src.description : "Unavailable source · Unlink and review"}{" "}
+              ·{" "}
+              <b>
+                {src && src.amount < 0 ? "−" : ""}
+                {usd(amount(c.amount))}
+              </b>{" "}
+              <RouteLink route={{ page: "transactions", record: c.source, activity: "all" }}>
+                View source
+              </RouteLink>
+              {src && (
+                <small>
+                  {money(remaining.get(c.source)!)} left of{" "}
+                  {money(src.amount < 0n ? -src.amount : src.amount)} across all people
+                </small>
+              )}
+            </span>
+            <div className="planning-actions">
+              {src && (
+                <button
+                  className="text-button"
+                  disabled={!!pending}
+                  onClick={() => {
+                    stage({ person: d.key, ...c });
+                    requestAnimationFrame(() => amountField.current?.select());
+                  }}
+                >
+                  Edit amount
+                </button>
+              )}
+              <button
+                className="text-button"
+                disabled={!!pending}
+                onClick={() => edit({ costs: d.costs.filter((row) => row !== c) })}
+              >
+                Unlink
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      <div className="hp-grid">
+        <Field label="Household transaction">
+          <select
+            disabled={!!original || (!!pending && !current)}
+            value={selected}
+            onChange={(e) => {
+              const source = e.target.value;
+              stage(
+                source ? { person: d.key, source, amount: decimal(remaining.get(source)!) } : null,
+              );
+            }}
+          >
+            <option value="">Select a transaction</option>
+            {[...sources]
+              .filter(
+                ([key]) =>
+                  key === selected ||
+                  ((remaining.get(key) ?? 0n) > 0n && !d.costs.some((c) => c.source === key)),
+              )
+              .map(([key, s]) => (
+                <option key={key} value={key}>
+                  {s.date} · {s.description} · {s.amount < 0n ? "Reimbursement or refund · " : ""}
+                  {original?.source === key
+                    ? money(maximum) + " limit"
+                    : money(remaining.get(key)!) + " left"}
+                </option>
+              ))}
+          </select>
+        </Field>
+        <Field
+          label="Amount to allocate"
+          hint={
+            problem || (current ? money(maximum - value!) + " left after this split" : undefined)
+          }
+        >
+          <input
+            ref={amountField}
+            disabled={!current}
+            value={current?.amount ?? ""}
+            autoComplete="off"
+            inputMode="decimal"
+            aria-invalid={!!problem}
+            onChange={(e) => current && stage({ ...current, amount: e.target.value })}
+          />
+        </Field>
+        <div className="planning-actions">
+          <button
+            className="secondary"
+            disabled={!current || !!problem}
+            onClick={() => {
+              if (!current || problem) return;
+              const cost = { source: current.source, amount: current.amount };
+              edit({
+                costs: original
+                  ? d.costs.map((row) => (row === original ? cost : row))
+                  : [...d.costs, cost],
+              });
+              stage(null);
+            }}
+          >
+            {original ? "Update amount" : "Link amount"}
+          </button>
+          {current && (
+            <button className="text-button" onClick={() => stage(null)}>
+              Cancel split
+            </button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
 function PersonCard({
   d,
   edit,
   state,
   p,
-  sources,
-  remaining,
+  links,
   remove,
 }: {
   d: Dependent;
   edit: Patch<Dependent>;
   state: State;
   p: HouseholdPlan;
-  sources: SupportSources;
-  remaining: Map<string, bigint>;
+  links: LinkEditor;
   remove: () => void;
 }) {
   const { input, pick } = fields(d, edit);
+  const { sources, pending } = links;
+  const [open, setOpen] = useWorkspaceFormDraft(
+    "support-open." + p.year + "." + d.key,
+    () => false,
+  );
   const support = supportEstimate(d, sources);
   const members = workspaceData(state).people;
   const notes = dependentReview(p.year, d, sources);
-  const allocations = d.costs;
-  const [selected, select] = useState("");
-  const [allocation, change] = useState("");
   const memberOptions = Object.fromEntries(
     members.filter((m) => !m.archived || m.id === d.member).map((m) => [m.id, m.name]),
   );
@@ -281,12 +438,16 @@ function PersonCard({
           {d.archived ? " · Archived" : ""}
         </h2>
         <div className="planning-actions">
-          <button className="secondary" onClick={() => edit({ archived: !d.archived })}>
+          <button
+            className="secondary"
+            disabled={pending?.person === d.key}
+            onClick={() => edit({ archived: !d.archived })}
+          >
             {d.archived ? "Restore" : "Archive"}
           </button>
           {!currentPlan(state, p.year)?.plan.people.some((person) => person.key === d.key) &&
             !p.coverage.some((c) => c.person === d.key) && (
-              <button className="text-button" onClick={remove}>
+              <button className="text-button" disabled={pending?.person === d.key} onClick={remove}>
                 Remove draft
               </button>
             )}
@@ -314,7 +475,11 @@ function PersonCard({
         <p>Excluded from active estimates. Links remain reserved. Restore to edit costs.</p>
       ) : (
         <>
-          <details className="hp-detail">
+          <details
+            className="hp-detail"
+            open={open}
+            onToggle={(e) => setOpen(e.currentTarget.open)}
+          >
             <summary>Annual support worksheet · {pct(support.percent)} provided by you</summary>
             <p>
               Include the entire year, even before a move. Use amounts actually spent. Enter 0
@@ -353,93 +518,7 @@ function PersonCard({
                 "Other payers, including amounts reimbursed by them.",
               )}
             </div>
-            <h3>Link recorded costs and reimbursements</h3>
-            <p>
-              Uses only the household share. Select income only for reimbursements. Links do not
-              move money.
-            </p>
-            {allocations.map((c, i) => {
-              const src = sources.get(c.source);
-              return (
-                <div key={c.source} className="hp-line">
-                  <span>
-                    {src
-                      ? src.date + " · " + src.description
-                      : "Unavailable source · Unlink and review"}{" "}
-                    · {src && src.amount < 0 ? "−" : ""}
-                    {usd(amount(c.amount))}{" "}
-                    <RouteLink route={{ page: "transactions", record: c.source, activity: "all" }}>
-                      View source
-                    </RouteLink>
-                  </span>
-                  <button
-                    className="text-button"
-                    onClick={() => edit({ costs: allocations.filter((_, j) => i !== j) })}
-                  >
-                    Unlink
-                  </button>
-                </div>
-              );
-            })}
-            <div className="hp-grid">
-              <Field label="Household transaction">
-                <select
-                  value={selected}
-                  onChange={(e) => {
-                    const key = e.target.value;
-                    select(key);
-                    const available = remaining.get(key);
-                    change(available ? decimal(available) : "");
-                  }}
-                >
-                  <option value="">Select a transaction</option>
-                  {[...sources]
-                    .filter(
-                      ([key]) =>
-                        (remaining.get(key) ?? 0n) > 0n &&
-                        !allocations.some((c) => c.source === key),
-                    )
-                    .map(([key, s]) => (
-                      <option key={key} value={key}>
-                        {s.date} · {s.description} ·{" "}
-                        {s.amount < 0n ? "Reimbursement or refund · " : ""}
-                        {money(remaining.get(key)!)} left
-                      </option>
-                    ))}
-                </select>
-              </Field>
-              <Field
-                label="Amount to allocate"
-                hint={
-                  selected
-                    ? usd(remaining.get(selected) ?? null) + " left across all people"
-                    : undefined
-                }
-              >
-                <input
-                  value={allocation}
-                  inputMode="decimal"
-                  onChange={(e) => change(e.target.value)}
-                />
-              </Field>
-              <div>
-                <button
-                  className="secondary"
-                  disabled={
-                    !selected ||
-                    (amount(allocation) ?? 0n) <= 0n ||
-                    (amount(allocation) ?? 0n) > (remaining.get(selected) ?? 0n)
-                  }
-                  onClick={() => {
-                    edit({ costs: [...allocations, { source: selected, amount: allocation }] });
-                    select("");
-                    change("");
-                  }}
-                >
-                  Link amount
-                </button>
-              </div>
-            </div>
+            <SupportLinks d={d} edit={edit} links={links} />
             <div className="hp-totals">
               <Metric name="Net cash cost" value={usd(support.net)} />
               <Metric name="Your support" value={usd(support.household)} />
@@ -516,12 +595,11 @@ function People({
   state,
   p,
   edit,
-  sources,
+  links,
   editPending,
-}: Editor & { sources: SupportSources; editPending: boolean }) {
+}: Editor & { links: LinkEditor; editPending: boolean }) {
   const prior = currentPlan(state, p.year - 1)?.plan;
   const [showAll, show] = useState(false);
-  const remaining = availableSupport(p, sources);
   const archived = p.people.filter((d) => d.archived);
   return (
     <>
@@ -562,8 +640,7 @@ function People({
             key={d.key}
             d={d}
             state={state}
-            sources={sources}
-            remaining={remaining}
+            links={links}
             p={p}
             edit={(patch) =>
               edit({
@@ -1036,22 +1113,35 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
   const year: PlanYear = requested === 2027 ? 2027 : 2026;
   const [error, setError] = useState("");
   const saved = currentPlan(state, year);
-  const { draft, setDraft, save, message } = usePlanDraft(state, submit, saved);
+  const { draft, setDraft, save, message } = usePlanDraft("household-plan", state, submit, saved);
+  // Pin the plan being split even if this is the first edit. A refresh must
+  // never apply an in-progress correction to someone else's newer version.
+  const [split, setSplit] = useWorkspaceFormDraft<{
+    allocation: Allocation;
+    plan: HouseholdPlan;
+  } | null>("support-split", () => null);
+  const pending = split?.allocation ?? null;
   const sources = useMemo(() => supportSources(state, year), [state, year]);
-  if (draft && draft.year !== requested)
+  const draftYear = draft?.year ?? split?.plan.year;
+  function discard() {
+    setDraft(null);
+    setSplit(null);
+    setError("");
+  }
+  if (draftYear && draftYear !== requested)
     return (
       <section className="panel">
-        <h2>Unsaved changes for {draft.year}</h2>
-        <RouteLink route={{ page: "household-plan", year: String(draft.year) }}>
-          Return to draft
-        </RouteLink>
-        <button
-          className="secondary"
-          onClick={() => {
-            setDraft(null);
-            setError("");
+        <h2>Unsaved changes for {draftYear}</h2>
+        <RouteLink
+          route={{
+            page: "household-plan",
+            year: String(draftYear),
+            planSection: pending ? "people" : undefined,
           }}
         >
+          Return to draft
+        </RouteLink>
+        <button className="secondary" disabled={busy} onClick={discard}>
           Discard draft
         </button>
       </section>
@@ -1070,7 +1160,10 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
         </div>
       </section>
     );
-  const p = draft ?? (saved ? { ...saved.plan, beforeVersion: saved.version } : blankPlan(year));
+  const p =
+    draft ??
+    split?.plan ??
+    (saved ? { ...saved.plan, beforeVersion: saved.version } : blankPlan(year));
   const stale = p.beforeVersion !== (saved?.version ?? null);
   const edit: Patch<HouseholdPlan> = (patch) => {
     setDraft({ ...p, ...patch });
@@ -1083,12 +1176,18 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
       setError(e instanceof Error ? e.message : "Check the plan fields.");
       return;
     }
-    if (await save("household-plan", { ...p })) {
+    if (await save(p)) {
       setDraft(null);
       setError("");
     }
   }
   const editor = { p, state, edit };
+  const links: LinkEditor = {
+    sources,
+    remaining: availableSupport(p, sources),
+    pending,
+    stage: (allocation) => setSplit(allocation && { allocation, plan: p }),
+  };
   return (
     <div className="planning-page hp">
       <div className="page-heading planning-heading">
@@ -1105,7 +1204,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
         <Field label="Plan year">
           <select
             value={year}
-            disabled={!!draft || busy}
+            disabled={!!draft || !!pending || busy}
             onChange={(e) => navigate({ ...route, year: e.target.value })}
           >
             {Object.keys(planRules).map((y) => (
@@ -1129,7 +1228,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
       </nav>
       <fieldset disabled={busy} key={year} className="hp-fields">
         {route.planSection === "people" ? (
-          <People {...editor} sources={sources} editPending={!!draft} />
+          <People {...editor} links={links} editPending={!!draft || !!pending} />
         ) : route.planSection === "coverage" ? (
           <CoveragePage {...editor} />
         ) : route.planSection === "compare" ? (
@@ -1145,6 +1244,18 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
             <strong role="alert">
               A newer plan was saved. Review saved versions before discarding your draft.
             </strong>
+          ) : pending ? (
+            <strong role="status">
+              Finish or cancel the split for{" "}
+              {p.people.find((d) => d.key === pending.person)?.name || "this person"} before saving.{" "}
+              {route.planSection !== "people" && (
+                <RouteLink
+                  route={{ page: "household-plan", year: String(year), planSection: "people" }}
+                >
+                  Return to dependents
+                </RouteLink>
+              )}
+            </strong>
           ) : error ? (
             <strong role="alert">{error}</strong>
           ) : (
@@ -1152,7 +1263,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
               {draft
                 ? message && message !== "Saved."
                   ? message
-                  : "Save changes before leaving"
+                  : "Unsaved · Save before reloading or switching workspaces"
                 : saved
                   ? "Saved plan · " + year
                   : "New plan · " + year}
@@ -1160,19 +1271,16 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
           )}
         </div>
         <div className="planning-actions">
-          {draft && (
-            <button
-              className="text-button"
-              disabled={busy}
-              onClick={() => {
-                setDraft(null);
-                setError("");
-              }}
-            >
+          {(draft || pending) && (
+            <button className="text-button" disabled={busy} onClick={discard}>
               Discard draft
             </button>
           )}
-          <button className="primary" disabled={!draft || stale || busy} onClick={persist}>
+          <button
+            className="primary"
+            disabled={!draft || !!pending || stale || busy}
+            onClick={persist}
+          >
             Save plan
           </button>
         </div>

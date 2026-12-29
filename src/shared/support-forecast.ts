@@ -6,6 +6,7 @@ import {
   changeTypes,
   eligibleCost,
   premiumChanges,
+  premiumPeriod,
   programs,
   validateSupport,
   validWindow,
@@ -75,6 +76,25 @@ export function supportBaseline(state: State, asOf: string, months: string, scen
   };
 }
 export type SupportBaseline = ReturnType<typeof supportBaseline>;
+/** Default for a newly linked premium, before the household chooses its due day. */
+export function premiumPreview(
+  option: Parameters<typeof premiumPeriod>[0],
+  { asOf, end }: Pick<SupportBaseline, "asOf" | "end">,
+) {
+  const period = premiumPeriod(option, 1);
+  const dates = occurrences({ ...period, frequency: "monthly" }, asOf, end);
+  return { ...period, count: dates.length, first: dates[0] };
+}
+
+type ScheduleSummary = {
+  name: string;
+  count: number;
+  first: string | undefined;
+  last: string | undefined;
+  total: bigint;
+  covered: bigint;
+};
+
 export interface Trial {
   benefits: "approved" | "pending" | "none";
   excluded: string[];
@@ -160,13 +180,24 @@ export function projectSupport(
     person: "",
   }));
   const premiumDays = new Map(p.premiums.map((l) => [l.key, Number(l.day)]));
+  const schedules = new Map<string, ScheduleSummary>();
   for (const c of [...p.changes, ...premiumChanges(state, p)].filter(included)) {
     const amount = parseMoney(c.amount);
-    for (const date of occurrences(c, asOf, end, premiumDays.get(c.key))) {
+    const dates = occurrences(c, asOf, end, premiumDays.get(c.key));
+    const name = c.label || changeTypes[c.kind];
+    schedules.set(c.key, {
+      name,
+      count: dates.length,
+      first: dates[0],
+      last: dates.at(-1),
+      total: amount * BigInt(dates.length),
+      covered: 0n,
+    });
+    for (const date of dates) {
       events.push({
         key: c.key,
         date,
-        name: c.label || changeTypes[c.kind],
+        name,
         kind: c.kind,
         amount,
         person: c.person,
@@ -315,6 +346,7 @@ export function projectSupport(
             }
             row.offset += offset;
             row.draw += draw;
+            if (offset || draw) schedules.get(e.key)!.covered += offset + draw;
             cash = offset + draw - v;
           }
         }
@@ -349,6 +381,7 @@ export function projectSupport(
     asOf,
     end,
     months,
+    schedules,
     possibleDuplicates,
     opening,
     low,

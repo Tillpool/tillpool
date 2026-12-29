@@ -1,15 +1,28 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import type { FinanceCommand } from "../shared/finance-types.js";
 import { canonical } from "../shared/validation.js";
 import type { Submission } from "./ui.js";
-/** Retain the exact identity and payload across uncertain network outcomes. */
+import { useWorkspaceFormDraft } from "./workspace-form-drafts.js";
+
+type SubmissionState = {
+  pending: Map<string, FinanceCommand>;
+  message: string;
+  unconfirmed?: string;
+};
+const initialSubmission = (): SubmissionState => ({ pending: new Map(), message: "" });
+
 export function useFinanceSubmit(state: State, submit: (command: Submission) => Promise<boolean>) {
-  const pending = useRef(new Map<string, FinanceCommand>()),
-    locked = useRef(false);
-  const [feedback, setFeedback] = useState<{ message: string; unconfirmed?: string }>({
-    message: "",
-  });
+  return useWriter(state, submit, useState(initialSubmission));
+}
+
+/** Retain the exact identity and payload across uncertain network outcomes. */
+function useWriter(
+  state: State,
+  submit: (command: Submission) => Promise<boolean>,
+  [feedback, setFeedback]: readonly [SubmissionState, (next: SubmissionState) => void],
+) {
+  const locked = useRef(false);
   async function save(
     kind: string,
     value: Record<string, unknown>,
@@ -17,7 +30,7 @@ export function useFinanceSubmit(state: State, submit: (command: Submission) => 
   ): Promise<string | undefined> {
     if (locked.current) return;
     const key = canonical({ kind, value }),
-      retained = pending.current.get(key),
+      retained = feedback.pending.get(key),
       operationId = retained?.id ?? crypto.randomUUID();
     const command: FinanceCommand = retained ?? {
       id: operationId,
@@ -32,21 +45,24 @@ export function useFinanceSubmit(state: State, submit: (command: Submission) => 
         },
       },
     };
-    pending.current.set(key, command);
+    const pending = new Map(feedback.pending).set(key, command);
     locked.current = true;
-    setFeedback({ message: "" });
+    setFeedback({ pending, message: "" });
     try {
       if (await submit({ ...command, expectedRevision: state.revision })) {
-        pending.current.delete(key);
-        setFeedback({ message: "Saved." });
+        const remaining = new Map(feedback.pending);
+        remaining.delete(key);
+        setFeedback({ pending: remaining, message: "Saved." });
         return command.id;
       }
       setFeedback({
+        pending,
         unconfirmed: command.id,
         message: "Could not save. Your draft is kept. Retry when ready.",
       });
     } catch (error) {
       setFeedback({
+        pending,
         unconfirmed: command.id,
         message: error instanceof Error ? error.message : "Could not save. Your draft is kept.",
       });
@@ -54,19 +70,40 @@ export function useFinanceSubmit(state: State, submit: (command: Submission) => 
       locked.current = false;
     }
   }
-  return { save, ...feedback };
+  return { save, message: feedback.message, unconfirmed: feedback.unconfirmed };
 }
 
 /** A refresh can confirm a plan whose save response was lost. Only release
  * an unchanged draft when the latest version is our exact operation. */
 export function usePlanDraft<T extends Record<string, unknown>>(
+  kind: "household-plan" | "support-forecast",
   state: State,
   submit: (command: Submission) => Promise<boolean>,
   saved: { version: string; plan: T } | undefined,
 ) {
-  const [draft, setDraft] = useState<T | null>(null);
-  const { save, message, unconfirmed } = useFinanceSubmit(state, submit);
-  const confirmed = saved && saved.version === unconfirmed;
-  if (draft && confirmed && canonical(saved.plan) === canonical(draft)) setDraft(null);
-  return { draft, setDraft, save, message: confirmed ? "Saved." : message };
+  const [draft, remember] = useWorkspaceFormDraft<T | null>(kind, () => null);
+  const [attempts, setAttempts] = useWorkspaceFormDraft(kind + "-submission", initialSubmission);
+  const { save, message, unconfirmed } = useWriter(state, submit, [attempts, setAttempts]);
+  const confirmed = !!(
+    draft &&
+    saved &&
+    saved.version === unconfirmed &&
+    canonical(saved.plan) === canonical(draft)
+  );
+  function setDraft(next: T | null) {
+    remember(next);
+    if (!next) setAttempts(initialSubmission());
+  }
+  useEffect(() => {
+    if (confirmed) {
+      remember(null);
+      setAttempts(initialSubmission());
+    }
+  }, [confirmed, remember, setAttempts]);
+  return {
+    draft: confirmed ? null : draft,
+    setDraft,
+    save: (plan: T) => save(kind, plan),
+    message,
+  };
 }

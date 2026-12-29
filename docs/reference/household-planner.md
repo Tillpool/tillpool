@@ -7,9 +7,11 @@ Federal rules use the contiguous states' poverty guidelines, with referrals
 for Missouri. Other state calculations are outside this release.
 
 **Save plan** records the current income, dependents and coverage together,
-including inactive inputs when you switch methods. Moving between planner tabs
-keeps a draft. Save or discard before changing year, leaving the page or
-reloading. An unsuccessful save preserves the draft for correction or retry.
+including inactive inputs when you switch methods. You can visit another
+Tillpool page in the same tab and workspace, then return to your unsaved plan.
+The draft stays in memory only. Save before reloading, closing the tab or
+switching workspaces. Save or discard before changing years. Other pages use
+the last saved plan. An unsuccessful save preserves the draft for correction or retry.
 If the service saved the plan but the reply was lost, **Refresh records**
 recognizes the matching save. Later edits stay in the draft.
 If another editor saved a newer version, inspect the versions before discarding
@@ -67,7 +69,14 @@ else for the new year.
   year, even if the person moved. Avoid counting a payment in multiple fields.
 - Link a portion of a household transaction or refund. Use income entries only
   for reimbursements. The available amount reflects allocations to everyone,
-  including archived people. Unlink to correct it. A voided source remains
+  including archived people. **View source** opens the transaction. Go Back
+  to resume the worksheet. To move part of a split, use **Edit amount** on
+  the first person's link, reduce it and choose **Update amount**. Allocate
+  the freed amount to the other person. The limit includes the amount already
+  linked to the person being edited. Finish or cancel each split before
+  saving. **Cancel split** preserves the prior allocation and other edits.
+  **Unlink** releases the full share without changing the transaction.
+  A voided source remains
   inspectable and withholds the affected totals until corrected. Restore an
   archived person to fix their links, then archive again if appropriate.
 - **Tax and filing checks** distinguishes a child's own support from the share

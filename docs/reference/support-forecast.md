@@ -7,8 +7,10 @@ that cost, and when a savings balance or benefit might stop helping.
 
 One saved forecast belongs to the workspace. It does not change the ledger,
 goals, tax estimates, coverage, eligibility, benefit applications or the
-ordinary forecast. Save changes before leaving the page or reloading it.
-Switching between forecast tabs keeps your draft. A rejected save retains
+ordinary forecast. Unsaved forecast inputs stay in memory when you visit
+other Tillpool pages in the same tab and workspace. You can review a policy
+in Household planner and go Back to continue. Save before reloading, closing
+the tab or switching workspaces. A rejected save retains
 the draft. After a lost response, **Refresh records** recognizes the same
 saved forecast and keeps any later edits for review. Check the latest
 version before replacing stale edits.
@@ -39,6 +41,13 @@ version before replacing stale edits.
    annual repeats keep their original day, clamped to the last day of short
    months. Same-date, same-amount matches against base payments are flagged
    for review. Both amounts stay included until you resolve an overlap.
+
+Each cash change shows the total scheduled in the forecast and the first
+and last dates counted. When approved benefits or outside savings reduce a
+cost, the remaining household share appears alongside the total. If there
+are no occurrences, **Check cash changes** on the outlook leads to the
+affected entries. Check dates and repeat intervals before relying on the
+result. A payment on the balance date is already outside the forecast.
 
 Use a saved person's alias from Household planner to link changes, benefits
 and savings. A copied person retains the same key across years. The latest
@@ -88,7 +97,11 @@ protected minimum is a planning choice, independent of benefit resource tests.
   months, resolve the duplicate in **Household planner → Coverage**.
   A changed or unavailable linked policy pauses the forecast. Switch assistance
   linked to that premium to Track only before unlinking and reviewing it.
-  No premiums are invented beyond the selected coverage dates.
+  The preview assumes day 1. Once linked, the schedule uses your chosen due
+  day, including the last day of short months. A period can have no payments
+  left even when coverage is still active. The forecast stops at the end of
+  each saved enrollment period. For a renewal, open the next year's coverage,
+  save the new period and include it separately in the forecast.
 - **Set aside for taxes** reduces available cash, leaving the bank balance
   unchanged. **Pay taxes** reduces bank cash and releases new forecast tax
   reserves up to the payment amount, including same-day set-asides. Existing

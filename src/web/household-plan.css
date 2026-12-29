@@ -143,6 +143,14 @@
 .hp-line b {
   font-variant-numeric: tabular-nums;
 }
+.hp-person input[aria-invalid="true"] {
+  border-color: var(--sand-ink);
+  background: var(--sand-soft);
+}
+.hp-person input[aria-invalid="true"] + small {
+  color: var(--sand-ink);
+  font-weight: 600;
+}
 .hp-evidence .text-button {
   margin-top: 14px;
 }

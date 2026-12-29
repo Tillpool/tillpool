@@ -108,7 +108,9 @@ forecast lists it once and stops expanding that schedule until it is reviewed.
 Future occurrences step with existing `nextOccurrence`, including its month-end
 clamping semantics (January 31 → February 28 → March 28), bounded by the horizon.
 Paused/cancelled and card-funded recurring templates do not enter cash estimates.
-Expected-amount overrides from Payment tracking apply to recurring estimates.
+Expected-amount overrides from Payment tracking apply to new recurring estimates.
+An occurrence previously matched keeps its original expected amount if the
+source is voided or unlinked and the date remains on the schedule.
 An explicitly confirmed match omits that due occurrence; its recorded bank posting
 still enters on its actual date. Voiding the matched source releases the occurrence.
 

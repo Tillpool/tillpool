@@ -2,16 +2,19 @@ import { useToday } from "./use-today.js";
 import { RouteLink } from "./route-link.js";
 import { PaychecksPanel } from "./paychecks.js";
 import { portfolioData } from "../shared/portfolio.js";
-import { recurringDebts, recurringMatches } from "../shared/planning-finance.js";
+import {
+  followingOccurrence,
+  recurringDebts,
+  recurringSchedule,
+} from "../shared/planning-finance.js";
 import { wealthData } from "../shared/wealth-finance.js";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { money, parseMoney, type State } from "../shared/domain.js";
+import { decimal, money, parseMoney, type State } from "../shared/domain.js";
 import {
   FREQUENCIES,
   workspaceData,
   categoryNames,
   knownPayees,
-  nextOccurrence,
   benefitTotals,
   type Frequency,
   type WorkspaceCommand,
@@ -1277,54 +1280,79 @@ export function RecurringPage(
     data = workspaceData(state),
     writer = useWorkspaceSubmit(props);
   const [edit, setEdit] = useState<RecurringPayment | null>(null);
-  const matches = useMemo(
-    () =>
-      new Map(
-        recurringMatches(state)
-          .filter((m) => m.source)
-          .map((m) => [m.templateId + "/" + m.dueDate, m.source!]),
-      ),
-    [state],
-  );
+  const schedule = useMemo(() => recurringSchedule(state), [state]);
+  const selected = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!props.route.record) return;
+    const frame = requestAnimationFrame(() => {
+      selected.current?.focus({ preventScroll: true });
+      selected.current?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [props.route.record, props.route.book]);
   const debts = useMemo(() => wealthData(state).debts, [state]);
   const [query, setQuery] = useState("");
   const book = props.route.book === "all" ? "" : (props.route.book ?? "");
   const unavailable = !!book && !state.books.some((b) => b.id === book);
   const asOf = useToday();
   const status = RECURRING_FILTERS.find((value) => value === props.route.filter) ?? "all";
-  const setBook = (value: string) => props.navigate({ ...props.route, book: value || undefined });
+  const setBook = (value: string) =>
+    props.navigate({ ...props.route, book: value || undefined, record: undefined });
   const setStatus = (value: string) =>
-    props.navigate({ ...props.route, filter: RECURRING_FILTERS.find((v) => v === value) });
+    props.navigate({
+      ...props.route,
+      filter: RECURRING_FILTERS.find((v) => v === value),
+      record: undefined,
+    });
   const visible = data.recurring
     .filter(
       (r) =>
         (!book || r.bookId === book) &&
-        (status === "all" ||
-          (status === "due" ? r.status === "active" && r.nextDate <= asOf : r.status === status)) &&
         [r.name, r.payee, r.category, data.people.find((p) => p.id === r.personId)?.name ?? ""]
           .join(" ")
           .toLocaleLowerCase()
           .includes(query.trim().toLocaleLowerCase()),
     )
+    .map((r) => {
+      const { matched, unmatched, due, advanceOnly } = schedule.review(r, asOf);
+      const date = r.status === "active" ? (unmatched ?? r.nextDate) : r.nextDate;
+      const loans = state.accounts.some((a) => a.id === r.accountId && a.paymentType === "bank")
+        ? recurringDebts(r, debts)
+        : [];
+      return {
+        r,
+        matched,
+        date,
+        due,
+        advanceOnly,
+        amount: schedule.expected(r, date),
+        advanceTo: matched ? unmatched : followingOccurrence(r, r.nextDate),
+        loan: loans.length
+          ? ({
+              page: "wealth",
+              wealthSection: "debts",
+              record: loans.length === 1 ? loans[0]?.id : undefined,
+            } satisfies Route)
+          : undefined,
+        tracking: {
+          page: "recurring-tracking",
+          book: r.bookId,
+          record: r.id,
+          from: r.nextDate.slice(0, 7) + "-01",
+        } satisfies Route,
+      };
+    })
+    .filter(
+      ({ r, due, advanceOnly }) =>
+        status === "all" ||
+        (status === "due" ? !!due : status === "advance" ? advanceOnly : r.status === status),
+    )
     .sort(
       (a, b) =>
-        Number(b.status === "active") - Number(a.status === "active") ||
-        a.nextDate.localeCompare(b.nextDate) ||
-        a.name.localeCompare(b.name),
-    )
-    .map((r) => ({
-      r,
-      matched: matches.get(r.id + "/" + r.nextDate),
-      possibleDebt:
-        recurringDebts(r, debts).length > 0 &&
-        state.accounts.some((a) => a.id === r.accountId && a.paymentType === "bank"),
-      tracking: {
-        page: "recurring-tracking",
-        book: r.bookId,
-        record: r.id,
-        from: r.nextDate.slice(0, 7) + "-01",
-      } satisfies Route,
-    }));
+        Number(b.r.status === "active") - Number(a.r.status === "active") ||
+        a.date.localeCompare(b.date) ||
+        a.r.name.localeCompare(b.r.name),
+    );
   const disabled = busy || writer.saving;
   function add() {
     if (edit || unavailable) return;
@@ -1372,6 +1400,15 @@ export function RecurringPage(
         For loan payments, choose Other bill and use the lender or debt name as the payee.
       </p>
       <Notice writer={writer} />
+      {props.route.record &&
+        !unavailable &&
+        !data.recurring.some(
+          (r) => r.id === props.route.record && (!book || r.bookId === book),
+        ) && (
+          <p className="alert" role="alert">
+            The linked recurring item is unavailable in this book.
+          </p>
+        )}
       {unavailable && (
         <p className="alert" role="alert">
           The book in this link is unavailable. Choose a book below before adding a recurring item.
@@ -1432,6 +1469,7 @@ export function RecurringPage(
               <select value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="all">All items</option>
                 <option value="due">Due now</option>
+                <option value="advance">Matched schedules to review</option>
                 <option value="active">Active</option>
                 <option value="paused">Paused</option>
                 <option value="cancelled">Cancelled</option>
@@ -1456,8 +1494,13 @@ export function RecurringPage(
             )}
           </div>
           <ul className="recurring-list" aria-label="Recurring items">
-            {visible.map(({ r, matched, possibleDebt, tracking }) => (
-              <li className="recurring-item" key={r.id}>
+            {visible.map(({ r, matched, loan, tracking, date, due, amount, advanceTo }) => (
+              <li
+                className="recurring-item"
+                key={r.id}
+                ref={r.id === props.route.record ? selected : undefined}
+                tabIndex={r.id === props.route.record ? -1 : undefined}
+              >
                 <div className="recurring-item-heading">
                   <h3>{r.name}</h3>
                   <span className={`recurring-status status-${r.status}`}>
@@ -1476,17 +1519,20 @@ export function RecurringPage(
                   <div>
                     <dt>{r.kind === "income" ? "Expected income" : "Payment"}</dt>
                     <dd>
-                      <span className="recurring-amount">{money(parseMoney(r.amount))}</span>
+                      <span className="recurring-amount">{money(amount)}</span>
+                      {amount !== parseMoney(r.amount) && (
+                        <small>Template amount {money(parseMoney(r.amount))}</small>
+                      )}
                       <small>{frequencyLabels[r.frequency]}</small>
                     </dd>
                   </div>
                   <div>
-                    <dt>Next date</dt>
+                    <dt>{matched && date !== r.nextDate ? "Next unmatched" : "Next date"}</dt>
                     <dd>
-                      <time dateTime={r.nextDate}>{r.nextDate}</time>
-                      {!matched && r.status === "active" && r.nextDate <= asOf && (
+                      <time dateTime={date}>{date}</time>
+                      {due && (
                         <small className="due-label">
-                          {r.nextDate === asOf ? "Due today" : "Scheduled date passed"}
+                          {due === asOf ? "Due today" : "Scheduled date passed"}
                         </small>
                       )}
                     </dd>
@@ -1501,17 +1547,17 @@ export function RecurringPage(
                 </dl>
                 {matched ? (
                   <p className="planning-note">
-                    Matched · {matched.date} · {matched.description} · {money(matched.cents)}.{" "}
-                    {r.status === "active" && "Advance the next date under Schedule & status."}
+                    Due {r.nextDate} · Matched to {matched.description} · {money(matched.cents)}{" "}
+                    recorded {matched.date}.{" "}
+                    {r.status === "active" &&
+                      advanceTo &&
+                      "Advance the next date under Schedule & status."}
                   </p>
                 ) : (
-                  possibleDebt && (
+                  loan && (
                     <p className="planning-note">
                       For a loan installment, record principal, interest and fees in{" "}
-                      <RouteLink
-                        route={{ page: "wealth", wealthSection: "debts" }}
-                        disabled={disabled || !!edit}
-                      >
+                      <RouteLink route={loan} disabled={disabled || !!edit}>
                         Debts &amp; net worth
                       </RouteLink>
                       . Match that payment here without recording another expense.
@@ -1520,9 +1566,19 @@ export function RecurringPage(
                 )}
                 {r.notes && <p className="planning-notes recurring-notes">{r.notes}</p>}
                 <div className="planning-actions recurring-item-actions">
+                  {matched && due && (
+                    <button
+                      className="primary small"
+                      disabled={disabled || !!edit}
+                      onClick={() => props.navigate({ ...tracking, from: due.slice(0, 7) + "-01" })}
+                    >
+                      Match payment for {due}
+                      <span className="sr-only"> · {r.name}</span>
+                    </button>
+                  )}
                   {(r.status === "active" || matched) && (
                     <button
-                      className={matched || possibleDebt ? "primary small" : "secondary small"}
+                      className={(matched ? !due : loan) ? "primary small" : "secondary small"}
                       disabled={disabled || edit !== null}
                       onClick={() => props.navigate(tracking)}
                     >
@@ -1535,12 +1591,12 @@ export function RecurringPage(
                   )}
                   {!matched && (
                     <button
-                      className={possibleDebt ? "secondary small" : "primary small"}
+                      className={loan ? "secondary small" : "primary small"}
                       disabled={disabled || edit !== null || r.status !== "active" || !onRecord}
                       title={
                         !onRecord ? "Entry preparation is unavailable in this view" : undefined
                       }
-                      onClick={() => onRecord?.(r)}
+                      onClick={() => onRecord?.({ ...r, amount: decimal(amount) })}
                     >
                       <Icon kind={r.kind === "income" ? "income" : "expense"} size={16} />
                       Prepare {r.kind === "income" ? "income" : "expense"}
@@ -1562,20 +1618,24 @@ export function RecurringPage(
                     <summary>
                       Schedule & status<span className="sr-only"> for {r.name}</span>
                     </summary>
-                    <button
-                      className="secondary small"
-                      disabled={disabled || edit?.id === r.id || r.status !== "active"}
-                      title="Advance the schedule without recording a payment"
-                      onClick={() =>
-                        void writer.save("recurring", {
-                          ...r,
-                          nextDate: nextOccurrence(r.nextDate, r.frequency),
-                        })
-                      }
-                    >
-                      Advance to {nextOccurrence(r.nextDate, r.frequency)}
-                      <span className="sr-only"> for {r.name}</span>
-                    </button>
+                    {advanceTo ? (
+                      <button
+                        className="secondary small"
+                        disabled={disabled || edit?.id === r.id || r.status !== "active"}
+                        title="Advance the schedule without recording a payment"
+                        onClick={() =>
+                          void writer.save("recurring", {
+                            ...r,
+                            nextDate: advanceTo,
+                          })
+                        }
+                      >
+                        Advance to {advanceTo}
+                        <span className="sr-only"> for {r.name}</span>
+                      </button>
+                    ) : (
+                      <p>No later scheduled date is supported. Edit or pause this schedule.</p>
+                    )}
                     <button
                       className="text-button"
                       disabled={disabled || edit?.id === r.id || r.status === "cancelled"}

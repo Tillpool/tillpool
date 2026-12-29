@@ -8,7 +8,9 @@ import {
   calendarEnd,
 } from "../src/shared/attention.js";
 import { monthlyInsights } from "../src/shared/monthly-insights.js";
-import { readRoute, routeHref } from "../src/web/routes.js";
+import { forecast } from "../src/shared/forecast.js";
+import { todaySummary } from "../src/shared/today-summary.js";
+import { readRoute, reviewSourceRoute, routeHref } from "../src/web/routes.js";
 import { checksum } from "../src/shared/backup.js";
 import { inferMapping } from "../src/shared/csv.js";
 
@@ -104,6 +106,100 @@ test("matched bills disappear from calendar but stale next-date tasks remain; vo
   });
   assert.equal(financialCalendar(s, "2026-01-01", "2026-01-31").length, 1);
 });
+function paidBill() {
+  const s = expense(recurring(initial()), "paid", "2026-01-09", "10.02");
+  return command(s, "confirm", "finance-change", {
+    kind: "recurring-link",
+    value: {
+      id: "january",
+      templateId: "bill",
+      dueDate: "2026-01-10",
+      transactionId: "paid",
+      expectedCents: "1001",
+    },
+  });
+}
+
+test("a stale paid date cannot hide the next unconfirmed bill from Today and attention", () => {
+  const s = paidBill();
+  const reviews = (asOf: string) =>
+    todaySummary(s, asOf, "household").attention.filter((i) => i.kind === "recurring");
+  assert.deepEqual(reviews("2026-01-09"), []);
+  assert.match(reviews("2026-01-10")[0]!.detail, /Payment matched/);
+  assert.deepEqual(reviewSourceRoute(reviews("2026-01-10")[0]!), {
+    page: "recurring",
+    book: "household",
+    record: "bill",
+  });
+  assert.equal(reviews("2026-01-10")[0]!.cents, undefined);
+  assert.deepEqual(
+    reviews("2026-02-10").map((i) => [i.date, i.cents]),
+    [["2026-02-10", 1001n]],
+  );
+  assert.doesNotMatch(reviews("2026-03-22")[0]!.detail, /Payment matched/);
+  assert.equal(reviews("2026-03-22")[0]?.date, "2026-02-10");
+});
+
+test("voided links keep their original expectation and stay reviewable after advancement", () => {
+  let s = command(paidBill(), "new-expectation", "finance-change", {
+    kind: "recurring-metadata",
+    value: { id: "bill", renewalDate: "", cancelBy: "", expectedCents: "2301", notes: "" },
+  });
+  s = command(s, "void-paid", "void", {
+    targetId: "paid",
+    reason: "Correction",
+    recordedAt: stamp,
+  });
+  assert.deepEqual(
+    financialCalendar(s, "2026-01-10", "2026-02-10").map((e) => e.cents),
+    [1001n, 2301n],
+  );
+  const cash = forecast(s, { asOf: "2026-01-09", days: 45, scenario: "base" });
+  assert.deepEqual(
+    cash.events.map((e) => e.cents),
+    [-1001n, -2301n],
+  );
+  assert.deepEqual(
+    attentionItems(s, "2026-01-10")
+      .filter((i) => i.kind === "recurring")
+      .map((i) => i.cents),
+    [1001n],
+  );
+  s = recurring(s, "bill", "2026-02-10");
+  const tasks = () =>
+    attentionItems(s, "2026-02-10", "household").filter((i) => i.kind === "recurring");
+  assert.deepEqual(
+    tasks().map((i) => i.date),
+    ["2026-01-10", "2026-02-10"],
+  );
+  assert.match(tasks()[0]!.detail, /voided/i);
+  assert.deepEqual(reviewSourceRoute(tasks()[0]!), {
+    page: "recurring-tracking",
+    book: "household",
+    record: "bill",
+    from: "2026-01-01",
+  });
+  assert.deepEqual(attentionItems(s, "2026-02-10", "business-a"), []);
+  assert.deepEqual(
+    financialCalendar(s, "2026-01-10", "2026-02-10").map((e) => e.cents),
+    [2301n],
+  );
+  s = command(s, "clear", "finance-change", {
+    kind: "recurring-link",
+    value: {
+      id: "january",
+      templateId: "bill",
+      dueDate: "2026-01-10",
+      transactionId: "",
+      expectedCents: "1001",
+    },
+  });
+  assert.deepEqual(
+    tasks().map((i) => i.date),
+    ["2026-02-10"],
+  );
+});
+
 test("renewal deadlines and amount overrides share tracked definitions", () => {
   let s = recurring(initial());
   s = command(s, "metadata", "finance-change", {

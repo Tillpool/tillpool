@@ -7,37 +7,14 @@ import {
   calendarEnd,
   calendarIcs,
   financialCalendar,
-  type AttentionItem,
-  type CalendarItem,
 } from "../shared/attention.js";
 import { paymentAccounts } from "../shared/accounts.js";
 import { workspaceData } from "../shared/workspace.js";
 import { PageTitle, Field, download } from "./ui.js";
 import { RouteLink } from "./route-link.js";
-import type { Route } from "./routes.js";
+import { reviewSourceRoute, type Route } from "./routes.js";
 import "./attention.css";
 
-function sourceRoute(item: AttentionItem | CalendarItem): Route {
-  switch (item.kind) {
-    case "review":
-      return { page: "support-forecast", supportTab: "benefits" };
-    case "invoice":
-      return { page: "receivables", book: item.bookId, record: item.sourceId };
-    case "import":
-      return { page: "imports", view: "bank", account: item.accountId, record: item.sourceId };
-    case "inbox":
-      return { page: "inbox", item: item.sourceId };
-    case "reconcile":
-      return { page: "reconcile", account: item.sourceId, through: item.date };
-    default:
-      return {
-        page: "recurring-tracking",
-        book: item.bookId,
-        from: `${item.date.slice(0, 7)}-01`,
-        record: item.sourceId,
-      };
-  }
-}
 export function AttentionPage({
   state,
   route,
@@ -134,7 +111,7 @@ export function AttentionPage({
                 <select value={kind} onChange={(e) => setKind(e.target.value)}>
                   <option value="all">All tasks</option>
                   <option value="invoice">Overdue invoices</option>
-                  <option value="recurring">Due schedules</option>
+                  <option value="recurring">Recurring payments</option>
                   <option value="renewal">Renewals</option>
                   <option value="review">Household reviews</option>
                   <option value="cancellation">Cancellation deadlines</option>
@@ -161,7 +138,7 @@ export function AttentionPage({
                         <p>{item.detail}</p>
                         {item.cents !== undefined && <p>{money(item.cents)}</p>}
                       </div>
-                      <RouteLink route={sourceRoute(item)} navigate={navigate}>
+                      <RouteLink route={reviewSourceRoute(item)} navigate={navigate}>
                         Review
                       </RouteLink>
                     </li>
@@ -254,7 +231,7 @@ export function AttentionPage({
                                 {item.cents === undefined ? "—" : money(item.cents)}
                               </td>
                               <td>
-                                <RouteLink route={sourceRoute(item)} navigate={navigate}>
+                                <RouteLink route={reviewSourceRoute(item)} navigate={navigate}>
                                   Review source
                                 </RouteLink>
                               </td>

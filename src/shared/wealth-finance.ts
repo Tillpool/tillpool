@@ -642,26 +642,55 @@ function entries(_state: State, event: FinanceEvent): Entry[] {
     },
   ];
 }
+function principalChange(e: Movement) {
+  if (e.type === "debt-draw") return parseMoney(e.value.amount);
+  const principal = parseMoney(e.value.principal);
+  return e.type === "debt-opening" ? principal : -principal;
+}
 export function debtBalance(state: State, debtId: string, through: string): bigint {
   validDate(through);
   return movements(state)
     .filter((e) => e.value.debtId === debtId && e.value.date <= through && active(state, e.id))
-    .reduce(
-      (sum, e) =>
-        sum +
-        (e.type === "debt-opening"
-          ? parseMoney(e.value.principal)
-          : e.type === "debt-draw"
-            ? parseMoney(e.value.amount)
-            : -parseMoney(e.value.principal)),
-      0n,
-    );
+    .reduce((sum, e) => sum + principalChange(e), 0n);
+}
+
+/** A new payment follows existing entries on its date. Every later prefix must stay funded. */
+function principalAvailable(
+  state: State,
+  draft: Pick<DebtPayment, "debtId" | "date" | "accountId">,
+) {
+  const date = validDate(draft.date);
+  const bank = paymentAccount(state, draft.accountId, "household", "bank");
+  const bankStart = openingFor(state, bank).date;
+  check(date >= bankStart, `Choose a date on or after the bank opening on ${bankStart}.`);
+  const voided = new Set(state.voids.map((v) => v.targetId));
+  const rows = movements(state).filter((e) => e.value.debtId === draft.debtId && !voided.has(e.id));
+  const opening = rows.find((e) => e.type === "debt-opening");
+  check(opening, "Record the debt opening before making a payment.");
+  check(
+    date >= opening.value.date,
+    `Choose a date on or after the debt opening on ${opening.value.date}.`,
+  );
+  let before = 0n;
+  const later: Movement[] = [];
+  for (const row of rows) {
+    if (row.value.date <= date) before += principalChange(row);
+    else later.push(row);
+  }
+  let balance = before,
+    available = before,
+    limitDate = "";
+  for (const row of later.sort((a, b) => a.value.date.localeCompare(b.value.date))) {
+    balance += principalChange(row);
+    if (balance < available) {
+      available = balance;
+      limitDate = row.value.date;
+    }
+  }
+  return { before, available, limitDate };
 }
 /** Review a partially entered split without posting or inferring a missing component. */
-export function debtPaymentPreview(
-  state: State,
-  draft: Pick<DebtPayment, "debtId" | "date" | "principal" | "interest" | "fees" | "total">,
-) {
+export function debtPaymentPreview(state: State, draft: Omit<DebtPayment, "id" | "memo">) {
   function cents(value: string) {
     try {
       return parseMoney(value);
@@ -673,16 +702,22 @@ export function debtPaymentPreview(
     interest = cents(draft.interest),
     fees = cents(draft.fees),
     total = cents(draft.total);
-  let before: bigint | null = null;
+  let limit: ReturnType<typeof principalAvailable> | undefined;
+  let dateError = "";
   try {
-    before = debtBalance(state, draft.debtId, draft.date);
-  } catch {
-    // A date can be incomplete while editing.
+    limit = principalAvailable(state, draft);
+  } catch (error) {
+    dateError = error instanceof Error ? error.message : "Review the date and payment account.";
   }
+  const before = limit?.before ?? null;
   const split =
     principal === null || interest === null || fees === null ? null : principal + interest + fees;
   return {
     before,
+    available: limit?.available ?? null,
+    limitDate: limit?.limitDate ?? "",
+    overLimit: !!limit && principal !== null && principal > limit.available,
+    dateError,
     after: before === null || principal === null ? null : before - principal,
     split,
     difference: total === null || split === null ? null : total - split,

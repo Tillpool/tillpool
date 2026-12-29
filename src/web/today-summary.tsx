@@ -1,33 +1,10 @@
 import { useMemo } from "react";
 import { money, type State } from "../shared/domain.js";
-import type { AttentionItem, CalendarItem } from "../shared/attention.js";
 import { todaySummary } from "../shared/today-summary.js";
 import { Field, Icon, today } from "./ui.js";
 import { RouteLink } from "./route-link.js";
-import type { Route } from "./routes.js";
+import { reviewSourceRoute, type Route } from "./routes.js";
 import "./today-summary.css";
-
-export function todaySourceRoute(item: AttentionItem | CalendarItem): Route {
-  switch (item.kind) {
-    case "review":
-      return { page: "support-forecast", supportTab: "benefits" };
-    case "invoice":
-      return { page: "receivables", book: item.bookId, record: item.sourceId };
-    case "import":
-      return { page: "imports", view: "bank", account: item.accountId, record: item.sourceId };
-    case "inbox":
-      return { page: "inbox", item: item.sourceId };
-    case "reconcile":
-      return { page: "reconcile", account: item.sourceId, through: item.date };
-    default:
-      return {
-        page: "recurring-tracking",
-        book: item.bookId,
-        from: `${item.date.slice(0, 7)}-01`,
-        record: item.sourceId,
-      };
-  }
-}
 
 export function TodaySummary({
   state,
@@ -197,7 +174,7 @@ export function TodaySummary({
                   <ul className="today-source-list">
                     {summary.calendar.slice(0, 5).map((item) => (
                       <li key={item.id}>
-                        <RouteLink route={todaySourceRoute(item)} navigate={navigate}>
+                        <RouteLink route={reviewSourceRoute(item)} navigate={navigate}>
                           <span>{item.title}</span>
                           <small>
                             {item.date} · {item.kind} ·{" "}
@@ -234,7 +211,7 @@ export function TodaySummary({
                 <ul className="today-source-list">
                   {summary.attention.slice(0, 3).map((item) => (
                     <li key={item.id}>
-                      <RouteLink route={todaySourceRoute(item)} navigate={navigate}>
+                      <RouteLink route={reviewSourceRoute(item)} navigate={navigate}>
                         <span>{item.title}</span>
                         <small>
                           {item.date} · {item.kind} ·{" "}

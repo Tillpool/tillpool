@@ -258,6 +258,7 @@ function WealthEditor({
     editor.kind === "debt-payment"
       ? debtPaymentPreview(state, {
           debtId: referenceId,
+          accountId: String(draft.accountId),
           date: String(draft.date),
           principal: String(draft.principal),
           interest: String(draft.interest),
@@ -265,26 +266,30 @@ function WealthEditor({
           total: String(draft.total),
         })
       : null;
-  const remainingPrincipal = payment?.before ?? null;
+  const remainingPrincipal = payment?.available ?? null;
   const difference = payment?.difference;
   const issue =
-    payment && payment.after !== null && payment.after < 0n
+    payment?.dateError ||
+    (payment && payment.after !== null && payment.after < 0n
       ? "Principal exceeds the balance on this date by " + money(-payment.after) + "."
-      : difference
-        ? "Bank payment is " +
-          money(difference < 0n ? -difference : difference) +
-          (difference < 0n ? " below" : " above") +
-          " the split total."
-        : payment?.split === 0n && difference === 0n
-          ? "Enter a positive bank payment."
-          : "";
+      : payment?.overLimit && remainingPrincipal !== null
+        ? `Principal would overpay the debt on ${payment.limitDate}. Enter at most ${money(remainingPrincipal)}.`
+        : difference
+          ? "Bank payment is " +
+            money(difference < 0n ? -difference : difference) +
+            (difference < 0n ? " below" : " above") +
+            " the split total."
+          : payment?.split === 0n && difference === 0n
+            ? "Enter a positive bank payment."
+            : "");
+  const blocked = !!stale || !!issue || difference === null;
   return (
     <form
       className="portfolio-form wealth-editor"
       onChange={writer.clearMessage}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (!stale && !issue && (await writer.save(editor.kind, draft))) close();
+        if (!blocked && (await writer.save(editor.kind, draft))) close();
       }}
     >
       <h3 ref={heading} tabIndex={-1}>
@@ -382,15 +387,23 @@ function WealthEditor({
                   setDraft({ ...draft, principal: decimal(remainingPrincipal) });
               }}
             >
-              Use remaining principal · {money(remainingPrincipal)}
+              {payment?.limitDate ? "Use available principal" : "Use remaining principal"} ·{" "}
+              {money(remainingPrincipal)}
             </button>
             <small>
-              Through the payment date. Confirm interest, fees and the actual bank total.
+              {payment?.limitDate
+                ? `A recorded payment on ${payment.limitDate} limits the principal you can apply here.`
+                : "Through the payment date. Confirm interest, fees and the actual bank total."}
             </small>
           </div>
         )}
         {payment && (
           <div className="wealth-payment-review" aria-live="polite">
+            {payment.before !== null && (
+              <span>
+                Principal before payment <strong>{money(payment.before)}</strong>
+              </span>
+            )}
             {payment.split === null ? (
               <span>Enter principal, interest and fees to check the split total.</span>
             ) : (
@@ -405,6 +418,8 @@ function WealthEditor({
             )}
             {issue ? (
               <span className="inline-error">{issue}</span>
+            ) : payment.split !== null && difference === null ? (
+              <span>Enter a bank total with up to two decimal places.</span>
             ) : (
               difference === 0n && <span>Bank payment matches the split.</span>
             )}
@@ -419,7 +434,7 @@ function WealthEditor({
           <button type="button" className="secondary" onClick={close}>
             Cancel editing
           </button>
-          <button type="submit" className="primary" disabled={!!stale || !!issue}>
+          <button type="submit" className="primary" disabled={blocked}>
             {writer.saving ? "Saving…" : labels[editor.kind]}
           </button>
         </div>

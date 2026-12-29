@@ -1099,10 +1099,12 @@ function Occurrence({
 export function RecurringTrackingPage(props: Props) {
   const selectedSource = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (props.route.record && selectedSource.current) {
-      selectedSource.current.focus({ preventScroll: true });
-      selectedSource.current.scrollIntoView({ block: "start" });
-    }
+    if (!props.route.record) return;
+    const frame = requestAnimationFrame(() => {
+      selectedSource.current?.focus({ preventScroll: true });
+      selectedSource.current?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [props.route.record, props.route.from, props.route.book]);
   const { state, busy, navigate } = props,
     writer = useWriter(props);
@@ -1113,6 +1115,7 @@ export function RecurringTrackingPage(props: Props) {
   const context: Route = { page: "recurring-tracking", book, from: `${month}-01` };
   const editorVisible = editor?.context?.book === book && editor?.context?.from === context.from;
   const templates = workspaceData(state).recurring.filter((t) => t.bookId === book);
+  const linked = templates.find((t) => t.id === props.route.record);
   const payments = useMemo(
     () => new Map(wealthData(state).payments.map((p) => [p.id, p])),
     [state],
@@ -1134,6 +1137,11 @@ export function RecurringTrackingPage(props: Props) {
           </RouteLink>
         </div>
       )}
+      {bookValid && props.route.record && !linked && (
+        <p className="alert" role="alert">
+          The linked recurring item is unavailable in this book.
+        </p>
+      )}
       <Message writer={writer} />
       <div className="panel">
         <div className="planning-heading">
@@ -1141,7 +1149,7 @@ export function RecurringTrackingPage(props: Props) {
           <button
             className="secondary"
             disabled={!bookValid}
-            onClick={() => navigate({ page: "recurring", book })}
+            onClick={() => navigate({ page: "recurring", book, record: linked?.id })}
           >
             Manage recurring templates
           </button>

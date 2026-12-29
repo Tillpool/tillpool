@@ -524,16 +524,40 @@ export function recurringMatches(state: State) {
   });
 }
 
-/** Skip only consecutive confirmed occurrences. Never infer an unrecorded payment. */
-export function firstUnmatchedDate(template: RecurringPayment, matched: ReadonlySet<string>) {
-  let date = template.nextDate;
-  while (matched.has(`${template.id}/${date}`)) {
-    const next = nextOccurrence(date, template.frequency);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return undefined;
-    check(next > date, "Recurring schedule must advance.");
-    date = next;
+export function followingOccurrence(template: RecurringPayment, date: string) {
+  const next = nextOccurrence(date, template.frequency);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return undefined;
+  check(next > date, "Recurring schedule must advance.");
+  return next;
+}
+
+/** One dated view for payment reminders, estimates and entry preparation. */
+export function recurringSchedule(state: State) {
+  const links = recurringMatches(state);
+  const byDate = new Map(links.map((m) => [`${m.templateId}/${m.dueDate}`, m]));
+  const metadata = new Map(planningRows(state, "recurring-metadata").map((m) => [m.id, m]));
+  function occurrence(template: RecurringPayment, date: string) {
+    return byDate.get(`${template.id}/${date}`);
   }
-  return date;
+  function expected(template: RecurringPayment, date: string) {
+    return BigInt(
+      occurrence(template, date)?.expectedCents ?? recurringExpected(state, template, metadata),
+    );
+  }
+  function firstUnmatched(template: RecurringPayment) {
+    let date: string | undefined = template.nextDate;
+    while (date && occurrence(template, date)?.source) date = followingOccurrence(template, date);
+    return date;
+  }
+  function review(template: RecurringPayment, asOf: string) {
+    const matched = occurrence(template, template.nextDate)?.source;
+    const unmatched = firstUnmatched(template);
+    const active = template.status === "active";
+    const due = active && unmatched && unmatched <= asOf ? unmatched : undefined;
+    const advanceOnly = active && !due && !!matched && template.nextDate <= asOf;
+    return { matched, unmatched, due, advanceOnly };
+  }
+  return { metadata, links, occurrence, expected, firstUnmatched, review };
 }
 
 export function recurringCandidates(
@@ -579,9 +603,8 @@ export function recurringDueDates(
   for (let i = 0; date <= through; i++) {
     check(i < 500000, "Recurring schedule is too long.");
     if (date >= from) dates.push(date);
-    const next = nextOccurrence(date, template.frequency);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) break;
-    check(next > date, "Recurring schedule must advance.");
+    const next = followingOccurrence(template, date);
+    if (!next) break;
     date = next;
   }
   return dates;

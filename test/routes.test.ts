@@ -312,6 +312,7 @@ test("planning status filters and books survive portable page and access links",
   for (const path of ["/", "/local/", "/finance/index.html"]) {
     for (const route of [
       { page: "recurring", book: "household", filter: "due" },
+      { page: "recurring", book: "household", filter: "advance", record: "bill" },
       { page: "recurring", book: "business-4", filter: "paused" },
       { page: "receivables", book: "business-4", filter: "overdue" },
       { page: "receivables", filter: "due-soon" },

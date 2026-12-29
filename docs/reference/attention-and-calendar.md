@@ -15,8 +15,18 @@ calendar entries open the selected invoice, even when other records share the bo
 
 The review date affects deadlines. Current statuses, links and definitions apply;
 this is not a replay of past configurations. An unmatched recurring occurrence
-is a request to review, not proof of nonpayment. A matched occurrence with a stale
-next date still asks the user to advance the schedule. Statement coverage does
+is a request to review, not proof of nonpayment. The queue skips consecutive
+confirmed dates when looking for the first unmatched payment. When that payment
+is due, **Review** opens its month in Payment tracking. Until then, a matched
+schedule whose saved date has arrived links to the recurring item for a date
+update. That reminder carries no amount due.
+
+Voiding a matched payment can leave an old link after the schedule has moved
+on or been paused. From the original due date onward, the queue links to that
+month so you can inspect the source and replace or clear its link. A correction
+does not move the schedule back or insert past bills into the forecast.
+
+Statement coverage does
 not establish that all accounts exist or all movements are cleared. The setup
 checklist links to people/books, accounts/openings, schedules, monthly review and
 independent backup. It reports configured records, without claiming completeness.

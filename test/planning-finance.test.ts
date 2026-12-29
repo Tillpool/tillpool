@@ -6,6 +6,7 @@ import {
   actualIncome,
   budgetMonth,
   categorySpend,
+  followingOccurrence,
   module,
   planningRows,
   planningVersion,
@@ -714,4 +715,6 @@ test("calendar generation stops cleanly at the last supported year", () => {
     frequency: "yearly" as const,
   };
   assert.deepEqual(recurringDueDates(t, "9999-12-01", "9999-12-31"), ["9999-12-31"]);
+  assert.equal(followingOccurrence(t, t.nextDate), undefined);
+  assert.equal(followingOccurrence(t, "9998-12-31"), "9999-12-31");
 });

@@ -6,7 +6,6 @@ import { inRange, money, type BookId, type State, type DateRange } from "../shar
 import { filterTransactions, transactionRecords } from "../shared/transactions.js";
 import { ownershipLabel, portfolioData } from "../shared/portfolio.js";
 import { paymentAccounts, paymentType, openingFor } from "../shared/accounts.js";
-import { workspaceData } from "../shared/workspace.js";
 import { financialTotals, summaryCsv } from "../shared/reports.js";
 import { defaultRange, type Preferences } from "./preferences.js";
 import type { Route } from "./routes.js";
@@ -113,13 +112,8 @@ export function Overview({
         e.postings.some((p) => (openingDates.get(p.accountId) ?? "") > e.date),
     );
   }, [state, book]);
-  const recurringDue = useMemo(
-    () =>
-      workspaceData(state).recurring.filter(
-        (i) => i.status === "active" && i.nextDate <= asOf && (book === "all" || i.bookId === book),
-      ).length,
-    [state, asOf, book],
-  );
+  const recurringDue = current.attention.filter((item) => item.recurringAction === "match").length;
+  const advanceOnly = current.attention.filter((item) => item.recurringAction === "advance").length;
   const overdueInvoices = useMemo(
     () => current.attention.filter((item) => item.kind === "invoice").length,
     [current.attention],
@@ -363,6 +357,26 @@ export function Overview({
               <Icon kind="chevron" size={16} />
             </RouteLink>
           )}
+          {advanceOnly > 0 && (
+            <RouteLink
+              className="overview-attention-link"
+              route={{
+                page: "recurring",
+                book: book === "all" ? undefined : book,
+                filter: "advance",
+              }}
+              navigate={browse}
+            >
+              <Icon kind="calendar" />
+              <span>
+                <strong>
+                  {advanceOnly} matched {advanceOnly === 1 ? "schedule" : "schedules"} to review
+                </strong>
+                <small>Advance the saved date in Schedule &amp; status</small>
+              </span>
+              <Icon kind="chevron" size={16} />
+            </RouteLink>
+          )}
           {overdueInvoices > 0 && (
             <RouteLink
               className="overview-attention-link"
@@ -383,7 +397,7 @@ export function Overview({
               <Icon kind="chevron" size={16} />
             </RouteLink>
           )}
-          {!recurringDue && !overdueInvoices && (
+          {!recurringDue && !advanceOnly && !overdueInvoices && (
             <p className="overview-all-clear">
               <Icon kind="check" size={18} /> No recurring items due or overdue invoices.
             </p>

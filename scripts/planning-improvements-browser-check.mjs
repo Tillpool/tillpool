@@ -14,7 +14,7 @@ import { checksum } from "../build/src/shared/backup.js";
 import { inferMapping } from "../build/src/shared/csv.js";
 import { seedBrowser, downloadBytes, localWorkspace } from "./browser-test-utils.mjs";
 
-async function checkHouseholdPayments(page, prefix, snapshot, mode) {
+async function checkHouseholdPayments(page, prefix, snapshot, mode, engine) {
   const field = (name) => page.getByLabel(name, { exact: true });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const fits = async () =>
@@ -26,6 +26,7 @@ async function checkHouseholdPayments(page, prefix, snapshot, mode) {
   const submit = form.getByRole("button", { name: "Record payment", exact: true });
   await field("Transaction date").fill("2026-01-29");
   await field("Principal (USD)").fill("20");
+  assert(await submit.isDisabled());
   await field("Interest (USD)").fill("5");
   await field("Fees (USD)").fill("0.05");
   await field("Total bank payment (USD)").fill("25.04");
@@ -47,6 +48,21 @@ async function checkHouseholdPayments(page, prefix, snapshot, mode) {
   await page.getByText("$80.00 principal owed", { exact: true }).waitFor();
   await button("Record payment").click();
   assert.doesNotMatch(await form.innerText(), /Saved\.|Could not save/);
+  await field("Transaction date").fill("2025-12-31");
+  await form.getByText(/debt opening on 2026-01-01/).waitFor();
+  assert(await submit.isDisabled());
+  await field("Transaction date").fill("2026-01-23");
+  await field("Principal (USD)").fill("80.01");
+  await field("Total bank payment (USD)").fill("80.01");
+  await form.getByText(/overpay the debt on 2026-01-29/).waitFor();
+  assert(await submit.isDisabled());
+  await form.screenshot({ path: join(evidence, `${engine}-${mode}-later-payment.png`) });
+  await button("Use available principal · $80.00").click();
+  assert.equal(await field("Principal (USD)").inputValue(), "80.00");
+  assert(await submit.isDisabled());
+  await field("Total bank payment (USD)").fill("80");
+  assert(await submit.isEnabled());
+  await fits();
   await button("Cancel editing").click();
   const saved = await snapshot();
   assert.equal(saved.financeEvents.filter((e) => e.type === "debt-payment").length, 1);
@@ -129,6 +145,74 @@ async function checkHouseholdPayments(page, prefix, snapshot, mode) {
   assert(await button("Save transfer").isDisabled());
   assert.equal(await after.count(), 0);
   assert.deepEqual((await snapshot()).entries, saved.entries);
+
+  await page.clock.setFixedTime(new Date("2026-02-03T12:00:00Z"));
+  await page.goto(prefix + "?page=overview&book=household");
+  await page.getByRole("link", { name: /1 matched schedule to review/ }).click();
+  assert.equal(await field("Show recurring items").inputValue(), "advance");
+  await button("Review match for Installment due 2026-02-01").waitFor();
+  await field("Show recurring items").selectOption("due");
+  await page.getByText("No matching recurring items").waitFor();
+  await page.goto(prefix + "?page=attention&book=household&from=2026-02-03");
+  const installment = page.locator(".attention-list li").filter({ hasText: "Installment" });
+  await installment.getByText(/Payment matched/).waitFor();
+  await installment.getByRole("link", { name: "Review" }).click();
+  await page.waitForFunction(() => document.activeElement?.matches("li.recurring-item"));
+  await page.reload();
+  await button("Review match for Installment due 2026-02-01").waitFor();
+  await page.goBack();
+  await installment.getByText(/Payment matched/).waitFor();
+  await page.clock.setFixedTime(new Date("2026-03-02T12:00:00Z"));
+  await page.goto(prefix + "?page=attention&book=household&from=2026-03-02");
+  await installment.getByText(/2026-03-01/).waitFor();
+  await installment.getByRole("link", { name: "Review" }).click();
+  assert.equal(await field("Due month").inputValue(), "2026-03");
+  await page.goto(prefix + "?page=recurring&book=household&filter=due");
+  const card = page.locator(".recurring-item").filter({ hasText: "Installment" });
+  await card.getByRole("button", { name: /Match payment for 2026-03-01/ }).waitFor();
+  await card.screenshot({ path: join(evidence, `${engine}-${mode}-due.png`) });
+  await fits();
+  await card.locator("summary").click();
+  await button("Advance to 2026-03-01 for Installment").click();
+  await button("Match payment for Installment due 2026-03-01").waitFor();
+  await page.goto(
+    prefix + "?page=recurring-tracking&book=household&record=utility&from=2026-02-01",
+  );
+  const utility = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Synthetic utility", exact: true }) });
+  await utility.getByRole("button", { name: "Edit renewal details" }).click();
+  await page.getByLabel("Expected amount override (USD)").fill("16.23");
+  await button("Save renewal and expected amount").click();
+  await button("Save renewal and expected amount").waitFor({ state: "hidden" });
+  await button("Manage recurring templates").click();
+  const utilityCard = page.locator(".recurring-item").filter({ hasText: "Synthetic utility" });
+  assert.equal(await utilityCard.locator(".recurring-amount").innerText(), "$16.23");
+  await button("Prepare expense for Synthetic utility").click();
+  assert.equal(await field("Total amount (USD)").inputValue(), "16.23");
+  assert.deepEqual((await snapshot()).entries, saved.entries);
+
+  await page.goto(prefix + "?page=wealth&wealthSection=debts&record=loan&through=2026-03-02");
+  await linked.getByText("Details & activity", { exact: true }).click();
+  await paid.getByRole("button", { name: "Void mistaken record" }).click();
+  await field("Correction reason").fill("Synthetic payment correction");
+  await button("Void record").click();
+  await linked.getByText("$100.00 principal owed", { exact: true }).waitFor();
+  const reversed = await snapshot();
+  const queue = prefix + "?page=attention&book=household&from=2026-03-02";
+  await page.goto(queue);
+  const correction = installment.filter({ hasText: "was voided" });
+  await correction.getByText(/2026-02-01/).waitFor();
+  assert.equal(await installment.count(), 2);
+  await correction.getByRole("link", { name: "Review" }).click();
+  assert.equal(await field("Due month").inputValue(), "2026-02");
+  await page.getByText("Source voided · unmatched", { exact: true }).waitFor();
+  await button("Clear old link").click();
+  await button("Clear old link").waitFor({ state: "hidden" });
+  await page.goto(queue);
+  await installment.getByText(/2026-03-01/).waitFor();
+  assert.equal(await installment.count(), 1);
+  assert.deepEqual((await snapshot()).entries, reversed.entries);
 }
 
 let fixture = createState(
@@ -709,7 +793,7 @@ try {
             path: join(evidence, `${engine}-${mode}-invoice-phone.png`),
             fullPage: true,
           });
-          await checkHouseholdPayments(page, prefix, snapshot, mode);
+          await checkHouseholdPayments(page, prefix, snapshot, mode, engine);
           assert.deepEqual(errors, []);
           console.log(
             `${engine} ${browser.version()} ${mode}: queue filters, exact import/invoice source links with back/reload, calendar/reminders, unavailable/invalid states, monthly evidence calculators, goal edits/archive/restore, invoice CSS/print invocation/reminder failures/download/composer, debt splits, payment matching, transfer previews and 320px layout passed`,

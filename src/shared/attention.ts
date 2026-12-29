@@ -3,14 +3,9 @@ import type { State } from "./domain.js";
 import { paymentAccounts, openingFor } from "./accounts.js";
 import { unresolvedImportCounts } from "./imports.js";
 import { invoiceReview } from "./receivables.js";
-import {
-  firstUnmatchedDate,
-  planningRows,
-  recurringExpected,
-  recurringMatches,
-} from "./planning-finance.js";
+import { followingOccurrence, recurringSchedule } from "./planning-finance.js";
 import { activeReconciliations } from "./reconciliation.js";
-import { nextOccurrence, workspaceData } from "./workspace.js";
+import { workspaceData } from "./workspace.js";
 import { check, validDate, timestamp } from "./validation.js";
 
 export interface AttentionItem {
@@ -27,6 +22,7 @@ export interface AttentionItem {
   bookId: string;
   sourceId: string;
   accountId?: string;
+  recurringAction?: "match" | "advance" | "repair";
   title: string;
   detail: string;
   date: string;
@@ -72,12 +68,7 @@ export function financialCalendar(state: State, from: string, through: string, b
     "Choose a calendar window of at most 366 days.",
   );
   const data = workspaceData(state),
-    metadata = new Map(planningRows(state, "recurring-metadata").map((r) => [r.id, r])),
-    matches = new Set(
-      recurringMatches(state)
-        .filter((r) => r.source)
-        .map((r) => `${r.templateId}/${r.dueDate}`),
-    ),
+    schedule = recurringSchedule(state),
     items: CalendarItem[] = [];
   const add = (item: CalendarItem) => {
     if ((!bookId || item.bookId === bookId) && item.date >= from && item.date <= through)
@@ -88,11 +79,10 @@ export function financialCalendar(state: State, from: string, through: string, b
     (r) => r.status === "active" && (!bookId || r.bookId === bookId),
   )) {
     // Stale schedules are reviewed explicitly; do not invent catch-up occurrences.
-    let date = firstUnmatchedDate(r, matches);
+    let date = schedule.firstUnmatched(r);
     if (date && date >= from) {
-      const expectedCents = BigInt(recurringExpected(state, r, metadata));
       for (let count = 0; date <= through && count < 367; count++) {
-        if (!matches.has(`${r.id}/${date}`))
+        if (!schedule.occurrence(r, date)?.source)
           add({
             id: `recurring:${r.id}:${date}`,
             kind: r.kind === "income" ? "income" : "bill",
@@ -100,15 +90,14 @@ export function financialCalendar(state: State, from: string, through: string, b
             sourceId: r.id,
             title: r.name,
             date,
-            cents: expectedCents,
+            cents: schedule.expected(r, date),
           });
-        const next = nextOccurrence(date, r.frequency);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) break;
-        check(next > date, "Recurring schedule must advance.");
+        const next = followingOccurrence(r, date);
+        if (!next) break;
         date = next;
       }
     }
-    const meta = metadata.get(r.id);
+    const meta = schedule.metadata.get(r.id);
     if (meta?.renewalDate)
       add({
         id: `renewal:${r.id}:${meta.renewalDate}`,
@@ -172,27 +161,37 @@ export function attentionItems(
       date: r.invoice.dueDate,
       cents: r.outstanding,
     });
-  const matches = new Set(
-    recurringMatches(state)
-      .filter((r) => r.source)
-      .map((r) => `${r.templateId}/${r.dueDate}`),
-  );
-  const metadata = new Map(planningRows(state, "recurring-metadata").map((r) => [r.id, r]));
-  for (const r of data.recurring.filter((r) => r.status === "active" && scoped(r.bookId))) {
-    if (r.nextDate <= asOf)
+  const schedule = recurringSchedule(state);
+  const templates = new Map(data.recurring.filter((r) => scoped(r.bookId)).map((r) => [r.id, r]));
+  const pending = new Set<string>();
+  const repair =
+    "The matched transaction was voided. Review this occurrence and replace or clear the old link.";
+  for (const r of templates.values()) {
+    if (r.status !== "active") continue;
+    const { due, advanceOnly, unmatched } = schedule.review(r, asOf);
+    if (due || advanceOnly) {
+      const date = due ?? r.nextDate;
+      const link = schedule.occurrence(r, date);
+      if (link) pending.add(link.id);
       items.push({
         id: `recurring:${r.id}`,
         kind: "recurring",
+        recurringAction: due ? "match" : "advance",
         bookId: r.bookId,
         sourceId: r.id,
         title: r.name,
-        detail: matches.has(`${r.id}/${r.nextDate}`)
-          ? "Payment matched. Review and advance the next scheduled date."
-          : "Review this due occurrence, match its transaction, and advance the schedule. An unmatched occurrence does not prove nonpayment.",
-        date: r.nextDate,
-        cents: BigInt(recurringExpected(state, r, metadata)),
+        detail: advanceOnly
+          ? unmatched
+            ? `Payment matched. Advance the schedule to ${unmatched} in Recurring payments.`
+            : "Payment matched. This is the last supported date. Review the schedule in Recurring payments."
+          : link?.transactionId
+            ? repair
+            : "Review this occurrence and match any saved transaction before recording another payment.",
+        date,
+        ...(!advanceOnly && { cents: schedule.expected(r, date) }),
       });
-    const m = metadata.get(r.id);
+    }
+    const m = schedule.metadata.get(r.id);
     for (const [kind, date] of [
       ["cancellation", m?.cancelBy],
       ["renewal", m?.renewalDate],
@@ -207,6 +206,24 @@ export function attentionItems(
           detail: "Review the subscription and update its renewal details or status.",
           date,
         });
+  }
+  // A correction can invalidate a match after the user advanced or paused the schedule.
+  // Flag the original due month without putting old payments back into projected cash.
+  for (const link of schedule.links) {
+    if (!link.transactionId || link.source || link.dueDate > asOf || pending.has(link.id)) continue;
+    const template = templates.get(link.templateId);
+    if (!template) continue;
+    items.push({
+      id: `voided-match:${link.id}`,
+      kind: "recurring",
+      recurringAction: "repair",
+      bookId: template.bookId,
+      sourceId: template.id,
+      title: template.name,
+      detail: repair,
+      date: link.dueDate,
+      cents: BigInt(link.expectedCents),
+    });
   }
   for (const batch of state.imports) {
     const account = state.accounts.find((a) => a.id === batch.accountId);

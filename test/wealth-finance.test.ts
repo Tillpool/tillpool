@@ -147,15 +147,29 @@ test("debt previews retain exact bank discrepancies and dated principal without 
   const draft = {
     debtId: "mortgage",
     date: "2026-01-03",
+    accountId: "household.bank",
     principal: "9.78",
     interest: "0.22",
     fees: "0.03",
     total: "10.04",
   };
   const preview = (patch: Partial<typeof draft>) => debtPaymentPreview(s, { ...draft, ...patch });
-  assert.deepEqual(preview({}), { before: 10001n, after: 9023n, split: 1003n, difference: 1n });
+  assert.deepEqual(preview({}), {
+    before: 10001n,
+    available: 7500n,
+    limitDate: "2026-02-01",
+    dateError: "",
+    overLimit: false,
+    after: 9023n,
+    split: 1003n,
+    difference: 1n,
+  });
   assert.deepEqual(preview({ date: "2026-02-01", total: "10.02" }), {
     before: 7500n,
+    available: 7500n,
+    limitDate: "",
+    dateError: "",
+    overLimit: false,
     after: 6522n,
     split: 1003n,
     difference: -1n,
@@ -163,10 +177,47 @@ test("debt previews retain exact bank discrepancies and dated principal without 
   assert.equal(preview({ principal: "0", total: "0.25" }).after, 10001n);
   assert.equal(preview({ total: "10.03" }).difference, 0n);
   assert.equal(preview({ date: "" }).after, null);
+  assert.match(preview({ date: "2025-12-30" }).dateError, /debt opening on 2025-12-31/);
+  assert.match(preview({ date: "2024-12-30" }).dateError, /bank opening on 2025-01-01/);
+  assert.equal(preview({ accountId: "household.card" }).available, null);
   assert.equal(preview({ interest: "" }).split, null);
   assert.equal(preview({ fees: "0.004" }).difference, null);
   assert.equal(preview({ total: "" }).difference, null);
   assert.equal(preview({ principal: "100.02" }).after, -1n);
+});
+
+test("backdated payments respect each later principal balance including a draw after a payment on the same day", () => {
+  let s = pay(opened(), "later", "2026-02-01");
+  s = change(s, "debt-draw", {
+    id: "borrow-again",
+    debtId: "mortgage",
+    accountId: "household.bank",
+    date: "2026-02-01",
+    amount: "50",
+    memo: "",
+  });
+  const payment = {
+    id: "backdated",
+    debtId: "mortgage",
+    accountId: "household.bank",
+    date: "2026-01-10",
+    principal: "75.01",
+    total: "75.01",
+    interest: "0",
+    fees: "0",
+    memo: "",
+  };
+  const risky = debtPaymentPreview(s, payment);
+  assert.equal(risky.after, 2500n);
+  assert.equal(risky.available, 7500n);
+  assert.equal(risky.overLimit, true);
+  assert.throws(() => change(s, "debt-payment", payment), /overpaid/);
+  const exact = { ...payment, principal: "75", total: "75" };
+  assert.equal(debtPaymentPreview(s, exact).overLimit, false);
+  assert.equal(debtBalance(change(s, "debt-payment", exact), "mortgage", "2026-02-01"), 5000n);
+  assert.equal(debtPaymentPreview(s, { ...payment, date: "2026-02-01" }).available, 12500n);
+  assert.equal(debtPaymentPreview(voidRecord(s, "later"), payment).available, 10001n);
+  assert.equal(debtPaymentPreview(voidRecord(opened(), "opening-debt"), payment).available, null);
 });
 
 test("a confirmed scheduled debt payment uses the full bank amount once and preserves future installments", () => {

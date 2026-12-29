@@ -118,8 +118,10 @@ It covers purchase dates across forecast changes, live debt splits, scheduled
 payment matching, reload, unlinking, relinking and transfer previews at 320 CSS
 pixels. It checks for duplicate cash movements and follows a match through the
 source transaction to its dated loan. Both the matching controls and the loan
-history must fit their containers. The service scenario also exercises a failed
-debt payment save and retry.
+history must fit their containers. The walkthrough checks backdated principal
+limits, moves the browser clock to the next installment, prepares an expense
+with an override and reviews a void after advancing the schedule. The service
+scenario also exercises a failed debt payment save and retry.
 
 ### Secretary checks
 

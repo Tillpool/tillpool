@@ -2,14 +2,9 @@ import type { State } from "./domain.js";
 import { paymentAccounts } from "./accounts.js";
 import { parseMoney } from "./money.js";
 import { forecastHorizon, invoiceBalances, portfolioData } from "./portfolio.js";
-import { nextOccurrence, workspaceData } from "./workspace.js";
+import { workspaceData } from "./workspace.js";
 import { validDate } from "./validation.js";
-import {
-  firstUnmatchedDate,
-  planningRows,
-  recurringExpected,
-  recurringMatches,
-} from "./planning-finance.js";
+import { followingOccurrence, recurringSchedule } from "./planning-finance.js";
 
 export type Scenario = "base" | "optimistic" | "conservative";
 export interface ForecastOptions {
@@ -40,11 +35,6 @@ export function forecast(state: State, options: ForecastOptions) {
   const events: CashEvent[] = [],
     overdue: CashEvent[] = [];
   const banks = paymentAccounts(state, undefined, "bank");
-  const matched = new Set(
-    recurringMatches(state)
-      .filter((link) => link.source)
-      .map((link) => `${link.templateId}/${link.dueDate}`),
-  );
   const bankIds = new Set(banks.map((a) => a.id));
   const add = (event: CashEvent) => {
     if (excluded.has(event.id)) return;
@@ -92,23 +82,18 @@ export function forecast(state: State, options: ForecastOptions) {
       cents: parseMoney(event.amount) * (event.direction === "in" ? 1n : -1n),
     });
   }
-  const recurringMetadata = new Map(
-    planningRows(state, "recurring-metadata").map((m) => [m.id, m]),
-  );
+  const schedule = recurringSchedule(state);
   for (const template of workspaceData(state).recurring.filter((r) => r.status === "active")) {
     if (!banks.some((a) => a.id === template.accountId && a.bookId === template.bookId)) continue;
-    let date = firstUnmatchedDate(template, matched);
+    let date = schedule.firstUnmatched(template);
     if (!date) continue;
-    const expectedCents =
-      BigInt(recurringExpected(state, template, recurringMetadata)) *
-      (template.kind === "income" ? 1n : -1n);
     const item = (date: string): CashEvent => ({
       id: `recurring:${template.id}`,
       source: "recurring",
       bookId: template.bookId,
       name: template.name,
       date,
-      cents: expectedCents,
+      cents: schedule.expected(template, date) * (template.kind === "income" ? 1n : -1n),
     });
     // A stale next date needs an explicit user decision. Never silently catch up years of payments.
     if (date <= options.asOf) {
@@ -116,9 +101,9 @@ export function forecast(state: State, options: ForecastOptions) {
       continue;
     }
     for (let count = 0; date <= end && count <= options.days; count++) {
-      if (!matched.has(`${template.id}/${date}`)) add(item(date));
-      const next = nextOccurrence(date, template.frequency);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) break;
+      if (!schedule.occurrence(template, date)?.source) add(item(date));
+      const next = followingOccurrence(template, date);
+      if (!next) break;
       date = next;
     }
   }

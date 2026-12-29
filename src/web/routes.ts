@@ -1,3 +1,4 @@
+import type { AttentionItem, CalendarItem } from "../shared/attention.js";
 import { fragmentRoutes, routeLocation } from "../shared/route-location.js";
 import { MAX_SECRETARY_PREPARATIONS } from "../shared/secretary-preparation-schema.js";
 import { INBOX_VIEWS, type InboxView, type InboxDetail } from "./inbox-view.js";
@@ -229,7 +230,38 @@ export const PAGES = [
   description: string;
 }[];
 export type Page = (typeof PAGES)[number]["id"];
-export const RECURRING_FILTERS = ["all", "due", "active", "paused", "cancelled"] as const;
+export function reviewSourceRoute(item: AttentionItem | CalendarItem): Route {
+  if (item.kind === "recurring" && item.recurringAction === "advance")
+    return { page: "recurring", book: item.bookId, record: item.sourceId };
+  switch (item.kind) {
+    case "review":
+      return { page: "support-forecast", supportTab: "benefits" };
+    case "invoice":
+      return { page: "receivables", book: item.bookId, record: item.sourceId };
+    case "import":
+      return { page: "imports", view: "bank", account: item.accountId, record: item.sourceId };
+    case "inbox":
+      return { page: "inbox", item: item.sourceId };
+    case "reconcile":
+      return { page: "reconcile", account: item.sourceId, through: item.date };
+    default:
+      return {
+        page: "recurring-tracking",
+        book: item.bookId,
+        from: `${item.date.slice(0, 7)}-01`,
+        record: item.sourceId,
+      };
+  }
+}
+
+export const RECURRING_FILTERS = [
+  "all",
+  "due",
+  "advance",
+  "active",
+  "paused",
+  "cancelled",
+] as const;
 export const INVOICE_FILTERS = [
   "all",
   "unpaid",
@@ -395,7 +427,7 @@ export function readRoute(url: URL, supportsSecretary = true): Route {
   const movement =
     page === "transfer" ? TRANSFER_TYPES.find((t) => t === params.get("movement")) : undefined;
   const record =
-    ["transactions", "refunds", "receivables", "recurring-tracking"].includes(page) ||
+    ["transactions", "refunds", "receivables", "recurring", "recurring-tracking"].includes(page) ||
     (page === "wealth" && params.get("wealthSection") === "debts") ||
     (page === "imports" && view === "bank")
       ? identifier(params.get("record"))

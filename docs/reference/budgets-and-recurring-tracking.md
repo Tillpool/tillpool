@@ -101,7 +101,9 @@ all transaction types so income settlements and returns remain discoverable.
 `recurring-metadata` events use the existing template's stable ID and append
 renewal date, cancel-by date, an optional expected amount override, and notes.
 Dates may be empty; when both are set, cancel-by must precede or equal renewal.
-Clearing the amount override restores the template amount for future matches.
+The override supplies the expected amount on Recurring payments and fills the
+prepared income or expense. Clearing it restores the template amount for new
+occurrences. Editing the template still edits its base amount.
 The page displays reached cancellation deadlines. There are no notifications,
 background timers or automatic cancellations.
 
@@ -109,7 +111,9 @@ A confirmed `recurring-link` references one template, scheduled due date, and
 saved real transaction. Its stable ID is independent of its event operation ID.
 The occurrence captures its expected amount when first matched. Later amount,
 renewal, schedule, payee, or account edits do not rewrite already confirmed
-matches or their original expectations. Existing occurrences remain visible in
+matches or their original expectations. The calendar, forecast and prepared
+entry keep that captured amount for an occurrence released by a void or unlink.
+Existing occurrences remain visible in
 their due month even when a template moves its next date or becomes paused or
 cancelled. New occurrences require an active template and a due date generated
 from its current next date and frequency, using the existing calendar clamping.
@@ -117,7 +121,10 @@ from its current next date and frequency, using the existing calendar clamping.
 Use **Match payment** on a recurring item to open Payment tracking for its due
 month. Review the saved transaction before confirming. The item then shows the
 matched date and amount and offers **Review match**. Advance the next date under
-**Schedule & status** when ready. Matching leaves that schedule unchanged.
+**Schedule & status** when ready. For consecutive matches the advance button
+shows the first unmatched date. It never skips an unmatched installment.
+When no later date fits in the supported calendar, edit or pause the schedule.
+Matching leaves the saved schedule unchanged.
 
 Candidates must meet all these conditions.
 

@@ -87,10 +87,13 @@ and on a standalone static host without server rewrite rules:
 - `status=new|reviewed|archived|trashed|all` selects the inbox view. Omitting it
   opens Needs review. Status and book filters survive reload, sharing and Back/Forward.
   Inbox search text stays in the current page and is not added to links.
-- `filter` on Recurring payments accepts `all`, `due`, `active`, `paused`, or `cancelled`.
+- `filter` on Recurring payments accepts `all`, `due`, `advance`, `active`, `paused`, or `cancelled`.
+  Use `due` for unmatched dates through today and `advance` for matched schedules
+  awaiting a date update. The `record` parameter points to the saved template
+  in Recurring payments and Payment tracking.
   On Invoices it accepts `all`, `unpaid`, `overdue`, `due-soon`, `part-paid`, `paid`, or `cancelled`.
   These filters and the selected book survive reload, sharing, and Back/Forward.
-  Overview review shortcuts open Due now or Overdue when there are matching items.
+  Overview provides separate shortcuts for due items, matched schedules and overdue invoices.
   Search text stays private to the open page.
 - `account` also selects the reconciliation account or scopes bank imports
   (`page=imports&view=bank`). These views preserve account context on reload and

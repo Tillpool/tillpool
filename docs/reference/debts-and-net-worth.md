@@ -14,6 +14,8 @@ Record a **draw** when cash actually arrives in a household bank account. This d
 
 Principal debits the debt. Interest and fees debit household expense. The total credits the chosen household bank once. Card and business accounts are ineligible. Reconcile imported statements to that existing record. Recording a second expense or transfer would duplicate the payment.
 
+When entering a payment out of order, compare the principal on that date with **Use available principal**. This shortcut limits the amount to what remains after allowing for later recorded payments and draws. The form identifies the date that sets the limit. A later draw cannot cover a shortfall earlier in the history. The payment date must also be on or after the debt and selected bank openings.
+
 For a scheduled loan, use **Other bill** in [Recurring payments](budgets-and-recurring-tracking.md#recurring-occurrences-and-renewal-metadata) with the same bank and the lender or debt name as payee. Choose **Match payment** and confirm the saved split for that due date. The forecast then counts the bank payment once and keeps later installments in view. Advance the schedule separately.
 
 To check a past payment, use **View source transaction**, then **View debt**. The link selects the debt by its saved ID and sets the balance date to the transaction date. The selected loan stays visible even if archived. The history table includes all dates and identifies voided activity.

@@ -8,6 +8,7 @@ import {
   DEBT_KINDS,
   contributionBalance,
   debtBalance,
+  debtPaymentPreview,
   module,
   netWorth,
   valuationAt,
@@ -198,10 +199,8 @@ function useWriter(props: WealthPageProps) {
       if (!props.state.operations.some((o) => o.id === command.id))
         module.validate(props.state, { id: command.id, type: kind, value });
       const ok = await props.submit({ ...command, expectedRevision: props.state.revision });
-      if (ok) {
-        pending.current.delete(key);
-        setMessage("Saved.");
-      } else
+      if (ok) pending.current.delete(key);
+      else
         setMessage(
           "Could not save. Your draft is kept. Review any changed records before retrying.",
         );
@@ -214,7 +213,7 @@ function useWriter(props: WealthPageProps) {
       setSaving(false);
     }
   }
-  return { save, saving, message };
+  return { save, saving, message, clearMessage: () => setMessage("") };
 }
 function WealthEditor({
   editor,
@@ -255,26 +254,37 @@ function WealthEditor({
     ("beforeVersion" in editor.initial &&
       wealthVersion(state, editor.kind, editor.initial.id) !== editor.initial.beforeVersion) ||
     (referenceKind && wealthVersion(state, referenceKind, referenceId) !== referenceVersion);
-  let split = "";
-  let remainingPrincipal: bigint | null = null;
-  if (editor.kind === "debt-payment") {
-    try {
-      remainingPrincipal = debtBalance(state, referenceId, String(draft.date));
-    } catch {
-      /* A date may be incomplete while editing. */
-    }
-    try {
-      split = `Split total: ${money(parseMoney(String(draft.principal)) + parseMoney(String(draft.interest)) + parseMoney(String(draft.fees)))}`;
-    } catch {
-      split = "Enter principal, interest and fees to check the split total.";
-    }
-  }
+  const payment =
+    editor.kind === "debt-payment"
+      ? debtPaymentPreview(state, {
+          debtId: referenceId,
+          date: String(draft.date),
+          principal: String(draft.principal),
+          interest: String(draft.interest),
+          fees: String(draft.fees),
+          total: String(draft.total),
+        })
+      : null;
+  const remainingPrincipal = payment?.before ?? null;
+  const difference = payment?.difference;
+  const issue =
+    payment && payment.after !== null && payment.after < 0n
+      ? "Principal exceeds the balance on this date by " + money(-payment.after) + "."
+      : difference
+        ? "Bank payment is " +
+          money(difference < 0n ? -difference : difference) +
+          (difference < 0n ? " below" : " above") +
+          " the split total."
+        : payment?.split === 0n && difference === 0n
+          ? "Enter a positive bank payment."
+          : "";
   return (
     <form
       className="portfolio-form wealth-editor"
+      onChange={writer.clearMessage}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (!stale && (await writer.save(editor.kind, draft))) close();
+        if (!stale && !issue && (await writer.save(editor.kind, draft))) close();
       }}
     >
       <h3 ref={heading} tabIndex={-1}>
@@ -367,6 +377,7 @@ function WealthEditor({
               type="button"
               className="secondary"
               onClick={() => {
+                writer.clearMessage();
                 if (remainingPrincipal !== null)
                   setDraft({ ...draft, principal: decimal(remainingPrincipal) });
               }}
@@ -378,15 +389,37 @@ function WealthEditor({
             </small>
           </div>
         )}
-        {split && <p className="planning-note">{split}</p>}
-        <p role="status" aria-live="polite">
-          {writer.message}
-        </p>
+        {payment && (
+          <div className="wealth-payment-review" aria-live="polite">
+            {payment.split === null ? (
+              <span>Enter principal, interest and fees to check the split total.</span>
+            ) : (
+              <span>
+                Split total <strong>{money(payment.split)}</strong>
+              </span>
+            )}
+            {payment.after !== null && payment.after >= 0n && (
+              <span>
+                Principal after payment <strong>{money(payment.after)}</strong>
+              </span>
+            )}
+            {issue ? (
+              <span className="inline-error">{issue}</span>
+            ) : (
+              difference === 0n && <span>Bank payment matches the split.</span>
+            )}
+          </div>
+        )}
+        {writer.message && (
+          <p role="alert" className="inline-error">
+            {writer.message}
+          </p>
+        )}
         <div className="portfolio-form-actions">
           <button type="button" className="secondary" onClick={close}>
             Cancel editing
           </button>
-          <button type="submit" className="primary" disabled={!!stale}>
+          <button type="submit" className="primary" disabled={!!stale || !!issue}>
             {writer.saving ? "Saving…" : labels[editor.kind]}
           </button>
         </div>
@@ -444,6 +477,17 @@ export function WealthPage(props: WealthPageProps) {
     data = useMemo(() => wealthData(state), [state]);
   const asOf = props.route.through || today();
   const section = props.route.wealthSection ?? "worth";
+  const linkedId = section === "debts" ? props.route.record : undefined;
+  const linkedDebt = data.debts.find((d) => d.id === linkedId);
+  const linkedArticle = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!linkedId) return;
+    const frame = requestAnimationFrame(() => {
+      linkedArticle.current?.focus({ preventScroll: true });
+      linkedArticle.current?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [linkedId]);
   const context: Route = {
     page: "wealth",
     through: asOf,
@@ -473,7 +517,7 @@ export function WealthPage(props: WealthPageProps) {
   const voidedTargets = useMemo(() => new Set(state.voids.map((v) => v.targetId)), [state.voids]);
   const disabled = busy || writer.saving || voidSaving;
   const actionDisabled = disabled || !!editor || !!voidTarget;
-  const debts = data.debts.filter((d) => showArchived || !d.archived);
+  const debts = data.debts.filter((d) => showArchived || !d.archived || d === linkedDebt);
   const assets = data.assets.filter((a) => showArchived || !a.archived);
   const missingAssets = worth?.omittedAssets.filter(({ asset }) => asset.includeInNetWorth) ?? [];
   const excludedAssets = worth?.omittedAssets.filter(({ asset }) => !asset.includeInNetWorth) ?? [];
@@ -529,7 +573,7 @@ export function WealthPage(props: WealthPageProps) {
       <AsOfFilter
         key={asOf}
         date={asOf}
-        change={(date) => navigate({ ...context, through: date })}
+        change={(date) => navigate({ ...context, through: date, record: linkedId })}
       />
       <nav className="wealth-nav" aria-label="Wealth sections">
         {(
@@ -565,9 +609,6 @@ export function WealthPage(props: WealthPageProps) {
           </RouteLink>
         </p>
       )}
-      <p role="status" aria-live="polite" className="planning-message">
-        {writer.message === "Saved." ? "" : writer.message}
-      </p>
       <section
         className="panel wealth-snapshot"
         aria-labelledby="wealth-worth-heading"
@@ -686,7 +727,10 @@ export function WealthPage(props: WealthPageProps) {
             state={state}
             busy={disabled}
             writer={writer}
-            close={() => setEditor(null)}
+            close={() => {
+              writer.clearMessage();
+              setEditor(null);
+            }}
             active={editorSection(editor.kind) === section}
           />
         </section>
@@ -721,6 +765,11 @@ export function WealthPage(props: WealthPageProps) {
             <Icon kind="plus" size={18} /> Add debt
           </button>
         </div>
+        {linkedId && !linkedDebt && (
+          <p role="alert" className="inline-error">
+            The linked debt is unavailable in this workspace.
+          </p>
+        )}
         {data.debts.some((item) => item.archived) && (
           <label className="portfolio-check wealth-archive-filter">
             <input
@@ -730,7 +779,10 @@ export function WealthPage(props: WealthPageProps) {
             />
             <span>
               Show archived ({data.debts.filter((item) => item.archived).length})
-              <small>Archived balances stay in net worth.</small>
+              <small>
+                Archived balances stay in net worth.{" "}
+                {linkedDebt?.archived && "The linked debt stays visible while you review it."}
+              </small>
             </span>
           </label>
         )}
@@ -746,7 +798,13 @@ export function WealthPage(props: WealthPageProps) {
           </p>
         )}
         {debts.map((debt) => (
-          <article className="portfolio-record" key={debt.id}>
+          <article
+            className="portfolio-record"
+            key={debt.id}
+            ref={debt === linkedDebt ? linkedArticle : undefined}
+            tabIndex={debt === linkedDebt ? -1 : undefined}
+            aria-label={debt.name}
+          >
             <div className="planning-heading">
               <h3>
                 {debt.name}
@@ -849,7 +907,7 @@ export function WealthPage(props: WealthPageProps) {
                 </div>
               )}
 
-              <div className="table-wrap">
+              <div className="table-wrap payment-table">
                 <table>
                   <caption>
                     Complete recorded history for {debt.name}, including voided activity
@@ -892,15 +950,15 @@ export function WealthPage(props: WealthPageProps) {
                               )}
                               <small>Record {e.id}</small>
                             </th>
-                            <td>
+                            <td data-label="Principal">
                               {money(parseMoney(String(e.value.principal ?? e.value.amount)))}
                             </td>
-                            <td>
+                            <td data-label="Interest / fees">
                               {e.type === "debt-payment"
                                 ? `${money(parseMoney(String(e.value.interest)))} / ${money(parseMoney(String(e.value.fees)))}`
                                 : "—"}
                             </td>
-                            <td>
+                            <td data-label="Bank movement">
                               {e.type === "debt-opening"
                                 ? "No cash movement"
                                 : `${e.type === "debt-payment" ? "Out " : "In "}${money(parseMoney(String(e.value.total ?? e.value.amount)))}`}

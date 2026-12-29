@@ -22,16 +22,19 @@ export function CashPlanning({
   );
   const [bookId, setBookId] = useState(state.books[0]?.id ?? "");
   const [accountId, setAccountId] = useState("");
-  const [date, setDate] = useState(options.asOf);
-  const effectiveDate =
-    date < options.asOf ? options.asOf : date > projection.end ? projection.end : date;
+  const [selectedDate, setDate] = useState<string | null>(null);
+  const date = selectedDate ?? options.asOf;
+  const pastEnd = date > projection.end;
+  const outsideForecast = !date || date < options.asOf || pastEnd;
   const [amount, setAmount] = useState("");
   const [reviewed, setReviewed] = useState(false);
   let preview: ReturnType<typeof affordability> | null = null,
     error = "";
-  if (reviewed) {
+  if (outsideForecast) {
+    error = `Choose a purchase date from ${options.asOf} through ${projection.end}.`;
+  } else if (reviewed) {
     try {
-      preview = affordability(state, options, { bookId, accountId, date: effectiveDate, amount });
+      preview = affordability(state, options, { bookId, accountId, date, amount });
     } catch (e) {
       error = e instanceof Error ? e.message : "Review the purchase details.";
     }
@@ -169,6 +172,7 @@ export function CashPlanning({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            setDate(date);
             setReviewed(true);
           }}
         >
@@ -207,7 +211,9 @@ export function CashPlanning({
                 required
                 min={options.asOf}
                 max={projection.end}
-                value={effectiveDate}
+                value={date}
+                aria-invalid={outsideForecast}
+                aria-describedby={outsideForecast ? "purchase-error" : undefined}
                 onChange={(e) => setDate(e.target.value)}
               />
             </Field>
@@ -221,12 +227,27 @@ export function CashPlanning({
               />
             </Field>
           </div>
-          <button type="submit" className="primary">
-            Preview purchase
-          </button>
+          {error && (
+            <p className="inline-error" role="alert" id="purchase-error">
+              {error}
+            </p>
+          )}
+          <div className="row-actions">
+            {outsideForecast && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setDate(pastEnd ? projection.end : options.asOf)}
+              >
+                Use forecast {pastEnd ? "end" : "start"} · {pastEnd ? projection.end : options.asOf}
+              </button>
+            )}
+            <button type="submit" className="primary" disabled={outsideForecast}>
+              Preview purchase
+            </button>
+          </div>
         </form>
         <div aria-live="polite">
-          {error && <p role="alert">{error}</p>}
           {preview && (
             <>
               <h3>

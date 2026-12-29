@@ -4,7 +4,12 @@ import { parseMoney } from "./money.js";
 import { forecastHorizon, invoiceBalances, portfolioData } from "./portfolio.js";
 import { nextOccurrence, workspaceData } from "./workspace.js";
 import { validDate } from "./validation.js";
-import { planningRows, recurringExpected, recurringMatches } from "./planning-finance.js";
+import {
+  firstUnmatchedDate,
+  planningRows,
+  recurringExpected,
+  recurringMatches,
+} from "./planning-finance.js";
 
 export type Scenario = "base" | "optimistic" | "conservative";
 export interface ForecastOptions {
@@ -92,7 +97,8 @@ export function forecast(state: State, options: ForecastOptions) {
   );
   for (const template of workspaceData(state).recurring.filter((r) => r.status === "active")) {
     if (!banks.some((a) => a.id === template.accountId && a.bookId === template.bookId)) continue;
-    let date = template.nextDate;
+    let date = firstUnmatchedDate(template, matched);
+    if (!date) continue;
     const expectedCents =
       BigInt(recurringExpected(state, template, recurringMetadata)) *
       (template.kind === "income" ? 1n : -1n);
@@ -106,7 +112,7 @@ export function forecast(state: State, options: ForecastOptions) {
     });
     // A stale next date needs an explicit user decision. Never silently catch up years of payments.
     if (date <= options.asOf) {
-      if (!matched.has(`${template.id}/${date}`)) add(item(date));
+      add(item(date));
       continue;
     }
     for (let count = 0; date <= end && count <= options.days; count++) {

@@ -2,6 +2,8 @@ import { useToday } from "./use-today.js";
 import { RouteLink } from "./route-link.js";
 import { PaychecksPanel } from "./paychecks.js";
 import { portfolioData } from "../shared/portfolio.js";
+import { recurringDebts, recurringMatches } from "../shared/planning-finance.js";
+import { wealthData } from "../shared/wealth-finance.js";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { money, parseMoney, type State } from "../shared/domain.js";
 import {
@@ -1275,6 +1277,16 @@ export function RecurringPage(
     data = workspaceData(state),
     writer = useWorkspaceSubmit(props);
   const [edit, setEdit] = useState<RecurringPayment | null>(null);
+  const matches = useMemo(
+    () =>
+      new Map(
+        recurringMatches(state)
+          .filter((m) => m.source)
+          .map((m) => [m.templateId + "/" + m.dueDate, m.source!]),
+      ),
+    [state],
+  );
+  const debts = useMemo(() => wealthData(state).debts, [state]);
   const [query, setQuery] = useState("");
   const book = props.route.book === "all" ? "" : (props.route.book ?? "");
   const unavailable = !!book && !state.books.some((b) => b.id === book);
@@ -1299,7 +1311,20 @@ export function RecurringPage(
         Number(b.status === "active") - Number(a.status === "active") ||
         a.nextDate.localeCompare(b.nextDate) ||
         a.name.localeCompare(b.name),
-    );
+    )
+    .map((r) => ({
+      r,
+      matched: matches.get(r.id + "/" + r.nextDate),
+      possibleDebt:
+        recurringDebts(r, debts).length > 0 &&
+        state.accounts.some((a) => a.id === r.accountId && a.paymentType === "bank"),
+      tracking: {
+        page: "recurring-tracking",
+        book: r.bookId,
+        record: r.id,
+        from: r.nextDate.slice(0, 7) + "-01",
+      } satisfies Route,
+    }));
   const disabled = busy || writer.saving;
   function add() {
     if (edit || unavailable) return;
@@ -1343,8 +1368,8 @@ export function RecurringPage(
         </Add>
       </div>
       <p className="planning-note">
-        Prepare an entry when a payment or deposit happens. Review and save it, then advance the
-        next date here. Nothing is posted automatically.
+        Record each payment or deposit once. Match it to the due date, then advance the schedule.
+        For loan payments, choose Other bill and use the lender or debt name as the payee.
       </p>
       <Notice writer={writer} />
       {unavailable && (
@@ -1431,7 +1456,7 @@ export function RecurringPage(
             )}
           </div>
           <ul className="recurring-list" aria-label="Recurring items">
-            {visible.map((r) => (
+            {visible.map(({ r, matched, possibleDebt, tracking }) => (
               <li className="recurring-item" key={r.id}>
                 <div className="recurring-item-heading">
                   <h3>{r.name}</h3>
@@ -1459,7 +1484,7 @@ export function RecurringPage(
                     <dt>Next date</dt>
                     <dd>
                       <time dateTime={r.nextDate}>{r.nextDate}</time>
-                      {r.status === "active" && r.nextDate <= asOf && (
+                      {!matched && r.status === "active" && r.nextDate <= asOf && (
                         <small className="due-label">
                           {r.nextDate === asOf ? "Due today" : "Scheduled date passed"}
                         </small>
@@ -1474,18 +1499,54 @@ export function RecurringPage(
                     </dd>
                   </div>
                 </dl>
+                {matched ? (
+                  <p className="planning-note">
+                    Matched · {matched.date} · {matched.description} · {money(matched.cents)}.{" "}
+                    {r.status === "active" && "Advance the next date under Schedule & status."}
+                  </p>
+                ) : (
+                  possibleDebt && (
+                    <p className="planning-note">
+                      For a loan installment, record principal, interest and fees in{" "}
+                      <RouteLink
+                        route={{ page: "wealth", wealthSection: "debts" }}
+                        disabled={disabled || !!edit}
+                      >
+                        Debts &amp; net worth
+                      </RouteLink>
+                      . Match that payment here without recording another expense.
+                    </p>
+                  )
+                )}
                 {r.notes && <p className="planning-notes recurring-notes">{r.notes}</p>}
                 <div className="planning-actions recurring-item-actions">
-                  <button
-                    className="primary small"
-                    disabled={disabled || edit !== null || r.status !== "active" || !onRecord}
-                    title={!onRecord ? "Entry preparation is unavailable in this view" : undefined}
-                    onClick={() => onRecord?.(r)}
-                  >
-                    <Icon kind={r.kind === "income" ? "income" : "expense"} size={16} />
-                    Prepare {r.kind === "income" ? "income" : "expense"}
-                    <span className="sr-only"> for {r.name}</span>
-                  </button>
+                  {(r.status === "active" || matched) && (
+                    <button
+                      className={matched || possibleDebt ? "primary small" : "secondary small"}
+                      disabled={disabled || edit !== null}
+                      onClick={() => props.navigate(tracking)}
+                    >
+                      {matched ? "Review match" : "Match payment"}
+                      <span className="sr-only">
+                        {" "}
+                        for {r.name} due {r.nextDate}
+                      </span>
+                    </button>
+                  )}
+                  {!matched && (
+                    <button
+                      className={possibleDebt ? "secondary small" : "primary small"}
+                      disabled={disabled || edit !== null || r.status !== "active" || !onRecord}
+                      title={
+                        !onRecord ? "Entry preparation is unavailable in this view" : undefined
+                      }
+                      onClick={() => onRecord?.(r)}
+                    >
+                      <Icon kind={r.kind === "income" ? "income" : "expense"} size={16} />
+                      Prepare {r.kind === "income" ? "income" : "expense"}
+                      <span className="sr-only"> for {r.name}</span>
+                    </button>
+                  )}
                   <button
                     className="secondary small"
                     disabled={disabled || edit !== null}

@@ -12,6 +12,7 @@ import { canonical } from "../src/shared/validation.js";
 import {
   contributionBalance,
   debtBalance,
+  debtPaymentPreview,
   module,
   netWorth,
   valuationAt,
@@ -22,6 +23,11 @@ import {
 } from "../src/shared/wealth-finance.js";
 import { statementEntries } from "../src/shared/reconciliation.js";
 import { transactionRecords } from "../src/shared/transactions.js";
+import { recurringCandidates, recurringMatches } from "../src/shared/planning-finance.js";
+import { financialCalendar } from "../src/shared/attention.js";
+import { forecast } from "../src/shared/forecast.js";
+import { supportBaseline } from "../src/shared/support-forecast.js";
+import type { RecurringPayment } from "../src/shared/workspace.js";
 
 function initial(businesses = 0) {
   return createState(
@@ -134,6 +140,137 @@ test("debt opening changes liability and equity without cash; payment reconciles
   assert.throws(() => voidRecord(s, "payment"), /Reopen the reconciled/);
   assert.equal(transactionRecords(s).filter((r) => r.id === "payment").length, 1);
   assert.deepEqual(validateState(s), s);
+});
+
+test("debt previews retain exact bank discrepancies and dated principal without filling blanks", () => {
+  const s = pay(opened(), "later", "2026-02-01");
+  const draft = {
+    debtId: "mortgage",
+    date: "2026-01-03",
+    principal: "9.78",
+    interest: "0.22",
+    fees: "0.03",
+    total: "10.04",
+  };
+  const preview = (patch: Partial<typeof draft>) => debtPaymentPreview(s, { ...draft, ...patch });
+  assert.deepEqual(preview({}), { before: 10001n, after: 9023n, split: 1003n, difference: 1n });
+  assert.deepEqual(preview({ date: "2026-02-01", total: "10.02" }), {
+    before: 7500n,
+    after: 6522n,
+    split: 1003n,
+    difference: -1n,
+  });
+  assert.equal(preview({ principal: "0", total: "0.25" }).after, 10001n);
+  assert.equal(preview({ total: "10.03" }).difference, 0n);
+  assert.equal(preview({ date: "" }).after, null);
+  assert.equal(preview({ interest: "" }).split, null);
+  assert.equal(preview({ fees: "0.004" }).difference, null);
+  assert.equal(preview({ total: "" }).difference, null);
+  assert.equal(preview({ principal: "100.02" }).after, -1n);
+});
+
+test("a confirmed scheduled debt payment uses the full bank amount once and preserves future installments", () => {
+  const bill: RecurringPayment = {
+    id: "home-bill",
+    bookId: "household",
+    personId: "",
+    kind: "other",
+    status: "active",
+    frequency: "monthly",
+    nextDate: "2026-01-10",
+    payee: "SYNTHETIC  lender",
+    name: "Home",
+    accountId: "household.bank",
+    amount: "25",
+    category: "Housing",
+    notes: "",
+  };
+  const schedule = (state: State, value: RecurringPayment) =>
+    applyCommand(state, {
+      id: "bill-" + state.revision,
+      expectedRevision: state.revision,
+      type: "workspace-change",
+      payload: { kind: "recurring", value },
+    });
+  const match = (state: State, transactionId: string, templateId = bill.id) =>
+    applyCommand(state, {
+      id: "link-" + state.revision,
+      expectedRevision: state.revision,
+      type: "finance-change",
+      payload: {
+        kind: "recurring-link",
+        value: {
+          id: "occurrence-" + templateId,
+          templateId,
+          dueDate: bill.nextDate,
+          transactionId,
+          expectedCents: "2500",
+        },
+      },
+    });
+  let s = schedule(pay(opened()), bill);
+  const candidates = (changes: Partial<RecurringPayment>, date = bill.nextDate) =>
+    recurringCandidates(s, { ...bill, ...changes }, date).map((r) => r.id);
+  assert.deepEqual(candidates({}), ["payment"]);
+  assert.deepEqual(candidates({ payee: "Home mortgage" }, "2026-01-15"), ["payment"]);
+  assert.deepEqual(candidates({}, "2026-01-16"), []);
+  for (const changes of [
+    { payee: "Another lender" },
+    { kind: "income" },
+    { kind: "utilities" },
+    { accountId: "household.card" },
+    { bookId: "business-a" },
+  ] as const)
+    assert.deepEqual(candidates(changes), []);
+  assert.throws(() => match(s, "opening-debt"), /unallocated/);
+  const before = structuredClone(s.entries);
+  s = match(s, "payment");
+  assert.deepEqual(s.entries, before);
+  assert.equal(recurringMatches(s)[0]?.actual, 2503n);
+  assert.equal(recurringMatches(s)[0]?.difference, 3n);
+  assert.equal(accountBalance(s, "household.expense"), 2n);
+  assert.deepEqual(candidates({}), []);
+  s = schedule(s, { ...bill, id: "duplicate" });
+  assert.throws(() => match(s, "payment", "duplicate"), /unallocated/);
+  s = schedule(s, { ...bill, id: "duplicate", status: "cancelled" });
+  const from = (asOf: string) => forecast(s, { asOf, days: 60, scenario: "base" });
+  assert.deepEqual(
+    from("2025-12-31").events.map((e) => [e.date, e.cents]),
+    [
+      ["2026-01-01", -2503n],
+      ["2026-02-10", -2500n],
+    ],
+  );
+  assert.deepEqual(
+    from("2026-01-10").events.map((e) => e.date),
+    ["2026-02-10", "2026-03-10"],
+  );
+  assert.equal(from("2026-01-10").household.end, 92498n);
+  assert.deepEqual(
+    supportBaseline(s, "2026-01-11", "1", "base").events.map((e) => e.date),
+    ["2026-02-10"],
+  );
+  assert.deepEqual(
+    financialCalendar(s, "2026-01-11", "2026-02-28").map((e) => e.date),
+    ["2026-02-10"],
+  );
+  assert.equal(from("2026-02-10").overdue[0]?.date, "2026-02-10");
+  assert.equal(from("2026-02-10").events.length, 0);
+  assert.equal(financialCalendar(s, "2026-02-11", "2026-03-31").length, 0);
+  s = match(s, "");
+  assert.equal(from("2026-01-10").overdue[0]?.date, bill.nextDate);
+  s = match(s, "payment");
+  s = change(s, "wealth-debt", {
+    ...definition,
+    lender: "New servicer",
+    beforeVersion: wealthVersion(s, "wealth-debt", definition.id),
+  });
+  assert.equal(recurringMatches(s)[0]?.actual, 2503n);
+  assert.deepEqual(validateState(structuredClone(s)), s);
+  s = voidRecord(s, "payment");
+  assert.equal(recurringMatches(s)[0]?.source, undefined);
+  assert.equal(from("2026-01-10").overdue[0]?.date, bill.nextDate);
+  assert.deepEqual(validateState(structuredClone(s)), s);
 });
 
 test("draw adds bank cash and liability once; overpayment, total mismatch and wrong bank rejected", () => {

@@ -1,4 +1,6 @@
 import { returnSource } from "../shared/returns-finance.js";
+import { isDebtMovement } from "../shared/wealth-finance.js";
+import { parseMoney } from "../shared/money.js";
 import { useId, useMemo, useState } from "react";
 import {
   money,
@@ -800,6 +802,8 @@ function TransactionDetails({
   const purchase = state.purchases.find((p) => p.id === r.id),
     income = state.incomes.find((i) => i.id === r.id),
     outstanding = purchase ? purchaseOutstanding(state, purchase) : 0n;
+  const event = state.financeEvents.find((e) => e.id === r.id);
+  const debt = event && isDebtMovement(event) ? event : undefined;
   const documents = workspaceData(state).inbox.filter((i) =>
     intakeTransactionIds(i).includes(r.id),
   );
@@ -863,7 +867,29 @@ function TransactionDetails({
           </p>
         )}
         {r.memo && <p>{r.memo}</p>}
-        {r.reference && <p>Reference: {r.reference}</p>}
+        {r.reference && !debt && <p>Reference: {r.reference}</p>}
+        {debt?.type === "debt-payment" && (
+          <p>
+            {money(parseMoney(debt.value.principal))} principal ·{" "}
+            {money(parseMoney(debt.value.interest))} interest · {money(parseMoney(debt.value.fees))}{" "}
+            fees
+          </p>
+        )}
+        {debt && (
+          <p>
+            <RouteLink
+              route={{
+                page: "wealth",
+                wealthSection: "debts",
+                record: debt.value.debtId,
+                through: r.date,
+              }}
+              navigate={navigate}
+            >
+              View debt · {r.description} as of {r.date}
+            </RouteLink>
+          </p>
+        )}
         {purchase && (
           <p>
             Business share {money(purchase.businessCents)} · Personal share{" "}
@@ -895,13 +921,13 @@ function TransactionDetails({
               ))}
           </div>
         )}
-        {r.type === "repayment" && r.reference && (
+        {r.type === "repayment" && r.reference && !debt && (
           <p>
             <RouteLink
               route={{ page: "transactions", record: r.reference, activity: "all" }}
               navigate={navigate}
             >
-              View original expense
+              {event?.type === "refund-payment" ? "View original refund" : "View original expense"}
             </RouteLink>
           </p>
         )}
@@ -918,7 +944,7 @@ function TransactionDetails({
             </RouteLink>
           </p>
         )}
-        {state.financeEvents.some((e) => e.id === r.id && e.type === "refund") && (
+        {event?.type === "refund" && (
           <p>
             <RouteLink
               route={{ page: "transactions", record: r.reference, activity: "all" }}

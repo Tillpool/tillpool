@@ -114,12 +114,19 @@ their due month even when a template moves its next date or becomes paused or
 cancelled. New occurrences require an active template and a due date generated
 from its current next date and frequency, using the existing calendar clamping.
 
-Candidates require all of:
+Use **Match payment** on a recurring item to open Payment tracking for its due
+month. Review the saved transaction before confirming. The item then shows the
+matched date and amount and offers **Review match**. Advance the next date under
+**Schedule & status** when ready. Matching leaves that schedule unchanged.
+
+Candidates must meet all these conditions.
 
 - The same book and payment account, with positive actual payment impact in the
   expected cash direction.
-- Expense type for bills, or income/settlement type for expected income.
-- The same payee/payer after trimming, collapsing whitespace and ignoring case.
+- An expense for a bill, an income or settlement for expected income, or an
+  eligible [household debt payment](debts-and-net-worth.md) for **Other bill**.
+- The same payee or payer after trimming, collapsing whitespace and ignoring
+  case. For a debt payment, the payee must match the lender or the debt name.
 - A transaction date within fourteen calendar days either side of the due date.
 - A nonvoided source with positive gross/total amount, unused by another matched
   occurrence.
@@ -130,6 +137,11 @@ still require the user's choice. Whole transactions are allocated once, with no
 partial splits across occurrences. Shared transactions can match only when the
 selected book's payment account actually paid the bill. Refunds are excluded
 from bill candidates.
+
+For loan installments, select the household bank used for the payment. Check
+the debt name, date, principal, interest, fees and total before confirming,
+especially when a lender handles several loans. The actual amount is the whole
+bank payment. Draws, opening balances and ordinary repayments are ineligible.
 
 The table shows expected, actual transaction **gross / total**, and actual minus
 expected. This basis is explicit: income fees can make the actual bank deposit

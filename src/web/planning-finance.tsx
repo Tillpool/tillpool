@@ -22,6 +22,7 @@ import {
 import { transactionCategories, transactionRecords } from "../shared/transactions.js";
 import { canonical } from "../shared/validation.js";
 import { categoryNames, workspaceData, type RecurringPayment } from "../shared/workspace.js";
+import { wealthData, type DebtPayment } from "../shared/wealth-finance.js";
 import { PageTitle, Field, Icon, SuggestedField, today, type Submission } from "./ui.js";
 import type { Route } from "./routes.js";
 import { RouteLink } from "./route-link.js";
@@ -426,9 +427,17 @@ export function DefinitionEditor({
     </form>
   );
 }
-function Table({ headings, children }: { headings: string[]; children: ReactNode }) {
+function Table({
+  headings,
+  children,
+  payments,
+}: {
+  headings: string[];
+  children: ReactNode;
+  payments?: boolean;
+}) {
   return (
-    <div className="table-scroll">
+    <div className={payments ? "table-scroll payment-table" : "table-scroll"}>
       <table className="planning-finance-table">
         <thead>
           <tr>
@@ -920,6 +929,7 @@ function monthEnd(month: string) {
 function Occurrence({
   props,
   writer,
+  payments,
   template,
   due,
   link,
@@ -927,6 +937,7 @@ function Occurrence({
 }: {
   props: Props;
   writer: Writer;
+  payments: Map<string, DebtPayment>;
   template: RecurringPayment;
   due: string;
   link?: RecurringLink;
@@ -945,6 +956,8 @@ function Occurrence({
   const stale =
     selected !== "" && (baseline !== fingerprint || !candidates.some((c) => c.id === selected));
   const expected = link?.expectedCents ?? recurringExpected(state, template);
+  const source = current?.source ?? candidates.find((c) => c.id === selected);
+  const payment = source && payments.get(source.id);
   const value = (transactionId: string): RecurringLink => ({
     id: link?.id ?? newId,
     templateId: template.id,
@@ -953,8 +966,8 @@ function Occurrence({
     transactionId,
   });
   return (
-    <tr>
-      <td>
+    <tr className="payment-occurrence">
+      <td data-label="Due / status">
         <time>{due}</time>
         <small>
           {current?.source
@@ -964,16 +977,29 @@ function Occurrence({
               : "Unmatched"}
         </small>
       </td>
-      <td>{money(expected)}</td>
-      <td>
+      <td data-label="Expected">{money(expected)}</td>
+      <td data-label="Actual gross / total">
         {current?.actual !== null && current?.actual !== undefined ? money(current.actual) : "—"}
       </td>
-      <td>
+      <td data-label="Difference">
         {current?.difference !== null && current?.difference !== undefined
           ? money(current.difference)
           : "—"}
       </td>
       <td>
+        {payment && source && (
+          <div className="payment-split">
+            <strong>Debt payment · {source.description}</strong>
+            <span>
+              {source.date} · {money(source.cents)} total
+            </span>
+            <small>
+              {money(parseMoney(payment.principal))} principal ·{" "}
+              {money(parseMoney(payment.interest))} interest · {money(parseMoney(payment.fees))}{" "}
+              fees
+            </small>
+          </div>
+        )}
         {link?.transactionId && (
           <button
             className="secondary"
@@ -1010,6 +1036,7 @@ function Occurrence({
                   )}
                   {candidates.map((c) => (
                     <option key={c.id} value={c.id}>
+                      {payments.has(c.id) && "Debt payment · "}
                       {c.date} · {c.description} · {money(c.cents)} · {c.id}
                     </option>
                   ))}
@@ -1018,8 +1045,11 @@ function Occurrence({
             )}
             {!candidates.length && (
               <small>
-                No unallocated candidates. Save a real transaction with the same book, type, payee
-                and payment account within fourteen days.
+                No unallocated candidates. Check the book, type, payee and payment account within
+                fourteen days of this date.{" "}
+                {template.bookId === "household" &&
+                  template.kind === "other" &&
+                  "For a loan, the payee must match the lender or debt name. Check the saved split in Debts & net worth."}
               </small>
             )}
             {stale && (
@@ -1083,6 +1113,10 @@ export function RecurringTrackingPage(props: Props) {
   const context: Route = { page: "recurring-tracking", book, from: `${month}-01` };
   const editorVisible = editor?.context?.book === book && editor?.context?.from === context.from;
   const templates = workspaceData(state).recurring.filter((t) => t.bookId === book);
+  const payments = useMemo(
+    () => new Map(wealthData(state).payments.map((p) => [p.id, p])),
+    [state],
+  );
   const links = planningRows(state, "recurring-link"),
     metadata = planningRows(state, "recurring-metadata"),
     matchesById = useMemo(() => new Map(recurringMatches(state).map((m) => [m.id, m])), [state]);
@@ -1122,6 +1156,11 @@ export function RecurringTrackingPage(props: Props) {
             Candidates use the same book, payment account and payee, within fourteen days of the due
             date. Amounts can differ. One saved transaction can match one occurrence. Voided sources
             become unmatched.
+          </p>
+          <p>
+            For an Other bill paid from a household bank, a saved debt payment can match by lender
+            or debt name. Check the loan and the full bank payment before confirming. The split
+            stays in Debts &amp; net worth.
           </p>
           <p>
             Actual amounts show business gross income, household deposits, or full spending
@@ -1227,11 +1266,21 @@ export function RecurringTrackingPage(props: Props) {
             )}
             {!dates.length ? (
               <p className="planning-empty">
-                No due occurrences in this month. Paused or cancelled templates show only saved
-                matches.
+                No due occurrences in this month.{" "}
+                {t.status === "active" && t.nextDate.slice(0, 7) !== month ? (
+                  <RouteLink
+                    route={{ ...context, record: t.id, from: t.nextDate.slice(0, 7) + "-01" }}
+                    navigate={navigate}
+                  >
+                    Review scheduled date {t.nextDate}
+                  </RouteLink>
+                ) : (
+                  "Paused or cancelled templates show only saved matches."
+                )}
               </p>
             ) : (
               <Table
+                payments
                 headings={[
                   "Due / status",
                   "Expected",
@@ -1247,6 +1296,7 @@ export function RecurringTrackingPage(props: Props) {
                       key={`${t.id}:${due}`}
                       props={props}
                       writer={writer}
+                      payments={payments}
                       template={t}
                       due={due}
                       link={link}

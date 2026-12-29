@@ -102,8 +102,9 @@ Invoice payment links reduce outstanding even when their actual receipt is dated
 in the future; that receipt's bank posting is included on its recorded date.
 
 Overdue/due-as-of invoices and manual events appear separately and do not enter
-future cash. A recurring next date on or before `asOf` is listed once and stops
-expansion of that template until the user reviews/advances it in recurring setup.
+future cash. Starting at the recurring next date, the forecast skips consecutive
+confirmed payments. If the first unmatched date falls on or before `asOf`, the
+forecast lists it once and stops expanding that schedule until it is reviewed.
 Future occurrences step with existing `nextOccurrence`, including its month-end
 clamping semantics (January 31 → February 28 → March 28), bounded by the horizon.
 Paused/cancelled and card-funded recurring templates do not enter cash estimates.
@@ -149,7 +150,11 @@ date across the entire horizon. A book-only preview explicitly leaves account
 funding unknown and cannot confirm coverage. A selected bank must belong to that
 book; positive amounts accept at most two decimal places, without floating-point
 conversion or rounding. Dates must be valid and within `asOf` through the inclusive
-forecast end. A purchase on `asOf` reduces starting cash immediately; later purchases
+forecast end. The default follows the forecast start until you choose a date or
+preview a purchase. Changing the forecast then preserves the purchase date. If it
+falls outside the window, the result clears until you change the window, enter
+a valid date or choose the suggested boundary.
+A purchase on `asOf` reduces starting cash immediately. Later purchases
 net with other movements at day end. Ties retain the earliest low date.
 
 Coverage requires both nonnegative book available cash and nonnegative selected

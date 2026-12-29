@@ -396,6 +396,7 @@ export function readRoute(url: URL, supportsSecretary = true): Route {
     page === "transfer" ? TRANSFER_TYPES.find((t) => t === params.get("movement")) : undefined;
   const record =
     ["transactions", "refunds", "receivables", "recurring-tracking"].includes(page) ||
+    (page === "wealth" && params.get("wealthSection") === "debts") ||
     (page === "imports" && view === "bank")
       ? identifier(params.get("record"))
       : undefined;

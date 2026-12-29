@@ -112,6 +112,15 @@ Synthetic recurring records cover the last supported month, invalid horizon
 feedback, retaining a usable preview, reload and unchanged financial records at
 1280/320px. Screenshots and logs remain private.
 
+`npm run build && node scripts/planning-improvements-browser-check.mjs` checks
+planning in Chromium and Firefox with disposable service and browser-only data.
+It covers purchase dates across forecast changes, live debt splits, scheduled
+payment matching, reload, unlinking, relinking and transfer previews at 320 CSS
+pixels. It checks for duplicate cash movements and follows a match through the
+source transaction to its dated loan. Both the matching controls and the loan
+history must fit their containers. The service scenario also exercises a failed
+debt payment save and retry.
+
 ### Secretary checks
 
 Run `npm run check:secretary-browsers` to build once and run all the scenarios

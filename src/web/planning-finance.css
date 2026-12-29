@@ -40,6 +40,19 @@
 .planning-finance-table td:last-child .field {
   margin: 8px 0;
 }
+.payment-split {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: var(--surface-soft);
+  font: 14px/1.45 var(--sans);
+  overflow-wrap: anywhere;
+}
+.payment-split small {
+  margin: 0;
+}
 .planning-finance-table select {
   max-width: 360px;
   width: 100%;

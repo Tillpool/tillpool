@@ -13,6 +13,124 @@ import { createState, applyCommand } from "../build/src/shared/domain.js";
 import { checksum } from "../build/src/shared/backup.js";
 import { inferMapping } from "../build/src/shared/csv.js";
 import { seedBrowser, downloadBytes, localWorkspace } from "./browser-test-utils.mjs";
+
+async function checkHouseholdPayments(page, prefix, snapshot, mode) {
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const fits = async () =>
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(prefix + "?page=wealth&wealthSection=debts&through=2026-02-01");
+  await button("Record payment").click();
+  const form = page.locator(".wealth-editor");
+  const submit = form.getByRole("button", { name: "Record payment", exact: true });
+  await field("Transaction date").fill("2026-01-29");
+  await field("Principal (USD)").fill("20");
+  await field("Interest (USD)").fill("5");
+  await field("Fees (USD)").fill("0.05");
+  await field("Total bank payment (USD)").fill("25.04");
+  await form.getByText(/\$0.01 below the split total/).waitFor();
+  assert(await submit.isDisabled());
+  await field("Total bank payment (USD)").fill("25.06");
+  await form.getByText(/\$0.01 above the split total/).waitFor();
+  await field("Total bank payment (USD)").fill("25.05");
+  await form.getByText("Bank payment matches the split.").waitFor();
+  assert.match(await form.locator(".wealth-payment-review").innerText(), /\$80.00/);
+  await fits();
+  if (mode === "service") {
+    await page.route("**/api/command", (route) => route.abort(), { times: 1 });
+    await submit.click();
+    await form.getByText(/Could not save/).waitFor();
+    assert.equal(await field("Total bank payment (USD)").inputValue(), "25.05");
+  }
+  await submit.click();
+  await page.getByText("$80.00 principal owed", { exact: true }).waitFor();
+  await button("Record payment").click();
+  assert.doesNotMatch(await form.innerText(), /Saved\.|Could not save/);
+  await button("Cancel editing").click();
+  const saved = await snapshot();
+  assert.equal(saved.financeEvents.filter((e) => e.type === "debt-payment").length, 1);
+  await page.goto(prefix + "?page=recurring&book=household");
+  await button("Add recurring item").click();
+  await field("Recurring item type").selectOption("other");
+  await field("Name").fill("Installment");
+  await field("Payee").fill("Synthetic lender");
+  await field("Amount").fill("25");
+  await field("Category").selectOption("Housing");
+  await field("Next date").fill("2026-02-01");
+  await button("Save recurring item").click();
+  await button("Match payment for Installment due 2026-02-01").click();
+  assert.equal(await field("Due month").inputValue(), "2026-02");
+  const selection = field("Saved transaction for Installment due 2026-02-01");
+  await selection.selectOption({ index: 1 });
+  await page
+    .locator(".payment-split")
+    .getByText(/\$20.00 principal/)
+    .waitFor();
+  const row = page.locator(".payment-occurrence").filter({ hasText: "Synthetic loan" });
+  assert(
+    await row.evaluate((el) => {
+      const panel = el.closest(".table-scroll");
+      return panel.scrollWidth <= panel.clientWidth;
+    }),
+  );
+  await fits();
+  await button("Confirm match").click();
+  await button("Unlink transaction").waitFor();
+  assert.equal(await row.locator('[data-label="Difference"]').innerText(), "$0.05");
+  await page.reload();
+  await button("View source transaction").click();
+  await page.getByRole("heading", { name: "Synthetic loan", exact: true }).waitFor();
+  await page.getByText("$20.00 principal · $5.00 interest · $0.05 fees", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "View original expense" }).count(), 0);
+  const debtLink = page.getByRole("link", { name: "View debt · Synthetic loan as of 2026-01-29" });
+  await debtLink.click();
+  const linked = page.getByRole("article", { name: "Synthetic loan", exact: true });
+  await linked.getByText("$80.00 principal owed", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("record"), "loan");
+  assert.equal(await field("As of").inputValue(), "2026-01-29");
+  await page.reload();
+  await linked.getByText("$80.00 principal owed", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.matches("article[tabindex='-1']"));
+  await linked.getByText("Details & activity", { exact: true }).click();
+  const history = linked.locator(".table-wrap");
+  assert(await history.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  const paid = history.locator("tbody tr").filter({ hasText: "2026-01-29" });
+  assert.equal(await paid.locator('[data-label="Principal"]').innerText(), "$20.00");
+  assert.equal(await paid.locator('[data-label="Interest / fees"]').innerText(), "$5.00 / $0.05");
+  assert.match(await paid.locator('[data-label="Bank movement"]').innerText(), /Out \$25\.05/);
+  await paid.getByRole("link", { name: "Inspect postings" }).waitFor();
+  await fits();
+  await page.goBack();
+  await debtLink.waitFor();
+  await page.goBack();
+  await button("Unlink transaction").click();
+  await selection.selectOption({ index: 1 });
+  await button("Confirm match").click();
+  await button("Unlink transaction").waitFor();
+  await button("Manage recurring templates").click();
+  await button("Review match for Installment due 2026-02-01").waitFor();
+  assert.equal(await button("Prepare expense for Installment").count(), 0);
+  assert.deepEqual((await snapshot()).entries, saved.entries);
+  await page.goto(prefix + "?page=wealth&wealthSection=debts&record=missing");
+  await page.getByRole("alert").filter({ hasText: "linked debt is unavailable" }).waitFor();
+  assert.equal(await page.locator("article[tabindex='-1']").count(), 0);
+  await page.goto(prefix + "?page=transfer&book=business-a&movement=owner-withdrawal");
+  await field("Transfer date").fill("2026-02-28");
+  await field("Amount (USD)").fill("11.20");
+  const after = page.locator(".transfer-after");
+  await after.getByText("$88.80", { exact: true }).waitFor();
+  await after.getByText("$964.10", { exact: true }).waitFor();
+  await fits();
+  await field("Transfer type").selectOption("card-payment");
+  await after.getByText("Card credit", { exact: true }).waitFor();
+  await after.getByText("$11.20", { exact: true }).waitFor();
+  await field("Transfer date").fill("");
+  assert(await button("Save transfer").isDisabled());
+  assert.equal(await after.count(), 0);
+  assert.deepEqual((await snapshot()).entries, saved.entries);
+}
+
 let fixture = createState(
   {
     name: "Synthetic planning checks",
@@ -372,7 +490,8 @@ try {
           await page.goto(prefix + "?page=forecast");
           await page.getByRole("heading", { name: "Can I afford this?", exact: true }).waitFor();
           await page.getByLabel("As of", { exact: true }).fill("2026-02-01");
-          await page.getByLabel("Purchase date", { exact: true }).fill("2026-02-01");
+          const purchaseDate = page.getByLabel("Purchase date", { exact: true });
+          assert.equal(await purchaseDate.inputValue(), "2026-02-01");
           await page
             .getByLabel("Funding bank account", { exact: true })
             .selectOption("household.bank");
@@ -397,8 +516,28 @@ try {
             .getByRole("heading", { name: "Projected cash covers this purchase", exact: true })
             .waitFor();
           await page.getByLabel("As of", { exact: true }).fill("2026-03-01");
-          await page.getByRole("alert").filter({ hasText: "purchase date" }).waitFor();
-          await page.getByLabel("Purchase date", { exact: true }).fill("2026-03-01");
+          const dateError = page.getByRole("alert").filter({ hasText: "purchase date" });
+          await dateError.waitFor();
+          assert.equal(await purchaseDate.inputValue(), "2026-02-01");
+          assert.equal(
+            await page
+              .getByRole("heading", { name: "Projected cash covers this purchase" })
+              .count(),
+            0,
+          );
+          await page.getByRole("button", { name: "Use forecast start" }).click();
+          assert.equal(await purchaseDate.inputValue(), "2026-03-01");
+          await purchaseDate.fill("2026-04-15");
+          const horizon = page.getByLabel("Horizon", { exact: true });
+          await horizon.selectOption("30");
+          await dateError.waitFor();
+          assert.equal(await purchaseDate.inputValue(), "2026-04-15");
+          await page.getByRole("button", { name: "Use forecast end" }).click();
+          assert.equal(await purchaseDate.inputValue(), "2026-03-31");
+          await purchaseDate.fill("");
+          await dateError.waitFor();
+          assert.equal(await purchaseDate.inputValue(), "");
+          await purchaseDate.fill("2026-03-01");
           await page
             .getByRole("heading", { name: "Projected cash covers this purchase", exact: true })
             .waitFor();
@@ -570,9 +709,10 @@ try {
             path: join(evidence, `${engine}-${mode}-invoice-phone.png`),
             fullPage: true,
           });
+          await checkHouseholdPayments(page, prefix, snapshot, mode);
           assert.deepEqual(errors, []);
           console.log(
-            `${engine} ${browser.version()} ${mode}: queue filters, exact import/invoice source links with back/reload, calendar/reminders, unavailable/invalid states, monthly evidence calculators, goal edits/archive/restore, invoice CSS/print invocation/reminder failures/download/composer and 320px layout passed`,
+            `${engine} ${browser.version()} ${mode}: queue filters, exact import/invoice source links with back/reload, calendar/reminders, unavailable/invalid states, monthly evidence calculators, goal edits/archive/restore, invoice CSS/print invocation/reminder failures/download/composer, debt splits, payment matching, transfer previews and 320px layout passed`,
           );
         } catch (error) {
           await page.screenshot({

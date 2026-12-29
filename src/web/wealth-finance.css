@@ -42,6 +42,25 @@
 .wealth-editor input[readonly] {
   background: #eef1f4;
 }
+.wealth-payment-review {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  background: var(--surface);
+  padding: 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.wealth-payment-review strong {
+  display: block;
+  font-size: 18px;
+}
+.wealth-payment-review > span:last-child:not(:has(strong)) {
+  flex-basis: 100%;
+}
 .wealth-page button,
 .wealth-page summary,
 .wealth-page a.text-button {

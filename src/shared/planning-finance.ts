@@ -3,6 +3,7 @@ import type { FinanceEvent, FinanceModule } from "./finance-types.js";
 import { parseMoney } from "./money.js";
 import { transactionRecords, type TransactionRecord } from "./transactions.js";
 import { check, cents, id, integer, object, text, validDate } from "./validation.js";
+import { wealthData, type DebtDefinition } from "./wealth-finance.js";
 import { nextOccurrence, workspaceData, type RecurringPayment } from "./workspace.js";
 
 export interface CategoryBudget {
@@ -454,6 +455,13 @@ export function recurringExpected(
   return expected ?? parseMoney(template.amount).toString();
 }
 const normalized = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
+/** A lender may service several loans. Only a confirmed payment identifies one. */
+export function recurringDebts(template: RecurringPayment, debts: DebtDefinition[]) {
+  if (template.bookId !== "household" || template.kind !== "other") return [];
+  const payee = normalized(template.payee);
+  return debts.filter((d) => normalized(d.name) === payee || normalized(d.lender) === payee);
+}
+
 function paymentImpact(
   state: State,
   record: TransactionRecord,
@@ -480,18 +488,20 @@ function compatible(
   record: TransactionRecord,
   template: RecurringPayment,
   dueDate: string,
+  debtPayments: ReadonlySet<string>,
 ) {
   const days =
     Math.abs(Date.parse(`${record.date}T00:00:00Z`) - Date.parse(`${dueDate}T00:00:00Z`)) /
     86400000;
   return (
     !record.voided &&
-    (template.kind === "income"
-      ? record.type === "income" || record.type === "settlement"
-      : record.type === "expense") &&
+    ((record.type === "repayment" && debtPayments.has(record.id)) ||
+      ((template.kind === "income"
+        ? record.type === "income" || record.type === "settlement"
+        : record.type === "expense") &&
+        normalized(record.description) === normalized(template.payee))) &&
     record.bookIds.includes(template.bookId) &&
     record.accountIds.includes(template.accountId) &&
-    normalized(record.description) === normalized(template.payee) &&
     days <= 14 &&
     BigInt(record.cents) > 0n &&
     paymentImpact(state, record, template) > 0n
@@ -513,6 +523,19 @@ export function recurringMatches(state: State) {
     };
   });
 }
+
+/** Skip only consecutive confirmed occurrences. Never infer an unrecorded payment. */
+export function firstUnmatchedDate(template: RecurringPayment, matched: ReadonlySet<string>) {
+  let date = template.nextDate;
+  while (matched.has(`${template.id}/${date}`)) {
+    const next = nextOccurrence(date, template.frequency);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return undefined;
+    check(next > date, "Recurring schedule must advance.");
+    date = next;
+  }
+  return date;
+}
+
 export function recurringCandidates(
   state: State,
   template: RecurringPayment,
@@ -525,8 +548,16 @@ export function recurringCandidates(
       .filter((m) => m.id !== occurrenceId && m.source)
       .map((m) => m.transactionId),
   );
+  const debtPayments = new Set<string>();
+  if (template.bookId === "household" && template.kind === "other") {
+    const { debts, payments } = wealthData(state);
+    const eligible = new Set(recurringDebts(template, debts).map((d) => d.id));
+    for (const payment of payments)
+      if (eligible.has(payment.debtId) && payment.accountId === template.accountId)
+        debtPayments.add(payment.id);
+  }
   return transactionRecords(state)
-    .filter((r) => !used.has(r.id) && compatible(state, r, template, dueDate))
+    .filter((r) => !used.has(r.id) && compatible(state, r, template, dueDate, debtPayments))
     .sort(
       (a, b) =>
         Math.abs(Date.parse(a.date) - Date.parse(dueDate)) -

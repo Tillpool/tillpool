@@ -19,6 +19,8 @@ import {
   type PlanningValues,
 } from "../src/shared/planning-finance.js";
 import { transactionRecords } from "../src/shared/transactions.js";
+import { financialCalendar } from "../src/shared/attention.js";
+import { forecast } from "../src/shared/forecast.js";
 import { canonical } from "../src/shared/validation.js";
 import { workspaceData, type RecurringPayment } from "../src/shared/workspace.js";
 
@@ -374,6 +376,29 @@ test("recurring matching is cash-neutral, unique across templates, and unlinking
   s = link(s, "expense-1", { id: "other", templateId: "second" });
   assert.equal(recurringMatches(s)[1]?.source?.id, "expense-1");
   assert.deepEqual(validateState(structuredClone(s)), s);
+});
+
+test("forecast and calendar skip consecutive matches and stop at the first overdue gap", () => {
+  let s = link(template(expense(initial(), "1.03")), "expense-1");
+  s = expense(s, "1.20", "2026-02-08");
+  s = link(s, s.householdTransactions.at(-1)!.id, { id: "feb", dueDate: "2026-02-10" });
+  const projection = () => forecast(s, { asOf: "2026-02-11", days: 30, scenario: "base" });
+  const calendar = () => financialCalendar(s, "2026-02-11", "2026-03-13");
+  assert.deepEqual(
+    projection().events.map((e) => e.date),
+    ["2026-03-10"],
+  );
+  assert.deepEqual(
+    calendar().map((e) => e.date),
+    ["2026-03-10"],
+  );
+  s = voidSource(s, "expense-1");
+  assert.deepEqual(
+    projection().overdue.map((e) => e.date),
+    ["2026-01-10"],
+  );
+  assert.deepEqual(projection().events, []);
+  assert.deepEqual(calendar(), []);
 });
 
 test("void sources become unmatched; relinking preserves original expected amount after template edits", () => {

@@ -1,7 +1,7 @@
 import type { BusinessId } from "./preferences.js";
 import { useRef, useState, type FormEvent } from "react";
 import {
-  accountBalance,
+  transferPreview,
   decimal,
   money,
   parseMoney,
@@ -20,6 +20,32 @@ import type { Route } from "./routes.js";
 export function accountLabel(state: State, id: string): string {
   const account = state.accounts.find((a) => a.id === id)!;
   return `${state.books.find((b) => b.id === account.bookId)!.name} · ${account.name}`;
+}
+
+function DestinationBalance({
+  card,
+  value,
+  after = false,
+}: {
+  card: boolean;
+  value: bigint;
+  after?: boolean;
+}) {
+  const credit = card && value < 0n;
+  return (
+    <div className="allocation-row">
+      <span>
+        {card
+          ? credit
+            ? "Card credit"
+            : "Card owed"
+          : after
+            ? "To account"
+            : "To account balance"}
+      </span>
+      <strong>{money(credit ? -value : value)}</strong>
+    </div>
+  );
 }
 
 export function TransferForm({
@@ -152,18 +178,19 @@ export function TransferForm({
   } catch {
     /* Incomplete draft. */
   }
-  const range = draft.date ? { through: draft.date } : {};
-  let from = 0n,
-    to = 0n;
+  let preview: ReturnType<typeof transferPreview> | undefined;
+  let previewError = "";
   try {
-    from = accountBalance(state, route.from, range);
-    to = accountBalance(state, route.to, range);
-  } catch {
-    /* Incomplete date. */
+    if (draft.date && route.from !== route.to) preview = transferPreview(state, draft, amount);
+  } catch (error) {
+    previewError =
+      error instanceof Error ? error.message : "Review the accounts and transfer date.";
   }
+  const to = preview?.destination;
+  const card = draft.type === "card-payment";
   async function post(e: FormEvent) {
     e.preventDefault();
-    if (busy || amount === null || amount <= 0n || route.from === route.to) return;
+    if (busy || !preview?.after) return;
     pending.current ??= {
       id: crypto.randomUUID(),
       expectedRevision: state.revision,
@@ -369,7 +396,12 @@ export function TransferForm({
                 in Accounts if needed.
               </p>
             )}
-            {draft.type === "card-payment" && to > 0n && (
+            {previewError && (
+              <p role="alert" className="inline-error">
+                {previewError}
+              </p>
+            )}
+            {card && to !== undefined && to > 0n && (
               <div className="quick-choices">
                 <button
                   type="button"
@@ -408,16 +440,13 @@ export function TransferForm({
               <button type="button" className="text-button" onClick={done}>
                 Cancel
               </button>
-              <button
-                className="primary"
-                disabled={busy || amount === null || amount <= 0n || route.from === route.to}
-              >
+              <button className="primary" disabled={busy || !preview?.after}>
                 Save transfer <Icon kind="arrow" />
               </button>
             </div>
           </fieldset>
         </form>
-        <aside className="allocation panel" aria-label="Transfer preview">
+        <aside className="allocation panel transfer-balances" aria-label="Transfer preview">
           <h2>{TRANSFER_LABELS[draft.type]}</h2>
           <p>From {accountLabel(state, route.from)}</p>
           <p>To {accountLabel(state, route.to)}</p>
@@ -425,26 +454,34 @@ export function TransferForm({
             <span>Amount</span>
             <strong>{amount === null ? "—" : money(amount)}</strong>
           </div>
-          <p className="quiet">
-            Recorded balances through {draft.date || "latest entry"}, before this transfer.
-          </p>
-          <div className="allocation-row">
-            <span>From account balance</span>
-            <strong>{money(from)}</strong>
-          </div>
-          {draft.type === "card-payment" && (
-            <div className="allocation-row">
-              <span>Card owed</span>
-              <strong>{money(to)}</strong>
+          {preview && (
+            <>
+              <p className="quiet">Recorded balances through {draft.date}</p>
+              <div className="allocation-row">
+                <span>From account balance</span>
+                <strong>{money(preview.source)}</strong>
+              </div>
+              <DestinationBalance card={card} value={preview.destination} />
+            </>
+          )}
+          {preview?.after && (
+            <div aria-live="polite" className="transfer-after">
+              <hr />
+              <h3>After this transfer</h3>
+              <div className="allocation-row">
+                <span>From account</span>
+                <strong>{money(preview.after.source)}</strong>
+              </div>
+              <DestinationBalance card={card} value={preview.after.destination} after />
             </div>
           )}
-          {amount !== null && amount > from && (
+          {preview?.after && preview.after.source < 0n && (
             <p className="inline-error">
               This amount exceeds the recorded balance in the source account. Review missing
               transactions or opening balances.
             </p>
           )}
-          {draft.type === "card-payment" && amount !== null && amount > to && (
+          {card && preview?.after && preview.after.destination < 0n && (
             <p className="quiet">This payment would leave a credit on the card.</p>
           )}
           <p>Income and expense totals stay the same.</p>

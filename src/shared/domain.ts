@@ -61,6 +61,7 @@ import {
 } from "./validation.js";
 import { parseMoney, parseSignedMoney } from "./money.js";
 import {
+  openingFor,
   paymentAccount,
   paymentAccounts,
   paymentType,
@@ -463,7 +464,7 @@ export function transferAccounts(
 }
 function validateTransferRoute(
   state: State,
-  t: Transfer,
+  t: Pick<Transfer, "bookId" | "type" | "fromAccountId" | "toAccountId">,
   accountsById?: Map<string, Account>,
 ): void {
   const route = { from: t.fromAccountId, to: t.toAccountId };
@@ -486,6 +487,37 @@ function validateTransferRoute(
   }
   check(route.from !== route.to, "Choose two different accounts.");
 }
+
+/** Dated ledger preview only. A negative card balance represents a credit. */
+export function transferPreview(
+  state: State,
+  draft: Pick<Transfer, "bookId" | "type" | "date"> &
+    Partial<Pick<Transfer, "fromAccountId" | "toAccountId">>,
+  amount: bigint | null,
+) {
+  const { from, to } = transferAccounts(draft);
+  validateTransferRoute(state, { ...draft, fromAccountId: from, toAccountId: to });
+  const range = { through: validDate(draft.date) };
+  for (const id of [from, to]) {
+    const opened = openingFor(state, paymentAccount(state, id)).date;
+    check(draft.date >= opened, "Choose a transfer date on or after both accounts opened.");
+  }
+  const source = accountBalance(state, from, range);
+  const destination = accountBalance(state, to, range);
+  return {
+    source,
+    destination,
+    after:
+      amount !== null && amount > 0n
+        ? {
+            source: source - amount,
+            destination:
+              draft.type === "card-payment" ? destination - amount : destination + amount,
+          }
+        : null,
+  };
+}
+
 function transferEntries(t: Transfer): Entry[] {
   const n = BigInt(t.cents),
     memo = TRANSFER_LABELS[t.type],

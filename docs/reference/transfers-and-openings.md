@@ -19,6 +19,11 @@ Owner movements require a business book; an incompatible household link cannot
 silently switch to another business. Changing the book or movement preserves
 compatible account choices and replaces incompatible ones.
 
+Check the recorded balances through the transfer date and **After this transfer**
+for both accounts before saving. The preview flags a negative source balance and
+labels any overpayment as a card credit. Use a date on or after both accounts
+opened. The preview uses recorded entries and excludes forecast estimates.
+
 For card payments, **Use recorded card balance** fills the positive balance
 through the selected date using exact cents. Review it against the amount
 actually paid; it may differ from the statement. It does not submit the transfer.

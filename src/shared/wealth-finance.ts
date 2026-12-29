@@ -198,8 +198,11 @@ export function wealthVersion(
 export const debtAccountId = (debtId: string) => `household.debt.${debtId}`;
 const active = (s: Pick<State, "voids">, eventId: string) =>
   !s.voids.some((v) => v.targetId === eventId);
+export function isDebtMovement(event: FinanceEvent): event is FinanceEvent & Movement {
+  return isFinancial(event.type);
+}
 function movements(state: Pick<State, "financeEvents">): Movement[] {
-  return state.financeEvents.filter((e) => isFinancial(e.type)) as unknown as Movement[];
+  return state.financeEvents.filter(isDebtMovement);
 }
 function amount(value: unknown, positive = false) {
   const n = parseMoney(text(value, "USD amount", 30));
@@ -653,6 +656,37 @@ export function debtBalance(state: State, debtId: string, through: string): bigi
             : -parseMoney(e.value.principal)),
       0n,
     );
+}
+/** Review a partially entered split without posting or inferring a missing component. */
+export function debtPaymentPreview(
+  state: State,
+  draft: Pick<DebtPayment, "debtId" | "date" | "principal" | "interest" | "fees" | "total">,
+) {
+  function cents(value: string) {
+    try {
+      return parseMoney(value);
+    } catch {
+      return null;
+    }
+  }
+  const principal = cents(draft.principal),
+    interest = cents(draft.interest),
+    fees = cents(draft.fees),
+    total = cents(draft.total);
+  let before: bigint | null = null;
+  try {
+    before = debtBalance(state, draft.debtId, draft.date);
+  } catch {
+    // A date can be incomplete while editing.
+  }
+  const split =
+    principal === null || interest === null || fees === null ? null : principal + interest + fees;
+  return {
+    before,
+    after: before === null || principal === null ? null : before - principal,
+    split,
+    difference: total === null || split === null ? null : total - split,
+  };
 }
 export function valuationAt(state: State, assetId: string, through: string) {
   validDate(through);

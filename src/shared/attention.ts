@@ -3,7 +3,12 @@ import type { State } from "./domain.js";
 import { paymentAccounts, openingFor } from "./accounts.js";
 import { unresolvedImportCounts } from "./imports.js";
 import { invoiceReview } from "./receivables.js";
-import { planningRows, recurringExpected, recurringMatches } from "./planning-finance.js";
+import {
+  firstUnmatchedDate,
+  planningRows,
+  recurringExpected,
+  recurringMatches,
+} from "./planning-finance.js";
 import { activeReconciliations } from "./reconciliation.js";
 import { nextOccurrence, workspaceData } from "./workspace.js";
 import { check, validDate, timestamp } from "./validation.js";
@@ -83,8 +88,8 @@ export function financialCalendar(state: State, from: string, through: string, b
     (r) => r.status === "active" && (!bookId || r.bookId === bookId),
   )) {
     // Stale schedules are reviewed explicitly; do not invent catch-up occurrences.
-    if (r.nextDate >= from) {
-      let date = r.nextDate;
+    let date = firstUnmatchedDate(r, matches);
+    if (date && date >= from) {
       const expectedCents = BigInt(recurringExpected(state, r, metadata));
       for (let count = 0; date <= through && count < 367; count++) {
         if (!matches.has(`${r.id}/${date}`))

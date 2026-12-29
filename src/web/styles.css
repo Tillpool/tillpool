@@ -660,6 +660,21 @@ td small {
 .allocation p {
   font-size: 11px;
 }
+.transfer-balances {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.transfer-balances .allocation-row {
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+.transfer-after h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.transfer-after .allocation-row strong {
+  font-weight: 650;
+}
 .opening {
   font-size: 11px;
   margin-bottom: 17px;

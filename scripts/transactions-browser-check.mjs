@@ -224,6 +224,10 @@ try {
             destinationAccountId: "household.bank",
             sourceAccountId: "business-a.bank",
           });
+          await page.goto(`${url}&record=${id}`);
+          await page.getByRole("link", { name: "View original expense", exact: true }).click();
+          await page.getByText("Still owed to household: $5.72", { exact: true }).waitFor();
+          assert.equal(new URL(page.url()).searchParams.get("record"), "purchase");
           if (mode === "service")
             await store.restore(fixture, repaid.slotId, repaid.state.revision);
           assert.deepEqual(errors, []);

@@ -33,9 +33,11 @@ reminder on the next save. No reminder triggers a payment or application.
 Choose a 30-, 90- or 366-day inclusive window. The calendar includes active
 recurring bills and income, outstanding invoice receipts, renewals and cancel-by
 deadlines. Expected amount overrides use Payment tracking definitions. Confirmed
-matched bill occurrences are omitted; voiding their source releases that match.
-Paid/cancelled invoices and paused/cancelled schedules are excluded. Stale
-schedules appear in the queue rather than silently generating catch-up dates.
+matches skip their scheduled dates, including consecutive paid installments
+before the window. Voiding a source releases its match. If the first unmatched
+date precedes the window, review the schedule in the queue before expecting
+later dates. The calendar excludes paid or cancelled invoices and paused or
+cancelled schedules.
 Calendar recurrence follows the existing month-end clamping contract. Card-funded
 bills appear here even though they do not enter the bank cash forecast.
 

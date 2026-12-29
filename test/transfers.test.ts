@@ -4,6 +4,8 @@ import {
   accountBalance,
   applyCommand,
   createState,
+  transferAccounts,
+  transferPreview,
   validateState,
   type Command,
   type State,
@@ -127,6 +129,35 @@ test("owner funding and withdrawals preserve combined cash and do not repay an e
   assert.equal(net(s), before);
   for (const t of s.transfers) assert.equal(s.entries.filter((e) => e.linkId === t.id).length, 2);
 });
+test("transfer previews match the posted bank and card balances, including credits, using the transfer date", () => {
+  const state = initial();
+  for (const type of ["owner-funding", "owner-withdrawal", "card-payment"] as const) {
+    const command = transfer(state, type, "100.01");
+    const { from, to } = transferAccounts(command.payload);
+    const result = transferPreview(state, command.payload, 10001n);
+    const saved = applyCommand(state, command);
+    assert.equal(result.source, accountBalance(state, from));
+    assert.equal(result.destination, accountBalance(state, to));
+    assert.equal(result.after?.source, accountBalance(saved, from));
+    assert.equal(result.after?.destination, accountBalance(saved, to));
+    if (type === "card-payment") assert.equal(result.after?.destination, -2001n);
+    const prior = { ...command.payload, date: "2026-10-12" };
+    assert.deepEqual(transferPreview(saved, prior, 10001n), result);
+    assert.equal(transferPreview(state, prior, null).after, null);
+    assert.equal(transferPreview(state, prior, 0n).after, null);
+    assert.throws(
+      () => transferPreview(state, { ...prior, date: "2025-12-31" }, 100n),
+      /accounts opened/,
+    );
+    assert.throws(() => transferPreview(state, { ...prior, date: "" }, 100n), /date/i);
+  }
+  assert.throws(
+    () => transferPreview(state, transfer(state, "bank-transfer", "1").payload, 100n),
+    /different accounts/,
+  );
+  assert.equal(state.transfers.length, 0);
+});
+
 test("card payments decrease both checking and debt exactly, including genuine overpayments", () => {
   for (const book of ["household", "business-a", "business-b"] as const) {
     const before = initial(),

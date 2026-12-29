@@ -41,11 +41,14 @@ test("wealth links retain the view and as-of date without carrying other page fi
         page: "wealth",
         through: "2026-10-25",
         ...(wealthSection ? { wealthSection } : {}),
+        ...(wealthSection === "debts" ? { record: "loan" } : {}),
       };
       const url = new URL(routeHref(route, base), base);
       assert.deepEqual(readRoute(url), route);
       assert.deepEqual(readRoute(new URL(pageLink(url))), route);
       assert.equal(routeHref({ page: "overview" }, url), `${path}?page=overview`);
+      url.searchParams.set("record", "other");
+      assert.equal(readRoute(url).record, wealthSection === "debts" ? "other" : undefined);
     }
     assert.deepEqual(
       readRoute(new URL(`${base.origin}${path}?page=wealth&wealthSection=bad&through=2026-02-30`)),

@@ -41,6 +41,11 @@ income/expense effects. Transfers and repayments must not be added to expense
 totals. Expand a row for allocation and fee details, postings, correction history,
 attached receipts, CSV evidence and linked inbox documents.
 
+Expand a debt payment to check its principal, interest and fees. **View debt**
+opens the loan at the transaction date, including archived loans. This link is
+also available for debt openings and draws. Purchase repayments link back to
+the expense, and repayments of returned shares link back to the refund.
+
 When the results area is 760 CSS pixels wide or narrower, rows stack into a
 vertical list with the date,
 description, book/account, category and labeled full amount. Account-scoped views

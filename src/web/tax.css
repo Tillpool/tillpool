@@ -537,3 +537,128 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+.tax-trial {
+  margin: 20px 0;
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--tax-accent);
+  border-radius: 12px;
+  container-type: inline-size;
+}
+.tax-trial .planning-heading,
+.tax-trial .field {
+  margin: 0;
+}
+.tax-trial p {
+  margin: 10px 0;
+  line-height: 1.55;
+  font-size: 14px;
+}
+.tax-trial .planning-heading p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.tax-trial h4 {
+  font-size: 16px;
+  margin: 20px 0 0;
+}
+.tax-trial-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 14px 0;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.tax-trial-confirm input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 2px 0 0;
+}
+.tax-trial-impact {
+  background: var(--seafoam);
+  color: var(--seafoam-ink);
+  border-radius: 10px;
+  margin-top: 20px;
+  padding: 16px;
+}
+.tax-trial-impact h4 {
+  margin: 0;
+  font-size: 20px;
+}
+.tax-trial-impact p {
+  margin: 6px 0 0;
+}
+.tax-trial table {
+  margin-top: 20px;
+  min-width: 0;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+.tax-trial :is(td, th) {
+  padding: 10px 8px;
+  font-size: 13px;
+  vertical-align: middle;
+}
+.tax-trial thead th:not(:first-child) {
+  text-align: right;
+}
+.tax-trial tbody tr:nth-child(3) > * {
+  color: var(--seafoam-ink);
+  background: var(--seafoam);
+  font-weight: 600;
+}
+.tax-trial td span {
+  display: none;
+}
+@container (max-width: 610px) {
+  .tax-trial table,
+  .tax-trial tbody,
+  .tax-trial tr,
+  .tax-trial th {
+    display: block;
+  }
+  .tax-trial thead {
+    position: absolute;
+    clip-path: inset(100%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .tax-trial tbody tr {
+    border-bottom: 1px solid var(--line);
+    padding: 6px 0;
+  }
+  .tax-trial tbody th {
+    font-weight: 600;
+  }
+  .tax-trial tbody th,
+  .tax-trial td.number {
+    border: 0;
+    padding: 5px 8px;
+    white-space: normal;
+  }
+  .tax-trial td.number {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .tax-trial td span {
+    display: inline;
+    font-family: var(--sans);
+    color: var(--muted);
+  }
+  .tax-trial .tax-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.tax-trial-impact[data-lower="true"] {
+  background: var(--surface-soft);
+  color: inherit;
+}
+.tax-trial-impact strong {
+  white-space: nowrap;
+}

@@ -132,6 +132,12 @@ amounts keeps the payment. Unresolved amounts block annual tax estimates.
 
 ### Compare dependent credits
 
+For the combined effect of adult claims, business income, Marketplace credits
+and both tax balances, use [Compare annual scenarios](tax-preparation.md#compare-annual-scenarios)
+after completing the annual projection. You can start with a potential adult
+dependent marked **No** for the saved claim. Fill in the support worksheet,
+filing requirement and income fields before trying the claim.
+
 For 2026, open **Compare → Compare 2026 dependent credits**. The plan column
 uses the current plan, including draft changes. The trial column follows the
 claim choices above it. This works without a tax profile, including when a

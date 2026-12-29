@@ -75,6 +75,11 @@ until each new combination has passed its own calculation tests.
 
 ### First release
 
+The [annual comparison](../reference/tax-preparation.md#compare-annual-scenarios)
+now tests Schedule C profit and adult claims together for a reviewed 2026
+estimate. Source-by-source forecasts, dated installments and automatic income
+ranges remain separate work.
+
 Start each year with actuals through an explicit date. Offer a separate
 remaining-year estimate by source, including a low and high scenario for
 irregular income. Do not extrapolate deposits or overwrite statement facts.

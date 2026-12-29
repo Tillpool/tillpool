@@ -1,4 +1,4 @@
-import { amount, currentPlan, supportSources } from "./household-plan.js";
+import { amount, currentPlan, supportSources, type HouseholdPlan } from "./household-plan.js";
 import {
   additionalChildCredit,
   claimCounts,
@@ -79,8 +79,8 @@ export function projectionHousehold(
   state: State,
   year: TaxYear,
   activities: TaxActivity[] = taxRows(state, "tax-activity").filter((a) => a.yearId === year.id),
+  plan: HouseholdPlan | undefined = currentPlan(state, year.year)?.plan,
 ) {
-  const plan = currentPlan(state, year.year)?.plan;
   const sources = plan?.people.some((d) => !d.archived && d.costs.length)
     ? supportSources(state, year.year)
     : new Map();
@@ -408,15 +408,68 @@ export function taxProjection(
   const year = snapshot.year;
   const review = projectionReviews(state).find((r) => r.yearId === yearId) ?? null;
   const context = projectionContext(state, yearId, snapshot);
+  const household = projectionHousehold(state, year, snapshot.activities);
+  const { showEicReview, status, issues, ...amounts } = projectionAmounts(
+    snapshot,
+    review,
+    context,
+    household,
+  );
+  return {
+    format: "FINTAXPROJ01",
+    workspaceId: state.id,
+    revision: state.revision,
+    schemaVersion: state.schemaVersion,
+    createdAt,
+    yearId,
+    rulePack: PROJECTION_RULES,
+    contextFingerprint: context,
+    showEicReview,
+    status,
+    issues,
+    scope:
+      "Annual federal and Missouri planning only. Not a return, allowed-loss decision, installment/safe-harbor calculation, penalty calculation, filing certification or backup. Positive balance means projected amount remaining; negative means projected overpayment, not a refund promise. No automatic annualization.",
+    review: review ? { ...review, operationId: projectionVersion(state, review.id) } : null,
+    reviewHistory: state.financeEvents.filter(
+      (e) => e.type === "tax-projection-review" && e.value.yearId === yearId,
+    ),
+    inputs: snapshot,
+    reconciliation: reconciliationCoverage(state, year.year),
+    ...amounts,
+  };
+}
+
+type Snapshot = ReturnType<typeof taxPreparationSnapshot>;
+export function projectionActivity(snapshot: Snapshot, activityId: string) {
+  const activityLines = snapshot.lines.filter((w) => w.activityId === activityId);
+  let income = 0n,
+    expense = 0n,
+    needsReview = 0;
+  for (const w of activityLines) {
+    if (w.status === "excluded") continue;
+    const group = taxLine(w.line)!.group;
+    if (group === "income") income += BigInt(w.amountCents);
+    else if (group === "expense") expense += BigInt(w.amountCents);
+    if (w.status !== "reviewed" || w.sourceChanged) needsReview++;
+  }
+  return { lines: activityLines, income, expense, net: income - expense, needsReview };
+}
+
+// Shared arithmetic only. A temporary scenario cannot produce a checkpoint,
+// change review history or override the inputs used by the annual archive.
+export function projectionAmounts(
+  snapshot: Snapshot,
+  review: TaxProjectionReview | null,
+  context: string,
+  household: ReturnType<typeof projectionHousehold>,
+  profits?: ReadonlyMap<string, bigint>,
+) {
+  const year = snapshot.year;
+  const { plan, rows, checks, hasHomeCandidate } = household;
   const issues: string[] = [];
   const add = (condition: unknown, message: string) => {
     if (condition) issues.push(message);
   };
-  const { plan, rows, checks, hasHomeCandidate } = projectionHousehold(
-    state,
-    year,
-    snapshot.activities,
-  );
   if (plan) {
     add(
       (rows.length || plan.filers || marketplacePeriods(plan).length) &&
@@ -513,18 +566,7 @@ export function taxProjection(
       if (share.active) activeRentalQbi += share.qbi;
     }
     for (const a of snapshot.activities.filter((a) => a.personId === personId)) {
-      const activityLines = snapshot.lines.filter((w) => w.activityId === a.id);
-      let income = 0n,
-        expense = 0n,
-        needsReview = 0;
-      for (const w of activityLines) {
-        if (w.status === "excluded") continue;
-        const group = taxLine(w.line)!.group;
-        if (group === "income") income += BigInt(w.amountCents);
-        else if (group === "expense") expense += BigInt(w.amountCents);
-        if (w.status !== "reviewed" || w.sourceChanged) needsReview++;
-      }
-      const report = { lines: activityLines, income, expense, net: income - expense, needsReview };
+      const report = projectionActivity(snapshot, a.id);
       const input = review?.activities.find((r) => r.activityId === a.id);
       add(!input, `${a.name}: save an activity projection review.`);
       add(
@@ -541,12 +583,13 @@ export function taxProjection(
       );
       add(!a.ownership.trim(), `${a.name}: document ownership and reporting.`);
       if (a.kind === "business") {
+        const net = profits?.get(a.id) ?? report.net;
         add(
           !["sole-proprietor", "single-member-llc"].includes(a.classification),
           `${a.name}: only individually owned Schedule C activities are supported.`,
         );
         add(
-          report.net < 0n,
+          net < 0n,
           `${a.name}: business losses and loss/QBI limitations require separate treatment.`,
         );
         add(
@@ -556,11 +599,11 @@ export function taxProjection(
         businesses.push({
           activityId: a.id,
           personId,
-          profit: report.net,
+          profit: net,
           active: !!input?.materiallyParticipates,
         });
-        profit += report.net;
-        if (input?.materiallyParticipates) activeProfit += report.net;
+        profit += net;
+        if (input?.materiallyParticipates) activeProfit += net;
       } else {
         issues.push(...trustIssues(a, year.year));
         const allowed = BigInt(input?.allowedRentalCents ?? "0"),
@@ -832,27 +875,11 @@ export function taxProjection(
     missouriBalanceCents: (moTax - paid("missouri")).toString(),
   };
   return {
-    format: "FINTAXPROJ01",
-    workspaceId: state.id,
-    revision: state.revision,
-    schemaVersion: state.schemaVersion,
-    createdAt,
-    yearId,
-    rulePack: PROJECTION_RULES,
-    contextFingerprint: context,
     // Rental treatment is decided in the form. Keep the EIC questions
     // available when earned income alone leaves room for a credit.
     showEicReview: possibleEic(joint, rows, earned, 0n),
     status: issues.length ? "blocked" : "estimate",
     issues,
-    scope:
-      "Annual federal and Missouri planning only. Not a return, allowed-loss decision, installment/safe-harbor calculation, penalty calculation, filing certification or backup. Positive balance means projected amount remaining; negative means projected overpayment, not a refund promise. No automatic annualization.",
-    review: review ? { ...review, operationId: projectionVersion(state, review.id) } : null,
-    reviewHistory: state.financeEvents.filter(
-      (e) => e.type === "tax-projection-review" && e.value.yearId === yearId,
-    ),
-    inputs: snapshot,
-    reconciliation: reconciliationCoverage(state, year.year),
     // No partial liability or balances escape when any unsupported or unresolved input exists.
     totals: issues.length ? null : totals,
     marketplace: issues.length ? null : premium,

@@ -357,6 +357,12 @@ deduction. The test checks the annual archive, repayment, privacy and reload,
 then adds a negative beneficiary K-1 item and checks that the projection
 needs fresh review.
 
+The same scenario changes annual profit and tries a new adult claim while
+keeping the saved projection open. It checks missing profits, confirmations,
+the Marketplace income boundary, an eligibility change, hidden and expanded
+rows, reset, close and reload. It compares the full workspace before and
+after and inspects an annual archive downloaded during the trial.
+
 See the [testing matrix](testing-matrix.md) for current engine evidence.
 
 October 30 projection evidence, Chromium 156.0.8078.4 and Playwright Firefox 157.0:

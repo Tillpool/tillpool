@@ -445,6 +445,43 @@ read them again. Changes during editing keep the draft and block Save until it i
 canceled and reopened. Downloads stay unchanged; a later revision requires a new
 checkpoint. Both browser builds share the same calculator and validators.
 
+### Compare annual scenarios
+
+After completing a supported 2026 estimate, choose **Compare annual scenarios**
+under the federal and Missouri balances. Use it to see how changing one or
+more Schedule C profits or adult claims affects both returns together.
+
+1. Enter each business's proposed full-year net profit after expenses. The
+   starting figures come from the reviewed workpapers. Enter zero for no
+   profit. Losses and missing amounts pause the calculation.
+2. For single and joint profiles, select the claims to try for active listed
+   relatives and other household members aged 18 or over. Add potential
+   dependents and complete the full-year facts in [Household planner](household-planner.md#dependents)
+   first. Use **No** for a person outside the starting claim. Check any new
+   claims explicitly. Child claims and head of household claims stay fixed.
+3. Open **Review trial coverage and credits** to change period eligibility,
+   EIC decisions, Schedule 3-A treatment or reviewed Missouri premiums.
+   Recheck employer offers and the premiums remaining after federal deductions
+   and subsidies. Keep the same covered people, policy periods, benchmarks,
+   advances, business assignments and employer subsidy facts. Changes to those
+   facts or income-sensitive rental allowances require separate review.
+4. Confirm the assumptions and choose **Calculate comparison**. Resolve any
+   newly applicable questions before relying on a difference. Every edit clears
+   the previous result. **Show unchanged details** expands the comparison.
+
+Both columns use the annual engine, including Form 7206, Marketplace
+reconciliation, refundable credits and Missouri adjustments. Wages, payments,
+withholding and filing status stay fixed. Positive balances mean tax left to
+cover. Negative balances indicate projected overpayments. The after-tax change
+is the difference in annual profits less the change in both balances. Settle
+each jurisdiction separately. Use [Support forecast](support-forecast.md) for
+care spending or benefits. The trial never posts a payment or changes cash.
+
+**Reset comparison** restores the starting inputs. Closing the comparison,
+leaving the projection, reloading or changing the workspace revision clears
+the trial. The saved estimate, checkpoint and annual archive remain unchanged.
+See the [worked comparisons](../research/2026-12-28-annual-credits.md#annual-scenario-checks).
+
 ### Dependent credit review
 
 1. In **Household planner → Income**, set the filer count for 2026. Under

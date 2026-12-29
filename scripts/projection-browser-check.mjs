@@ -329,6 +329,27 @@ post("household-plan", {
   ...blankPlan(2026),
   filers: "2",
   additions: "0",
+  people: [
+    {
+      ...newDependent("trial-person"),
+      name: "Trial relative",
+      age: "46",
+      relation: "relative",
+      stay: "short",
+      qualifyingChild: "no",
+      general: "yes",
+      otherClaim: "no",
+      claim: "no",
+      gross: "1900",
+      paid: "3400",
+      own: "1800",
+      savings: "500",
+      others: "0",
+      lodging: "0",
+      reimbursed: "0",
+      files: "no",
+    },
+  ],
   coverage: [
     {
       ...newCoverage("hidden-period"),
@@ -428,6 +449,76 @@ async function checkDeductions(page, panel, engine, mode) {
     .locator(".tax-claims")
     .filter({ hasText: "Form 7206 deduction" })
     .screenshot({ path: join(evidence, engine + "-" + mode + "-deduction.png") });
+  const snapshot = async () =>
+    (mode === "service" ? await store.load() : await page.evaluate(localWorkspace)).state;
+  const beforeTrial = await snapshot();
+  const trial = panel.getByRole("region", { name: "Annual scenario comparison" });
+  const compare = trial.getByRole("button", { name: "Calculate comparison" });
+  const confirmation = trial.getByRole("checkbox", {
+    name: /I checked the projection assumptions/,
+  });
+  const newClaim = trial.getByRole("checkbox", { name: /I checked each new claim/ });
+  const unchanged = trial.getByRole("checkbox", { name: "Show unchanged details" });
+  const annual = trial.getByRole("table", { name: "Annual projection comparison" });
+  const profit = field("Annual profit · Studio projection · Alex");
+  const adult = field("Dependent 1 · Trial relative");
+  await click("Compare annual scenarios");
+  assert.equal(await profit.inputValue(), "100000.00");
+  assert.equal(await adult.inputValue(), "no");
+  assert.ok(await compare.isDisabled());
+  await profit.fill("");
+  await confirmation.check();
+  await compare.click();
+  await trial.getByText(/nonnegative annual net profit/).waitFor();
+  assert.equal(await annual.count(), 0);
+  await profit.fill("40000");
+  await adult.selectOption("yes");
+  assert.equal(await newClaim.isChecked(), false);
+  await newClaim.check();
+  assert.ok(await compare.isDisabled());
+  await confirmation.check();
+  await compare.click();
+  await annual.waitFor();
+  const trialCell = (label) =>
+    annual.locator("tbody tr").filter({ hasText: label }).locator("td").nth(1);
+  assert.match(await trialCell("Net business profit").textContent(), /\$40,000.00/);
+  assert.match(await trialCell("Marketplace tax family").textContent(), /3$/);
+  await trial.getByText(/Trial income is back within/).waitFor();
+  await trial.getByText(/42,062.14 less after tax/).waitFor();
+  assert.match(await trialCell("Advance to repay").textContent(), /\$0.00/);
+  await trial.screenshot({ path: join(evidence, engine + "-" + mode + "-trial-wide.png") });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await narrow();
+  await trial.screenshot({ path: join(evidence, engine + "-" + mode + "-trial-phone.png") });
+  await trial.locator("summary").filter({ hasText: "Review trial coverage" }).click();
+  const eligibility = field("Period 1 · Private enrollment · months 1–12");
+  await eligibility.selectOption("ptc-ineligible-1");
+  assert.equal(await annual.count(), 0);
+  assert.equal(await confirmation.isChecked(), false);
+  await narrow();
+  await confirmation.check();
+  await compare.click();
+  await annual.waitFor();
+  assert.equal(await trialCell("Advance to repay").count(), 0);
+  await unchanged.check();
+  assert.match(await trialCell("Advance to repay").textContent(), /\$1,200.00/);
+  await narrow();
+  await click("Reset comparison");
+  assert.equal(await annual.count(), 0);
+  assert.equal(await profit.inputValue(), "100000.00");
+  assert.equal(await adult.inputValue(), "no");
+  assert.equal(await eligibility.inputValue(), "ptc-eligible-1");
+  await click("Close comparison");
+  await click("Compare annual scenarios");
+  await profit.fill("48000.25");
+  await adult.selectOption("yes");
+  assert.equal(await newClaim.isChecked(), false);
+  await newClaim.check();
+  await confirmation.check();
+  await compare.click();
+  await annual.waitFor();
+  assert.deepEqual(await snapshot(), beforeTrial);
+  await page.setViewportSize({ width: 1100, height: 850 });
   const pending = page.waitForEvent("download");
   await click("Download annual tax archive");
   const files = readTar(await downloadBytes(await pending));
@@ -441,10 +532,16 @@ async function checkDeductions(page, panel, engine, mode) {
   );
   assert.equal(result.healthInsurance.trades[0].deductionCents, "369000");
   assert.equal(result.marketplace.repaymentCents, "120000");
+  assert.equal(result.marketplace.size, 2);
+  assert.equal(result.members[0].businessProfitCents, "10000000");
+  assert.equal(result.dependentCredits, null);
+  await page.reload();
+  await trial.getByRole("button", { name: "Compare annual scenarios" }).waitFor();
+  assert.equal(await annual.count(), 0);
   for (const text of files.values())
     assert.doesNotMatch(
       String(text),
-      /hidden-period|hidden-employer|Private enrollment|Private employer/,
+      /hidden-period|hidden-employer|Private enrollment|Private employer|trial-person|Trial relative|48000\.25/,
     );
   await click("Review projection inputs");
   assert.equal(await field("Business for health period 1").inputValue(), "business");
@@ -758,7 +855,7 @@ try {
           await checkDeductions(page, panel, engine, mode);
           assert.deepEqual(errors, []);
           console.log(
-            `${engine} ${browser.version()} ${mode}: projection scope, exact estimate, dependent review, credit comparison, Form 8962, EIC, ACTC, Missouri credits, trust rent, Form 7206, exports, reload, narrow layout and stale draft passed`,
+            `${engine} ${browser.version()} ${mode}: projection scope, exact estimate, dependent review, credit comparison, Form 8962, EIC, ACTC, Missouri credits, trust rent, Form 7206, annual scenarios, exports, reload, narrow layout and stale draft passed`,
           );
         } finally {
           await context.close();

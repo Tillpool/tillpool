@@ -95,3 +95,47 @@ through three children in each group. For Form 8962 Table 2 use a flat list
 of basis points ordered from 133 through 299. Check both flat segments and
 the exact 400% boundary separately. Recheck against final forms before
 changing any expected digest.
+
+## Annual scenario checks
+
+The [temporary comparison](../reference/tax-preparation.md#compare-annual-scenarios)
+uses the same US-MO-2026.6 calculation as the annual projection. Validate
+against the saved review before changing any inputs in memory. These checks
+use synthetic data, ordinary coverage, no other credits or income and zero
+payments unless specified.
+
+- **A new adult claim.** A single filer has $45,000 wages, one eligible
+  Marketplace policy with annual enrollment premiums of $4,920, a $4,800
+  benchmark and $3,900 advances. A qualifying adult outside that policy
+  has a $100 modified AGI input in this arithmetic test. The test supplies
+  the required-filer flag independently. A $100 amount alone cannot establish
+  [that filing requirement](https://www.irs.gov/affordable-care-act/individuals-and-families/questions-and-answers-on-the-premium-tax-credit).
+  The [dependency tests](https://www.irs.gov/publications/p501) use annual
+  support and separate gross income. The [2026 limit](https://www.irs.gov/pub/irs-drop/rp-25-32.pdf)
+  for a qualifying relative is strictly below $5,300.
+- **Federal reconciliation.** Before the claim, $45,000 divided by $15,650
+  gives 287% after truncation. At 9.56%, the annual contribution is $4,302.
+  Allowed credit is $498 and repayment is $3,402. With the claim, household
+  income of $45,100 divided by $21,150 gives 213%. At 7.08%, contribution
+  rounds to $3,193, allowed credit is $1,607 and repayment is $2,293. Federal
+  income tax before credits stays $3,220. With the additional $500 on
+  [Schedule 8812](https://www.irs.gov/pub/irs-prior/f1040s8--2026.pdf),
+  the federal balance falls from $6,622 to $5,013.
+- **Missouri effect.** The [MO-1040 federal deduction](https://dor.mo.gov/forms/MO-1040%20Instructions_2026.pdf)
+  at 25% falls from $1,656 to $1,253. State taxable income increases from
+  $27,244 to $27,647. The state balance rises from $1,100 to $1,119. The
+  combined change is −$1,590. With profit held fixed, that leaves $1,590
+  more after tax before any cost of support.
+- **Filing requirement matters.** Keeping all other facts the same, a
+  qualifying adult with no filing requirement adds no income to the
+  calculation. At $45,000 and 212%, contribution is $3,168. The federal
+  balance is $4,988. If the adult instead has a confirmed filing requirement
+  with $2,500 modified AGI, $47,500 at 224% gives a $3,553 contribution
+  and a $5,373 federal balance. Recheck the support test independently.
+- **Business income.** Raise the $39,000 profit in the
+  [Form 7206 example](2026-12-28-trust-rentals-and-health.md#independent-checks)
+  to $80,000. [Schedule SE](https://www.irs.gov/pub/irs-prior/f1040sse--2026.pdf)
+  yields $73,880 net earnings and $11,303.64 tax. Subtract $5,651.82 and
+  $4,920 of eligible premiums from profit. The resulting $69,428.18 exceeds
+  the $62,600 limit by $6,828.18, so all $3,900 advances are repayable.
+  Reversing the comparison must exchange the two columns exactly.

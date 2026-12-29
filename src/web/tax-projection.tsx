@@ -6,6 +6,7 @@ import { DeductionResults, HealthReview } from "./projection-deductions.js";
 import { trustSummary } from "../shared/trust-rentals.js";
 import type { HealthChoice } from "../shared/self-employed-health.js";
 import { AnnualCreditReview, CreditResults } from "./annual-credit-review.js";
+import { ProjectionComparison } from "./projection-trial.js";
 import { decimal, money, parseMoney, parseSignedMoney } from "../shared/money.js";
 import { PROJECTION_RULES } from "../shared/tax-projection-rules.js";
 import { childIdChoice, type ClaimRow } from "../shared/dependent-credits.js";
@@ -585,6 +586,12 @@ export function TaxProjectionPanel({
                   </div>
                 ))}
               </dl>
+              <ProjectionComparison
+                key={year.id + "/" + state.revision}
+                state={state}
+                base={result}
+                household={household}
+              />
               <DeductionResults result={result} />
               <CreditResults result={result} />
               <CreditEffect result={result} />

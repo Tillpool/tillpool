@@ -1,3 +1,4 @@
+import { compareProjection, newProjectionTrial } from "../src/shared/projection-trial.js";
 import {
   blankPlan,
   newDependent,
@@ -756,6 +757,11 @@ test("head of household needs a qualifying person and explicit separate home rev
   assert.equal(result.totals?.missouriAdditionalExemptionCents, "140000");
   assert.equal(result.totals?.missouriTaxCents, "142600");
   const parent = planned(head, [relative()]);
+  const fixed = confirmed(parent);
+  const attempt = trialInputs(fixed);
+  assert.equal(attempt.claims.length, 0);
+  attempt.claims.push({ position: 1, claim: "no" });
+  assert.equal(compareProjection(fixed, "year", now, attempt).comparison, null);
   assert.equal(taxProjection(confirmed(parent), "year", now).totals?.missouriTaxCents, "141400");
   for (const missing of ["home-person", "home-upkeep", "dependent-ids", "dependent-tests"]) {
     const checks = projectionReviews(confirmed(parent))[0]!.checks.filter((c) => c !== missing);
@@ -1608,4 +1614,224 @@ test("changing a Marketplace policy to private coverage cannot hide unreconciled
   const privatePlan = taxProjection(confirmed(corrected, [], healthReview), "year", now);
   assert.equal(privatePlan.totals?.healthDeductionCents, "102000");
   assert.equal(privatePlan.totals?.excessAdvanceCents, "0");
+});
+
+function trialInputs(s: State) {
+  const base = taxProjection(s, "year", now);
+  assert.ok(base.totals, base.issues.join());
+  const draft = newProjectionTrial(base, projectionHousehold(s, base.inputs.year));
+  return { ...draft, confirmed: true };
+}
+
+test("a temporary adult claim recomputes family income, advance repayment, Schedule 8812 and Missouri tax together", () => {
+  const person = { ...relative(), claim: "no" as const, files: "yes" as const, magi: "100" };
+  const s = confirmed(
+    planned(wage(fixture(), "4500000"), [person], {
+      additions: "0",
+      coverage: [marketplace],
+    }),
+    ["ptc-eligible-1"],
+  );
+  const original = structuredClone(s);
+  const checkpoint = taxProjection(s, "year", now);
+  const draft = trialInputs(s);
+  draft.claims[0]!.claim = "yes";
+  assert.match(compareProjection(s, "year", now, draft).issues.join(), /each new dependent/);
+  draft.newClaimsReviewed = true;
+  const { comparison: c, issues } = compareProjection(s, "year", now, draft);
+  assert.ok(c, issues.join());
+  // $45,000 at 287% × 9.56% = $4,302. $45,100 at 213% × 7.08% rounds to $3,193.
+  assert.deepEqual([c.saved.familySize, c.proposed.familySize], [1, 2]);
+  assert.equal(c.proposed.marketplaceIncomeCents, "4510000");
+  assert.equal(c.proposed.agiCents, "4500000");
+  assert.deepEqual(
+    [c.saved.premiumCreditCents, c.proposed.premiumCreditCents],
+    ["49800", "160700"],
+  );
+  assert.deepEqual(
+    [c.saved.excessAdvanceCents, c.proposed.excessAdvanceCents],
+    ["340200", "229300"],
+  );
+  assert.equal(c.proposed.dependentCreditCents, "50000");
+  assert.deepEqual(
+    [c.saved.federalBalanceCents, c.proposed.federalBalanceCents],
+    ["662200", "501300"],
+  );
+  assert.deepEqual(
+    [c.saved.missouriBalanceCents, c.proposed.missouriBalanceCents],
+    ["110000", "111900"],
+  );
+  assert.equal(c.balanceChangeCents, "-159000");
+  assert.equal(c.afterTaxChangeCents, "159000");
+  assert.doesNotMatch(
+    JSON.stringify(c),
+    /Private|listed|annual-policy|5299\.99|fixture|sourceItemId/,
+  );
+  assert.deepEqual(s, original);
+  assert.deepEqual(taxProjection(s, "year", now), checkpoint);
+});
+
+test("annual profit scenarios rerun the earned income limit, Form 7206 and the premium credit cutoff", () => {
+  const prepare = (profit: string) =>
+    confirmed(
+      planned(activity(fixture(), "business", profit), [], {
+        additions: "0",
+        coverage: [marketplace],
+      }),
+      ["ptc-eligible-1"],
+      healthReview,
+    );
+  const low = prepare("3900000");
+  const draft = trialInputs(low);
+  assert.equal(compareProjection(low, "year", now, draft).comparison?.afterTaxChangeCents, "0");
+  draft.profits[0]!.amount = "80000";
+  const high = prepare("8000000");
+  const { comparison: c, issues } = compareProjection(low, "year", now, draft);
+  assert.ok(c, issues.join());
+  assert.equal(c.saved.healthDeductionCents, "253100");
+  assert.equal(c.proposed.selfEmploymentTaxCents, "1130364");
+  assert.equal(c.proposed.healthDeductionCents, "492000");
+  assert.equal(c.proposed.agiCents, "6942818");
+  assert.equal(c.proposed.roomToCeilingCents, "-682818");
+  assert.equal(c.proposed.premiumCreditCents, "0");
+  assert.equal(c.proposed.excessAdvanceCents, "390000");
+  assert.equal(c.profitChangeCents, "4100000");
+  assert.equal(BigInt(c.afterTaxChangeCents) + BigInt(c.balanceChangeCents), 4100000n);
+  const back = trialInputs(high);
+  back.profits[0]!.amount = "39000";
+  const reverse = compareProjection(high, "year", now, back).comparison!;
+  assert.deepEqual(reverse.proposed, c.saved);
+  assert.deepEqual(reverse.saved, c.proposed);
+  assert.equal(BigInt(reverse.balanceChangeCents), -BigInt(c.balanceChangeCents));
+});
+
+test("trial recomputes refundable credits and separate filers, withholds unresolved eligibility and preserves child choices", () => {
+  let s = activity(fixture(true), "business", "5400000");
+  s = activity(s, "business", "4500000", { id: "second", personId: "person-2" });
+  const saved = confirmed(planned(s, [dependent("junior")]), ["ctc-1"]);
+  const draft = trialInputs(saved);
+  assert.deepEqual(draft.claims, []);
+  draft.profits[0]!.amount = "20000.25";
+  draft.profits[1]!.amount = "0";
+  const run = () => compareProjection(saved, "year", now, draft);
+  assert.match(run().issues.join(), /earned-income credit/);
+  assert.equal(run().comparison, null);
+  draft.choices = ["eic-eligible", "eic-count-1"];
+  assert.match(run().issues.join(), /Schedule 3-A/);
+  draft.choices.push("refund-receive");
+  const c = run().comparison!;
+  assert.equal(c.proposed.profitCents, "2000025");
+  assert.equal(c.proposed.additionalChildCreditCents, "170000");
+  assert.ok(BigInt(c.proposed.earnedIncomeCreditCents) > 0n);
+  assert.equal(c.proposed.workingFamilyCreditCents, "0");
+  assert.ok(BigInt(c.proposed.federalBalanceCents) < 0n);
+  draft.choices.push("odc-1");
+  assert.equal(run().comparison, null);
+  draft.choices.pop();
+  draft.premiums = ["500", ""];
+  assert.equal(run().comparison, null);
+  draft.premiums = ["0", "0"];
+  assert.ok(run().comparison);
+  draft.profits[1]!.activityId = draft.profits[0]!.activityId;
+  assert.equal(run().comparison, null);
+});
+
+test("trial never bypasses support, tax family, source review, profit or scope checks", () => {
+  const unclaimed = { ...relative(), claim: "no" as const };
+  for (const person of [
+    { ...unclaimed, paid: "800" },
+    { ...unclaimed, gross: "5300" },
+    { ...unclaimed, general: "unknown" as const },
+  ]) {
+    const s = confirmed(planned(wage(fixture(), "4500000"), [person]));
+    const draft = trialInputs(s);
+    draft.claims[0]!.claim = "yes";
+    const result = compareProjection(s, "year", now, draft);
+    assert.equal(result.comparison, null);
+    assert.match(result.issues.join(), /Dependent 1/);
+  }
+  const base = activity(fixture(), "business", "9600000");
+  const s = confirmed(
+    planned(base, [{ ...relative(), files: "no" }], {
+      coverage: [{ ...marketplace, person: "listed" }],
+      additions: "0",
+    }),
+    ["ptc-eligible-1"],
+  );
+  const draft = trialInputs(s);
+  const run = () => compareProjection(s, "year", now, draft);
+  draft.claims[0]!.claim = "no";
+  assert.match(run().issues.join(), /outside this tax family/);
+  draft.claims[0]!.claim = "yes";
+  assert.ok(run().comparison);
+  for (const amount of ["", "-1", "2.113", "900000"]) {
+    draft.profits[0]!.amount = amount;
+    assert.equal(run().comparison, null);
+  }
+  draft.profits[0]!.amount = "123456";
+  assert.ok(run().comparison);
+  assert.equal(compareProjection(base, "year", now, draft).comparison, null);
+  assert.equal(
+    compareProjection(confirmed(s, ["ptc-eligible-1"]), "year", now, draft).comparison,
+    null,
+  );
+  assert.equal(compareProjection(planned(s, []), "year", now, draft).comparison, null);
+  draft.confirmed = false;
+  assert.equal(run().comparison, null);
+});
+
+test("trials keep active positions across archives and check each proposed adult's filing requirement", () => {
+  const source = wage(fixture(true), "7625000");
+  const adults = [
+    { ...relative(), key: "inactive", name: "Inactive", archived: true },
+    {
+      ...relative(),
+      key: "first",
+      name: "First person",
+      claim: "no" as const,
+      files: "no" as const,
+    },
+    dependent("child", { files: "no" }),
+    {
+      ...relative(),
+      key: "second",
+      name: "Second person",
+      claim: "no" as const,
+      files: "yes" as const,
+    },
+  ];
+  const prepare = (magi: string) =>
+    confirmed(
+      planned(
+        source,
+        adults.map((p) => (p.key === "second" ? { ...p, magi } : p)),
+        { additions: "0", coverage: [marketplace] },
+      ),
+      ["ctc-2", "ptc-eligible-1"],
+    );
+  const testTrial = (s: State) => {
+    const trial = trialInputs(s);
+    assert.deepEqual(
+      trial.claims.map((p) => p.position),
+      [1, 3],
+    );
+    trial.newClaimsReviewed = true;
+    for (const row of trial.claims) row.claim = "yes";
+    return trial;
+  };
+  const incomplete = prepare("");
+  const blocked = compareProjection(incomplete, "year", now, testTrial(incomplete));
+  assert.match(blocked.issues.join(), /required-filer dependent income/);
+  assert.equal(blocked.comparison, null);
+  const complete = prepare("150.75");
+  const draft = testTrial(complete);
+  const run = () => compareProjection(complete, "year", now, draft);
+  const result = run().comparison!;
+  assert.deepEqual([result.saved.familySize, result.proposed.familySize], [3, 5]);
+  assert.equal(result.proposed.marketplaceIncomeCents, "7640075");
+  assert.equal(result.proposed.dependentCreditCents, "320000");
+  draft.claims[1]!.position = 2;
+  assert.equal(run().comparison, null);
+  draft.claims.pop();
+  assert.equal(run().comparison, null);
 });

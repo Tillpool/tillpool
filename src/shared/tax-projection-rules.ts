@@ -1,6 +1,6 @@
 /** Annual planning rules, not return tax tables or an installment/penalty engine. */
 export const PROJECTION_RULES = {
-  id: "US-MO-2026.5",
+  id: "US-MO-2026.6",
   year: 2026,
   reviewed: "2026-12-28",
   status: "2026 planning with provisional Form 8962 instructions and draft Schedule 3-A",
@@ -182,7 +182,7 @@ export const PROJECTION_RULES = {
     },
   ],
   rounding:
-    "All source values retain cents. Rate products round half up to cents. The combined child and other dependent credit phaseout rounds positive excess income up to each $1,000. Missouri AGI, deductions and allocated taxable income round half up to dollars; spouse shares round to whole percentages, totaling 100%. Missouri chart tax rounds to dollars. Federal income tax uses rate schedules. EIC uses the published $50 bands. Form 8962 checks the 400% cutoff before truncation, then rounds annual and monthly contributions to whole dollars. Missouri premium shares use exact proportions with whole-dollar allocations. Differences from filing software are expected.",
+    "All source values retain cents. Rate products round half up to cents. Each owner’s half-SE adjustment is allocated by cumulative trade profit, active trades first. The combined child and other dependent credit phaseout rounds positive excess income up to each $1,000. Missouri AGI, deductions and allocated taxable income round half up to dollars; spouse shares round to whole percentages, totaling 100%. Missouri chart tax rounds to dollars. Federal income tax uses rate schedules. EIC uses the published $50 bands. Form 8962 checks the 400% cutoff before truncation, then rounds annual and monthly contributions to whole dollars. Missouri premium shares use exact proportions with whole-dollar allocations. Differences from filing software are expected.",
 } as const;
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 export const positive = (n: bigint) => (n > 0n ? n : 0n);

@@ -520,25 +520,54 @@ export function monthlyScenario(
   return { change, yearChange: change * BigInt(13 - Number(start)) };
 }
 
+// A covered person can be selected by either planner key or workspace ID.
+// Leave the original choices inspectable, but never add an ambiguous payment twice.
 export function coverageCalendar(p: HouseholdPlan) {
+  const members = new Map(p.people.filter((d) => d.member).map((d) => [d.key, d.member]));
   return Array.from({ length: 12 }, (_, i) => {
     const month = i + 1;
     const periods = p.coverage.filter((c) => Number(c.from) <= month && month <= Number(c.through));
     const enrolled = periods.filter((c) => c.status === "enrolled");
     const marketplace = enrolled.filter((c) => c.kind === "marketplace");
     const overlap = marketplace.length > 1;
-    const paid = enrolled.length && !overlap ? sumKnown(enrolled.map((c) => amount(c.paid))) : null;
-    return { month, periods, enrolled, paid, overlap };
+    const seen = new Map<string, Coverage>();
+    const duplicates = new Set<Coverage>();
+    for (const c of enrolled) {
+      const identity = JSON.stringify([
+        c.kind,
+        c.label.trim().toLowerCase(),
+        members.get(c.person) ?? c.person,
+      ]);
+      const first = seen.get(identity);
+      if (first) {
+        duplicates.add(first);
+        duplicates.add(c);
+      } else seen.set(identity, c);
+    }
+    const paid =
+      enrolled.length && !overlap && !duplicates.size
+        ? sumKnown(enrolled.map((c) => amount(c.paid)))
+        : null;
+    return { month, periods, enrolled, paid, overlap, duplicates };
   });
+}
+// Changing the coverage type hides the 1095-A inputs. Preserve them until
+// corrected and flag the discrepancy instead of dropping a possible advance.
+export function retainedMarketplaceAmounts(c: Coverage) {
+  return (
+    c.kind !== "marketplace" &&
+    [c.premium, c.benchmark, c.advance, c.allowed].some((s) => s !== "" && amount(s) !== 0n)
+  );
 }
 export function reconciliation(p: HouseholdPlan) {
   const rows = p.coverage.filter((c) => c.kind === "marketplace" && c.status === "enrolled");
   const overlap = coverageCalendar(p).some((m) => m.overlap);
   const results = rows.map((c) => coverageEstimate(c, p));
+  const complete = rows.length && !overlap && !p.coverage.some(retainedMarketplaceAmounts);
   return {
     count: rows.length,
     overlap,
-    advance: rows.length && !overlap ? sumKnown(results.map((r) => r.advance)) : null,
-    excess: rows.length && !overlap ? sumKnown(results.map((r) => r.excess)) : null,
+    advance: complete ? sumKnown(results.map((r) => r.advance)) : null,
+    excess: complete ? sumKnown(results.map((r) => r.excess)) : null,
   };
 }

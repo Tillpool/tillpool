@@ -164,6 +164,17 @@ export function TaxProjectionPanel({
     !!draft && draft.value.beforeVersion !== projectionVersion(state, draft.value.id);
   const changedContext = !!draft && draft.value.contextVersion !== result.contextFingerprint;
   function edit() {
+    // A corrected K-1 or a change in reporting method can change the basis
+    // for both amounts, even when the activity ID and its name stay the same.
+    const changed = new Set<string>();
+    if (review && review.contextVersion !== result.contextFingerprint) {
+      for (let i = state.financeEvents.length - 1; i >= 0; i--) {
+        const event = state.financeEvents[i]!;
+        if (event.type === "tax-projection-review" && event.value.id === review.id) break;
+        if (event.type === "tax-activity") changed.add(String(event.value.id));
+        if (event.type === "tax-workpaper") changed.add(String(event.value.activityId));
+      }
+    }
     const value: TaxProjectionReview = {
       id: review?.id ?? crypto.randomUUID(),
       beforeVersion: review ? projectionVersion(state, review.id) : null,
@@ -172,16 +183,17 @@ export function TaxProjectionPanel({
       contextVersion: result.contextFingerprint,
       recordedAt: new Date().toISOString(),
       checks: [],
-      activities: activities.map(
-        (a) =>
-          review?.activities.find((r) => r.activityId === a.id) ?? {
-            activityId: a.id,
-            materiallyParticipates: false,
-            allowedRentalCents: null,
-            rentalQbiCents: null,
-            notes: "",
-          },
-      ),
+      activities: activities.map((a) => {
+        const prior = review?.activities.find((r) => r.activityId === a.id);
+        if (prior && (a.kind !== "rental" || !changed.has(a.id))) return prior;
+        return {
+          activityId: a.id,
+          materiallyParticipates: false,
+          allowedRentalCents: null,
+          rentalQbiCents: null,
+          notes: prior?.notes ?? "",
+        };
+      }),
       notes: review?.notes ?? "",
     };
     setDraft({
@@ -340,6 +352,10 @@ export function TaxProjectionPanel({
               plan={household.plan}
               activities={activities}
               choices={draft.health}
+              memberName={(id) => people.find((p) => p.id === id)?.name}
+              reset={
+                !!review?.health?.length && review.contextVersion !== draft.value.contextVersion
+              }
               change={(health) =>
                 setDraft({
                   ...draft,
@@ -426,9 +442,17 @@ export function TaxProjectionPanel({
                 </label>
                 {source.kind === "rental" && (
                   <>
+                    {a.allowedRentalCents === null &&
+                      review?.activities.some((old) => old.activityId === a.activityId) && (
+                        <p className="planning-note">
+                          This rental changed since the last review. Recheck the worksheet,
+                          participation and source notes. Enter fresh allowed income and QBI.
+                        </p>
+                      )}
                     {source.trust && (
                       <p>
                         <strong>
+                          {people.find((p) => p.id === source.personId)?.name} ·{" "}
                           {trustSummary(
                             source.trust,
                             (id) => people.find((p) => p.id === id)?.name ?? id,

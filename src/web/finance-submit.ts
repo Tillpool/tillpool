@@ -7,7 +7,9 @@ import type { Submission } from "./ui.js";
 export function useFinanceSubmit(state: State, submit: (command: Submission) => Promise<boolean>) {
   const pending = useRef(new Map<string, FinanceCommand>()),
     locked = useRef(false);
-  const [message, setMessage] = useState("");
+  const [feedback, setFeedback] = useState<{ message: string; unconfirmed?: string }>({
+    message: "",
+  });
   async function save(
     kind: string,
     value: Record<string, unknown>,
@@ -32,23 +34,39 @@ export function useFinanceSubmit(state: State, submit: (command: Submission) => 
     };
     pending.current.set(key, command);
     locked.current = true;
-    setMessage("");
+    setFeedback({ message: "" });
     try {
       if (await submit({ ...command, expectedRevision: state.revision })) {
         pending.current.delete(key);
-        setMessage("Saved.");
+        setFeedback({ message: "Saved." });
         return command.id;
       }
-      setMessage("Could not save. Your draft is kept; retry when ready.");
+      setFeedback({
+        unconfirmed: command.id,
+        message: "Could not save. Your draft is kept. Retry when ready.",
+      });
     } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not save. Your draft is kept; retry when ready.",
-      );
+      setFeedback({
+        unconfirmed: command.id,
+        message: error instanceof Error ? error.message : "Could not save. Your draft is kept.",
+      });
     } finally {
       locked.current = false;
     }
   }
-  return { save, message };
+  return { save, ...feedback };
+}
+
+/** A refresh can confirm a plan whose save response was lost. Only release
+ * an unchanged draft when the latest version is our exact operation. */
+export function usePlanDraft<T extends Record<string, unknown>>(
+  state: State,
+  submit: (command: Submission) => Promise<boolean>,
+  saved: { version: string; plan: T } | undefined,
+) {
+  const [draft, setDraft] = useState<T | null>(null);
+  const { save, message, unconfirmed } = useFinanceSubmit(state, submit);
+  const confirmed = saved && saved.version === unconfirmed;
+  if (draft && confirmed && canonical(saved.plan) === canonical(draft)) setDraft(null);
+  return { draft, setDraft, save, message: confirmed ? "Saved." : message };
 }

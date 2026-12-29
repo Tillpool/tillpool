@@ -534,6 +534,16 @@ function TaxEditor({
     setDraft((d) => ({
       ...d,
       [key]: value,
+      ...(key === "personId" && d.trust
+        ? {
+            trust: {
+              ...(d.trust as TrustReporting),
+              share: "",
+              secondId: "",
+              statement: "unknown",
+            },
+          }
+        : {}),
       ...(key === "sourceItemId" && linked
         ? { status: d.status === "excluded" ? "excluded" : "draft" }
         : {}),

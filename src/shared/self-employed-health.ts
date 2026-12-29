@@ -1,4 +1,10 @@
-import { amount, yearEndAge, type Coverage, type HouseholdPlan } from "./household-plan.js";
+import {
+  amount,
+  coverageCalendar,
+  yearEndAge,
+  type Coverage,
+  type HouseholdPlan,
+} from "./household-plan.js";
 import { reconcilePremiums } from "./projection-credits.js";
 import type { TaxActivity } from "./tax-finance.js";
 import { positive, ratio } from "./tax-projection-rules.js";
@@ -93,6 +99,29 @@ function monthlyCredits(credit: Credit) {
   return months;
 }
 
+// Work in the same active/inactive order as the QBI calculation. Allocate
+// differences between rounded running shares, including every trade even
+// when it has no plan. Rounding each cap independently can create cents.
+function allocatedAdjustments(
+  businesses: Business[],
+  members: { personId: string; profit: bigint; se: { deduction: bigint } }[],
+) {
+  const adjustments = new Map<string, bigint>();
+  for (const owner of members) {
+    if (owner.profit <= 0n) continue;
+    const owned = businesses.filter((b) => b.personId === owner.personId);
+    let cumulative = 0n;
+    let previous = 0n;
+    for (const trade of owned.sort((a, b) => Number(b.active) - Number(a.active))) {
+      cumulative += positive(trade.profit);
+      const current = ratio(owner.se.deduction, cumulative, owner.profit);
+      adjustments.set(trade.activityId, current - previous);
+      previous = current;
+    }
+  }
+  return adjustments;
+}
+
 export function projectHealth(
   plan: HouseholdPlan | undefined,
   choices: HealthChoice[],
@@ -102,6 +131,7 @@ export function projectHealth(
   issues: string[],
 ) {
   const periods = healthPeriods(plan);
+  const calendar = plan && choices.length ? coverageCalendar(plan) : [];
   const assigned = choices.map((choice) => {
     const c = periods[choice.period - 1]!;
     const business = businesses.find((b) => b.activityId === choice.activityId)!;
@@ -121,6 +151,11 @@ export function projectHealth(
     const marketplace = c.kind === "marketplace";
     const premium = marketplace ? amount(c.premium) : paid;
     if (eligible.length) {
+      if (calendar.some((m) => m.duplicates.has(c) && eligible.includes(m.month)))
+        issues.push(
+          label +
+            "Overlapping coverage for the same person. Check linked household and dependent records in Household planner.",
+        );
       if (c.person && !members.some((m) => m.personId === c.person)) {
         const dependent = plan!.people.find((d) => d.key === c.person || d.member === c.person);
         if (
@@ -152,13 +187,12 @@ export function projectHealth(
       premiumCents: ((premium ?? 0n) * BigInt(eligible.length)).toString(),
     };
   });
+  const adjustments = allocatedAdjustments(businesses, members);
   const trades = businesses.flatMap((b) => {
     const rows = assigned.filter((p) => p.activityId === b.activityId);
     if (!rows.length) return [];
-    const owner = members.find((m) => m.personId === b.personId)!;
     // Form 7206 lines 4–10. Other filers' trades and wages never increase this cap.
-    const halfSe =
-      owner.profit > 0n ? ratio(owner.se.deduction, positive(b.profit), owner.profit) : 0n;
+    const halfSe = adjustments.get(b.activityId) ?? 0n;
     const limit = positive(b.profit - halfSe);
     const gross = rows.reduce((n, r) => n + BigInt(r.premiumCents), 0n);
     const months = rows.flatMap((r) => (r.kind === "marketplace" ? r.eligible : []));

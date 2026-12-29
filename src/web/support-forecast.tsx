@@ -28,7 +28,7 @@ import {
   type SupportProjection,
   type SupportBaseline,
 } from "../shared/support-forecast.js";
-import { useFinanceSubmit } from "./finance-submit.js";
+import { usePlanDraft } from "./finance-submit.js";
 import { External, fields, Metric } from "./plan-fields.js";
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
@@ -236,7 +236,7 @@ function Changes({ editor, state }: { editor: Editor; state: State }) {
                 <small>
                   {o.ready
                     ? money(amount(o.row.paid)!) + " per month"
-                    : "Review missing premium or overlapping Marketplace periods."}
+                    : "Review missing premiums, duplicate people or overlapping Marketplace periods."}
                 </small>
               </span>
               <button
@@ -704,9 +704,8 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
   const today = useToday();
   const history = useMemo(() => supportHistory(state), [state]);
   const saved = history.at(-1);
-  const [draft, setDraft] = useState<SupportPlan | null>(null);
   const [trial, setTrial] = useState(defaultTrial);
-  const { save, message } = useFinanceSubmit(state, submit);
+  const { draft, setDraft, save, message } = usePlanDraft(state, submit, saved);
   const p =
     draft ?? (saved ? { ...saved.plan, beforeVersion: saved.version } : newSupportPlan(today));
   const edit = (patch: Partial<SupportPlan>) => setDraft({ ...p, ...patch });
@@ -746,7 +745,7 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
   const editor = { p, edit, people, options, first, projection };
   const stale = p.beforeVersion !== (saved?.version ?? null);
   const error = stale
-    ? "Forecast changed elsewhere. Review saved versions before discarding the draft."
+    ? "A newer forecast was saved. Review saved versions before discarding the draft."
     : result.error;
   async function persist() {
     if (!draft || error) return;

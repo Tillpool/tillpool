@@ -121,7 +121,7 @@ export const TAX_INPUT_GUIDANCE: Partial<
 > = {
   "trust-k1-rent": {
     text: "Enter this beneficiary’s net rental real estate item from Schedule K-1 (Form 1041), box 7, once. Use separate statement detail for each activity. Exclude distributions and the trust’s underlying rents and costs.",
-    referenceId: "schedule-e",
+    referenceId: "trust-beneficiary",
   },
   rent: {
     text: "Use rent supported by your records. Compare a manager's gross rent and fees with the net bank deposit before entering both. Review refundable deposits separately.",

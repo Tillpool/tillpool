@@ -7,6 +7,7 @@ import {
   availableSupport,
   coverageCalendar,
   coverageEstimate,
+  retainedMarketplaceAmounts,
   currentPlan,
   dependentReview,
   enrollment,
@@ -35,7 +36,7 @@ import { money, decimal } from "../shared/money.js";
 import { taxRows, taxWorkpaperSummary } from "../shared/tax-finance.js";
 import { taxWages, taxWageStale } from "../shared/tax-wages.js";
 import { workspaceData } from "../shared/workspace.js";
-import { useFinanceSubmit } from "./finance-submit.js";
+import { usePlanDraft } from "./finance-submit.js";
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import { download, Field, PageTitle, today, type Submission } from "./ui.js";
@@ -600,16 +601,17 @@ function CoveragePage({ p, edit, state }: Editor) {
     ]),
   );
   const totals = reconciliation(p);
+  const calendar = coverageCalendar(p);
   return (
     <>
       <div className="hp-intro">
         <div>
           <h2>Offers and enrollment</h2>
           <p>
-            Record each offer, even if declined. Split periods when premiums or eligibility change.
-            Record a shared policy just once. For Form 7206, save enrolled coverage and the monthly
-            amount paid after advances. Assign it to a business in Tax preparation. Mark employer
-            offers for the person eligible, even if declined. Household offers apply to every filer.
+            Record each offer for the eligible person, even if declined. Household offers apply to
+            every filer. Enter a shared policy once and split periods when premiums or eligibility
+            change. For Form 7206, enter the monthly payment after advances and assign the plan to a
+            business in Tax preparation.
           </p>
         </div>
         <button
@@ -619,14 +621,21 @@ function CoveragePage({ p, edit, state }: Editor) {
           + Add coverage
         </button>
       </div>
+      {calendar.some((m) => m.duplicates.size) && (
+        <p className="hp-warn" role="alert">
+          The same person has overlapping periods with the same policy label. Check linked household
+          members and dependents. Keep one entry per policy or give distinct policies different
+          labels.
+        </p>
+      )}
       {p.coverage.length > 0 && (
         <details className="panel hp-detail">
           <summary>Coverage by month · Enrolled premiums</summary>
           <p>
-            Check all offers and each covered person. Only enrolled premiums count. A dash means an
-            unrecorded month, missing amount or overlapping Marketplace periods.
+            Only enrolled premiums count. A dash means a month has no enrollment, a missing payment,
+            a duplicate policy or overlapping Marketplace periods.
           </p>
-          {coverageCalendar(p).map(({ month, periods, paid, overlap }) => (
+          {calendar.map(({ month, periods, paid, overlap, duplicates }) => (
             <div className="hp-calendar" key={month}>
               <strong>{months[month]}</strong>
               <div>
@@ -639,7 +648,7 @@ function CoveragePage({ p, edit, state }: Editor) {
                       </div>
                     ))
                   : "No record"}
-                {overlap && <b>Check policy allocation</b>}
+                {(overlap || duplicates.size > 0) && <b>Check policy allocation</b>}
               </div>
               <b>{usd(paid)}</b>
             </div>
@@ -672,6 +681,34 @@ function CoveragePage({ p, edit, state }: Editor) {
               {input("paid", "Paid per month", "Actual household premium after assistance.")}
               <Metric name="Paid for period" value={usd(result.paid)} />
             </div>
+            {retainedMarketplaceAmounts(c) && (
+              <div className="hp-notes">
+                <p className="hp-warn" role="alert">
+                  Marketplace amounts remain on this coverage. Select Marketplace to review the
+                  policy or clear the amounts if they do not apply. Check the monthly payment
+                  separately.
+                </p>
+                <p>
+                  Monthly enrollment {usd(amount(c.premium))} · Benchmark {usd(amount(c.benchmark))}{" "}
+                  · Advance {usd(amount(c.advance))} · Reviewed credit {usd(amount(c.allowed))}
+                </p>
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() =>
+                    edit({
+                      coverage: p.coverage.map((t) =>
+                        t === c
+                          ? { ...t, premium: "", benchmark: "", advance: "", allowed: "" }
+                          : t,
+                      ),
+                    })
+                  }
+                >
+                  Clear Marketplace amounts
+                </button>
+              </div>
+            )}
             {Number(c.from) > Number(c.through) && (
               <p className="hp-warn">The last month must be on or after the first month.</p>
             )}
@@ -942,6 +979,9 @@ function Review({
         months[c.from] + "–" + months[c.through],
         "Paid " + usd(r.paid),
         ...(c.kind === "employer" ? ["Self " + r.self, "Family " + r.family] : []),
+        ...(retainedMarketplaceAmounts(c)
+          ? ["Review coverage type and retained Marketplace amounts"]
+          : []),
       ].join(" · ");
     }),
     ...(totals.count ? ["Advance less reviewed allowed credit " + usd(totals.excess)] : []),
@@ -994,10 +1034,9 @@ const sections = [
 export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props) {
   const requested = Number(route.year ?? today().slice(0, 4));
   const year: PlanYear = requested === 2027 ? 2027 : 2026;
-  const [draft, setDraft] = useState<HouseholdPlan | null>(null);
   const [error, setError] = useState("");
-  const { save, message } = useFinanceSubmit(state, submit);
   const saved = currentPlan(state, year);
+  const { draft, setDraft, save, message } = usePlanDraft(state, submit, saved);
   const sources = useMemo(() => supportSources(state, year), [state, year]);
   if (draft && draft.year !== requested)
     return (
@@ -1104,7 +1143,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
         <div>
           {stale ? (
             <strong role="alert">
-              Plan changed elsewhere. Review saved versions before discarding your draft.
+              A newer plan was saved. Review saved versions before discarding your draft.
             </strong>
           ) : error ? (
             <strong role="alert">{error}</strong>

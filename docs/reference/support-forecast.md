@@ -9,7 +9,9 @@ One saved forecast belongs to the workspace. It does not change the ledger,
 goals, tax estimates, coverage, eligibility, benefit applications or the
 ordinary forecast. Save changes before leaving the page or reloading it.
 Switching between forecast tabs keeps your draft. A rejected save retains
-the draft. Review the latest version before replacing stale edits.
+the draft. After a lost response, **Refresh records** recognizes the same
+saved forecast and keeps any later edits for review. Check the latest
+version before replacing stale edits.
 
 ## Start with the base
 
@@ -82,6 +84,8 @@ protected minimum is a planning choice, independent of benefit resource tests.
   and choose the due day. Count actual household premiums once. Exclude payroll
   deductions already reflected in take-home pay or covered by a recurring
   payment. Missing amounts and overlapping Marketplace periods need review.
+  If a member and linked dependent have the same policy for overlapping
+  months, resolve the duplicate in **Household planner → Coverage**.
   A changed or unavailable linked policy pauses the forecast. Switch assistance
   linked to that premium to Track only before unlinking and reviewing it.
   No premiums are invented beyond the selected coverage dates.

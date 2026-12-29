@@ -33,12 +33,16 @@ export function HealthReview({
   plan,
   activities,
   choices,
+  memberName,
+  reset,
   change,
   busy,
 }: {
   plan?: HouseholdPlan;
   activities: TaxActivity[];
   choices: HealthChoice[];
+  memberName: (id: string) => string | undefined;
+  reset: boolean;
   change: (next: HealthChoice[]) => void;
   busy: boolean;
 }) {
@@ -48,6 +52,12 @@ export function HealthReview({
   return (
     <fieldset className="tax-credit-fields" disabled={busy}>
       <legend>Self-employed health insurance · Form 7206</legend>
+      {reset && (
+        <p className="planning-note">
+          Sources changed. Previous business assignments were cleared. Review coverage and reassign
+          eligible periods before confirming a deduction.
+        </p>
+      )}
       {!periods.length ? (
         <p className="quiet">
           To review a deduction, first save enrolled Marketplace, private medical or dental
@@ -57,8 +67,9 @@ export function HealthReview({
         <>
           <p>
             Choose the Schedule C business that established each plan. Include only coverage for the
-            owner, spouse, dependents or children under 27 at year end. Split periods in Household
-            planner when business or offer eligibility changes.
+            owner, spouse, dependents or the owner’s children under 27 at year end. Verify that an
+            unclaimed child is a son, daughter, stepchild, adopted child or eligible foster child.
+            Split periods in Household planner when business or offer eligibility changes.
           </p>
           <p>
             Even one day of eligibility for a subsidized employer plan excludes the whole month,
@@ -86,7 +97,10 @@ export function HealthReview({
                 </h3>
                 <p>
                   {plans[c.kind]} ·{" "}
-                  {c.paid ? "$" + c.paid + " paid per month" : "Monthly payment missing"}
+                  {c.person
+                    ? (plan?.people.find((d) => d.key === c.person)?.name ?? memberName(c.person))
+                    : "Household"}{" "}
+                  · {c.paid ? "$" + c.paid + " paid per month" : "Monthly payment missing"}
                 </p>
                 <div className="tax-form-grid">
                   <Field label={"Business for health period " + period}>
@@ -103,7 +117,7 @@ export function HealthReview({
                       <option value="">No deduction</option>
                       {businesses.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.name}
+                          {b.name} · {memberName(b.personId)}
                         </option>
                       ))}
                     </select>

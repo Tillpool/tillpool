@@ -1,6 +1,6 @@
 # Trust rental income and self-employed health insurance
 
-Reviewed December 28, 2026 for `US-MO-2026.5`. The examples use synthetic
+Reviewed December 28, 2026 through `US-MO-2026.6`. The examples use synthetic
 records. These planning calculations assume the
 [ordinary 2026 projection scope](../reference/tax-preparation.md#bounded-2026-annual-projection).
 Check final instructions, statements and taxpayer-specific treatment before filing.
@@ -95,6 +95,12 @@ The 2026 Form 8962 instructions are provisional. Recheck them and the
 
 ### Independent checks
 
+- **Per-business rounding in .6**. With three $900 profits for one owner,
+  the deductible half of SE tax is $190.75. Rounding each share to $63.58
+  loses a cent. Tillpool uses differences of rounded cumulative shares,
+  including businesses without health coverage. If two trades are active,
+  their shares total $127.17 and the third receives $63.58. The combined
+  limit is $2,509.25. Using all three limits leaves zero QBI.
 - With $39,000 profit, the half-SE deduction is $2,755.27. For one filer with
   annual premiums of $4,920 and benchmark $4,800, a deduction of $2,531
   gives $33,713.73 household income. At 215% the 7.15% contribution rounds

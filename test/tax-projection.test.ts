@@ -1506,3 +1506,106 @@ test("edition .4 Marketplace decisions and state premiums replay, with a fresh r
     /scope confirmations/,
   );
 });
+
+test("the same policy under a linked child and household member cannot earn two deductions", async () => {
+  const child = dependent("linked-child", { member: "person-2" });
+  const first = { ...privateMedical, person: child.key, paid: "120" };
+  const second = { ...first, person: "person-2", key: "another-row", label: " PRIVATE ALIAS " };
+  const s = activity(fixture(), "business", "9400000");
+  const both = { health: [selectPlan, { ...selectPlan, period: 2 }] };
+  function run(coverage: HouseholdPlan["coverage"]) {
+    return confirmed(planned(s, [child], { coverage }), ["ctc-1"], both);
+  }
+  const duplicate = run([first, second]);
+  const r = taxProjection(duplicate, "year", now);
+  assert.match(r.issues.join(), /Overlapping coverage for the same person/);
+  assert.equal(r.totals, null);
+  assert.equal(r.healthInsurance, null);
+  assert.doesNotMatch(JSON.stringify(r), /linked-child|PRIVATE ALIAS/);
+  assert.equal(
+    taxProjection(run([first, { ...second, label: "Dental plan" }]), "year", now).totals
+      ?.healthDeductionCents,
+    "288000",
+  );
+  assert.equal(
+    taxProjection(
+      run([
+        { ...first, through: "7" },
+        { ...second, from: "8" },
+      ]),
+      "year",
+      now,
+    ).totals?.healthDeductionCents,
+    "144000",
+  );
+  assert.equal(
+    taxProjection(run([first, { ...second, person: "person-1" }]), "year", now).totals
+      ?.healthDeductionCents,
+    "288000",
+  );
+  const old = confirmed(planned(s, [child], { coverage: [first, second] }), ["ctc-1"], {
+    ...both,
+    ruleVersion: "US-MO-2026.5",
+  });
+  const restored = await decryptBackup(
+    await encryptBackup(old, "synthetic fifth edition"),
+    "synthetic fifth edition",
+  );
+  const stale = taxProjection(restored, "year", now);
+  assert.match(stale.issues.join(), /rules changed/);
+  assert.equal(stale.healthInsurance, null);
+  assert.equal(taxProjection(confirmed(restored, ["ctc-1"]), "year", now).totals, null);
+});
+
+test("all Form 7206 caps conserve the owner's half SE adjustment and active QBI to the cent", () => {
+  let s = wage(fixture(), "6400000");
+  const ids = ["a", "b", "c"];
+  for (const id of ids) s = activity(s, "business", "90000", { id, name: "Trade " + id });
+  s = planned(s, [], {
+    coverage: ids.map((id) => ({ ...privateMedical, label: "Policy " + id, key: id })),
+  });
+  const health = ids.map((activityId, i) => ({ ...selectPlan, activityId, period: i + 1 }));
+  const activities = review(s).activities.map((a) => ({
+    ...a,
+    materiallyParticipates: a.activityId !== "b",
+  }));
+  const run = (choices: typeof health) =>
+    taxProjection(confirmed(s, [], { health: choices, activities }), "year", now);
+  const all = run(health);
+  assert.equal(all.status, "estimate", all.issues.join());
+  // $190.75 divided across three equal trades. The active pair receives
+  // $127.17 and the inactive business receives the remaining $63.58.
+  assert.equal(all.totals?.halfSeDeductionCents, "19075");
+  assert.deepEqual(
+    all.healthInsurance?.trades.map((t) => t.halfSeCents),
+    ["6358", "6358", "6359"],
+  );
+  assert.equal(all.totals?.healthDeductionCents, "250925");
+  assert.equal(all.totals?.qbiCents, "0");
+  assert.equal(all.totals?.activeQbiCents, "0");
+  assert.equal(run([health[2]!, health[0]!]).totals?.activeQbiCents, "0");
+  assert.equal(run([health[2]!]).totals?.healthDeductionCents, "83641");
+  assert.equal(run([health[1]!]).totals?.activeQbiCents, "167283");
+});
+
+test("changing a Marketplace policy to private coverage cannot hide unreconciled amounts", () => {
+  const s = activity(fixture(), "business", "9400000");
+  const changed = { ...marketplace, kind: "individual" as const };
+  const base = planned(s, [], { coverage: [changed], additions: "0" });
+  for (const patch of [{}, healthReview]) {
+    const blocked = taxProjection(confirmed(base, [], patch), "year", now);
+    assert.match(blocked.issues.join(), /Marketplace amounts on a different coverage type/);
+    assert.equal(blocked.totals, null);
+    assert.equal(blocked.healthInsurance, null);
+    assert.doesNotMatch(JSON.stringify(blocked), /Private plan alias/);
+  }
+  const restored = planned(base, [], { coverage: [marketplace], additions: "0" });
+  const market = taxProjection(confirmed(restored, ["ptc-eligible-1"], healthReview), "year", now);
+  assert.equal(market.totals?.excessAdvanceCents, "390000");
+  const corrected = planned(base, [], {
+    coverage: [{ ...changed, premium: "", advance: "", benchmark: "", allowed: "" }],
+  });
+  const privatePlan = taxProjection(confirmed(corrected, [], healthReview), "year", now);
+  assert.equal(privatePlan.totals?.healthDeductionCents, "102000");
+  assert.equal(privatePlan.totals?.excessAdvanceCents, "0");
+});

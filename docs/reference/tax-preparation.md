@@ -93,6 +93,12 @@ Exclude existing entries before changing between property and beneficiary
 reporting. Review the retained history for duplicate activities. The title
 and mortgage alone do not determine who reports income or can deduct a loss.
 
+Changing the reporting member clears the statement selection and any owner
+split in the editor. Confirm the statement and enter the new reporter's share.
+When you reopen the projection after editing a rental or its tax entries,
+review participation and enter fresh allowed income and QBI for that rental.
+The prior worksheet notes and saved review history stay available.
+
 ## Workpapers and source allocation
 
 **Add income or expense** opens a tax preparation entry. **What should I enter?**
@@ -394,7 +400,7 @@ zero. The app does not determine rental loss allowances, depreciation or QBI
 eligibility. Before-limit workpaper net remains visible separately in the source
 snapshot. Rentals with personal use/services or negative QBI need separate review.
 
-The versioned `US-MO-2026.5` engine calculates ordinary federal rates, member-specific
+The versioned `US-MO-2026.6` engine calculates ordinary federal rates, member-specific
 SE and half-SE adjustments, bounded QBI including the 2026 active-business minimum,
 Missouri business subtraction, Missouri's federal-income-tax deduction and spouse
 allocation. It subtracts reviewed annual W-2 income-tax withholding and reviewed
@@ -486,6 +492,9 @@ can raise Missouri tax. The nonrefundable credit cannot pay SE tax.
    premium. Split periods at changes in amounts, business coverage or
    eligibility. Enter the monthly payment after assistance. For Marketplace
    policies, confirm the payment plus advance equals the enrollment premium.
+   Resolve duplicate policies on linked household members and dependents.
+   If you changed the coverage type, review any remaining Marketplace amounts
+   before estimating annual tax.
    Record employer offers separately, even if declined.
 2. In **Tax preparation → Businesses & rentals**, complete each Schedule C
    activity. In the projection review, choose the business that established
@@ -499,8 +508,10 @@ can raise Missouri tax. The nonrefundable credit cannot pay SE tax.
    determination cannot override this rule. Split periods for partial changes
    and resolve unknown subsidies in the planner.
 4. Review **Form 7206** results. Each business has one limit based on its
-   profit after its share of the owner's half-SE adjustment. The deduction
-   reduces AGI and attributable QBI. Leave Schedule C profit intact. The
+   profit after its share of the owner's half-SE adjustment. Tillpool rounds
+   the cumulative share of all the owner's trades, active trades first, so
+   the shares add up to the owner's adjustment. The deduction reduces AGI and
+   attributable QBI. Leave Schedule C profit intact. The
    projection recalculates Marketplace credit with the deduction and uses
    the IRS alternative method if exact iteration cycles or reaches its limit.
    Confirm any remaining eligible Missouri premiums separately after federal

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { canonical } from "../src/shared/validation.js";
 import { test } from "node:test";
 import {
   applyCommand,
@@ -9,7 +10,13 @@ import {
 } from "../src/shared/domain.js";
 import { encryptBackup, decryptBackup } from "../src/shared/backup.js";
 import { attentionItems, financialCalendar, calendarIcs } from "../src/shared/attention.js";
-import { blankPlan, newCoverage, newDependent, currentPlan } from "../src/shared/household-plan.js";
+import {
+  blankPlan,
+  newCoverage,
+  newDependent,
+  currentPlan,
+  coverageCalendar,
+} from "../src/shared/household-plan.js";
 import {
   newSupportPlan,
   newAward,
@@ -394,4 +401,57 @@ test("a matching base amount raises a review without silently omitting either ev
     { date: "2026-02-05", name: "Estimate", existing: "Power", amount: 13500n },
   ]);
   assert.equal(r.available, 36000n);
+});
+
+test("overlapping aliases with a linked person suppress cash totals and forecast links while existing records replay", async () => {
+  const annual = blankPlan(2026);
+  const person = { ...newDependent("dependent"), member: "person-1", name: "Participant" };
+  annual.people = [person];
+  const row = {
+    ...newCoverage("original"),
+    status: "enrolled" as const,
+    kind: "individual" as const,
+    label: "Private",
+    paid: "10",
+    person: person.key,
+    through: "2",
+  };
+  annual.coverage = [
+    row,
+    { ...row, key: "different", label: "Dental", person: person.member, from: "2", through: "3" },
+  ];
+  const initialPlan = command(initial(), "finance-change", {
+    kind: "household-plan",
+    value: annual,
+  });
+  const p = plan();
+  p.premiums = annual.coverage.map((c) => ({
+    key: c.key,
+    policy: c.key,
+    year: 2026,
+    version: currentPlan(initialPlan, 2026)!.version,
+    day: "10",
+  }));
+  assert.equal(projectSupport(initialPlan, p).impact, -3000n);
+  const previous = save(initialPlan, p);
+  // Reproduce a pre-fix forecast with the same linked policy under both references.
+  const old = structuredClone(previous);
+  (old.financeEvents[0]!.value.coverage as typeof annual.coverage)[1]!.label = "Private";
+  const event = old.financeEvents[0]!;
+  old.operations.find((o) => o.id === event.id)!.fingerprint = canonical({
+    type: "finance-change",
+    payload: { kind: event.type, value: event.value },
+  });
+  const recovered = await decryptBackup(
+    await encryptBackup(old, "older premium records"),
+    "older premium records",
+  );
+  const calendar = coverageCalendar(currentPlan(recovered, 2026)!.plan);
+  assert.equal(calendar[0]!.paid, 1000n);
+  assert.equal(calendar[1]!.paid, null);
+  assert.equal(calendar[2]!.paid, 1000n);
+  const next = { ...p, beforeVersion: savedSupport(recovered)!.version };
+  assert.throws(() => projectSupport(recovered, next), /linked premium changed/);
+  assert.throws(() => save(recovered, next), /linked premium changed/);
+  assert.equal(projectSupport(recovered, { ...next, premiums: [] }).impact, 0n);
 });

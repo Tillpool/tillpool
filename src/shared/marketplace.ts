@@ -1,4 +1,9 @@
-import { amount, householdEstimate, type HouseholdPlan } from "./household-plan.js";
+import {
+  amount,
+  householdEstimate,
+  retainedMarketplaceAmounts,
+  type HouseholdPlan,
+} from "./household-plan.js";
 import { decimal } from "./money.js";
 import { positive, ratio } from "./tax-projection-rules.js";
 
@@ -36,6 +41,10 @@ export function marketplaceReconciliation(
 ) {
   const issues: string[] = [];
   const periods = marketplacePeriods(plan);
+  if (plan.coverage.some(retainedMarketplaceAmounts))
+    issues.push(
+      "Review Marketplace amounts on a different coverage type. Restore Marketplace coverage or clear unrelated amounts in Household planner.",
+    );
   if (
     plan.coverage.some(
       (c) => c.kind === "marketplace" && (c.status === "unknown" || c.status === "pending"),

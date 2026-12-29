@@ -82,6 +82,30 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         const control = (name) => panel.getByLabel(name, { exact: true });
         const click = (name) => panel.getByRole("button", { name, exact: true }).click();
         const tab = (name) => panel.getByRole("link", { name, exact: true }).click();
+        const refresh = () => page.getByRole("button", { name: "Refresh records" }).click();
+        async function loseReply(button, after) {
+          // Hold the background revision poll at its last value so each ordering
+          // of refresh, retry and further edits is tested deterministically.
+          const poll = "**/api/secretary/status";
+          const status = await context.request.get(base + "/api/secretary/status");
+          assert.equal(status.status(), 200);
+          await page.route(poll, (route) => route.fulfill({ response: status }));
+          try {
+            await page.route(
+              "**/api/command",
+              async (route) => {
+                assert.equal((await route.fetch()).status(), 200);
+                await route.abort();
+              },
+              { times: 1 },
+            );
+            await click(button);
+            await panel.getByText(/Could not save/).waitFor();
+            await after();
+          } finally {
+            await page.unroute(poll);
+          }
+        }
         const snapshot = async () =>
           local ? (await page.evaluate(localWorkspace)).state : (await store.load()).state;
         const screen = async (name) => {
@@ -135,6 +159,27 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("Income requires a return?").selectOption("no");
         await narrow();
         await screen("support");
+        await control("Workspace link").selectOption("person-1");
+        await tab("Coverage");
+        for (const label of ["Alex", "Sample"]) {
+          await click("+ Add coverage");
+          await control("Coverage label").first().fill("Private option");
+          await control("Coverage type").first().selectOption("individual");
+          await control("Enrollment").first().selectOption("enrolled");
+          await control("Applies to").first().selectOption({ label });
+          await control("Paid per month").first().fill("125.25");
+        }
+        const warning = panel
+          .getByRole("alert")
+          .filter({ hasText: "same person has overlapping periods" });
+        await warning.waitFor();
+        await narrow();
+        await control("Coverage label").first().fill("Separate dental policy");
+        await warning.waitFor({ state: "hidden" });
+        for (let i = 0; i < 2; i++)
+          await panel.getByRole("button", { name: "Remove coverage", exact: true }).first().click();
+        await tab("Dependents");
+        await control("Workspace link").selectOption("");
         await tab("Coverage");
         await click("+ Add coverage");
         await control("Coverage label").fill("Synthetic option");
@@ -174,6 +219,23 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("C · Advance credit").fill("160");
         await control("Reviewed allowed credit").fill("120");
         await control("Paid per month").first().fill("25.55");
+        await control("Coverage type").first().selectOption("individual");
+        const retained = panel.getByRole("alert").filter({ hasText: "Marketplace amounts remain" });
+        await retained.waitFor();
+        await panel.getByText(/Advance \$160.00 · Reviewed credit \$120.00/).waitFor();
+        await narrow();
+        await control("Coverage type").first().selectOption("marketplace");
+        assert.equal(await control("C · Advance credit").inputValue(), "160");
+        await control("Coverage type").first().selectOption("individual");
+        await click("Clear Marketplace amounts");
+        await retained.waitFor({ state: "hidden" });
+        assert.equal(await control("Paid per month").first().inputValue(), "25.55");
+        await control("Coverage type").first().selectOption("marketplace");
+        assert.equal(await control("C · Advance credit").inputValue(), "");
+        assert.equal(await control("Reviewed allowed credit").inputValue(), "");
+        await control("C · Advance credit").fill("160");
+        await control("Reviewed allowed credit").fill("120");
+        await page.setViewportSize({ width: 1280, height: 800 });
         await panel.locator(".hp-help").getByText("$120.00", { exact: true }).waitFor();
         const scenario = control("Credit scenario · Renewal · months 1–3");
         await scenario.selectOption("eligible");
@@ -261,7 +323,18 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await tab("Coverage");
         await control("Enrollment").selectOption("enrolled");
         await control("Paid per month").fill("20");
-        await click("Save plan");
+        if (local) await click("Save plan");
+        else {
+          await loseReply("Save plan", async () => {
+            await control("Paid per month").fill("35");
+            await refresh();
+            await panel.getByText(/A newer plan was saved/).waitFor();
+            assert.equal(await control("Paid per month").inputValue(), "35");
+            assert.ok(await panel.getByRole("button", { name: "Save plan" }).isDisabled());
+            await click("Discard draft");
+          });
+          assert.equal(await control("Paid per month").inputValue(), "20");
+        }
         await panel.getByText("Saved plan · 2026").waitFor();
         await page.setViewportSize({ width: 1280, height: 880 });
         await tab("Forecast care costs and benefits");
@@ -342,19 +415,8 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         assert.equal(csv.trim().split("\r\n").length, 13);
         assert.match(csv.trim().split("\r\n").at(-1), /,-338.00,/);
         assert.doesNotMatch(csv, /Sample|Synthetic|respite|262.00/);
-        if (!local) {
-          await page.route(
-            "**/api/command",
-            async (route) => {
-              assert.equal((await route.fetch()).status(), 200);
-              await route.abort();
-            },
-            { times: 1 },
-          );
-          await click("Save forecast");
-          await panel.getByText(/Could not save/).waitFor();
-        }
-        await click("Save forecast");
+        if (local) await click("Save forecast");
+        else await loseReply("Save forecast", refresh);
         await panel.getByText("Forecast saved", { exact: true }).waitFor();
         await page.reload();
         await ending("−$338.00");
@@ -366,7 +428,8 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await narrow();
         await control("Application status").selectOption("approved");
         await ending("$262.00");
-        await click("Save forecast");
+        if (local) await click("Save forecast");
+        else await loseReply("Save forecast", () => click("Save forecast"));
         await panel.getByText("Forecast saved", { exact: true }).waitFor();
         await page.goto(root + "?page=attention&from=2027-01-02");
         const row = page.locator(".attention-list li").filter({ hasText: "Review household plan" });

@@ -132,6 +132,13 @@ Editions .1 through .4 remain replayable and require fresh confirmations for
 an estimate. Older builds reject new records. Schema 15, FINREC03 and
 FINTAXPROJ01 identifiers remain unchanged. No existing records are rewritten.
 
+Edition `US-MO-2026.6` corrects per-business rounding and checks linked
+coverage and retained Marketplace amounts. It adds no record fields. Reviews
+through .5 replay with their original checks and need fresh confirmation
+before an estimate. Previously linked premiums remain recoverable if the
+same policy appears under both a member and a linked dependent. Live forecasts
+and new links require those conflicts to be resolved.
+
 Desktop document storage records `fileNames: "sha256"` in its private
 `document-storage.json` configuration. Physical filenames are hashes of the
 original case-sensitive IDs; public IDs, record schema 15 and FINREC03 remain

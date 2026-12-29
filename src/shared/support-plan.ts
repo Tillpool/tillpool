@@ -129,7 +129,7 @@ export function eligibleCost(kind: Change["kind"]) {
 function coveredPerson(plan: HouseholdPlan, person: string) {
   return plan.people.find((d) => d.key === person || (person && d.member === person))?.key ?? "";
 }
-export function premiumOptions(state: State) {
+export function premiumOptions(state: State, replay = false) {
   return planYears.flatMap((year) => {
     const current = currentPlan(state, year);
     if (!current) return [];
@@ -144,6 +144,9 @@ export function premiumOptions(state: State) {
         person: coveredPerson(current.plan, c.person),
         ready:
           c.paid !== "" &&
+          // Older saved links must still replay. A live forecast always
+          // requires resolution of duplicate person references.
+          (replay || !calendar.some((m) => m.duplicates.has(c))) &&
           !(c.kind === "marketplace" && calendar.some((m) => m.overlap && m.enrolled.includes(c))),
       }));
   });
@@ -181,8 +184,8 @@ export function validWindow(asOf: string, months: string) {
   return new Date(Date.UTC(year, month + Number(months), 0)).toISOString().slice(0, 10);
 }
 /** A copied premium must still have the same source, months, payer and cash amount. */
-export function premiumChanges(state: State, p: SupportPlan): Change[] {
-  const choices = premiumOptions(state);
+export function premiumChanges(state: State, p: SupportPlan, replay = false): Change[] {
+  const choices = premiumOptions(state, replay);
   const seen = new Set<string>();
   return p.premiums.map((link) => {
     shape(link, { key: "", year: 0, policy: "", version: "", day: "" });
@@ -215,7 +218,7 @@ export function premiumChanges(state: State, p: SupportPlan): Change[] {
     };
   });
 }
-export function validateSupport(state: State, p: SupportPlan) {
+export function validateSupport(state: State, p: SupportPlan, replay = false) {
   shape(p, newSupportPlan(""));
   check(p.id === "support-forecast", "Invalid support forecast ID.");
   check(
@@ -248,7 +251,7 @@ export function validateSupport(state: State, p: SupportPlan) {
     check(c.frequency !== "once" || c.end === "", "One-time costs have only one date.");
     positive(c.amount, "amount for each cash change");
   }
-  const allCosts = [...p.changes, ...premiumChanges(state, p)];
+  const allCosts = [...p.changes, ...premiumChanges(state, p, replay)];
   for (const a of p.awards) {
     shape(a, newAward(""));
     selection(a.program, programs);
@@ -287,8 +290,8 @@ export const module: FinanceModule = {
   entries: () => [],
   accounts: () => [],
   records: () => [],
-  validate(state, event) {
+  validate(state, event, context) {
     check(event.id !== event.value.id, "Use a separate forecast operation ID.");
-    validateSupport(state, event.value as unknown as SupportPlan);
+    validateSupport(state, event.value as unknown as SupportPlan, !!context);
   },
 };

@@ -19,14 +19,16 @@ elsewhere. Run one script at a time on a machine with limited memory. Several
 browsers competing for it can slow a page enough to exceed a step's timeout.
 
 `npm run build && node scripts/household-plan-browser-check.mjs` checks income
-methods, dependent support allocations, invalid inputs, coverage periods, annual
-employer rates, comparisons, summary privacy, archive and carry-forward. It runs
+methods, dependent support allocations, invalid inputs, coverage periods,
+linked-member duplicates, retained Marketplace amounts, annual employer
+rates, comparisons, summary privacy, archive and carry-forward. It runs
 in Chromium and Firefox in both editions at desktop and 320px widths, including
 history navigation, save and reload, with a failed-save retry in service mode.
 The same script exercises [Support forecast](support-forecast.md) through the
 planner link. It checks linked premiums, cost reductions, savings, delayed
 approval, keyboard chart controls, downloaded CSV contents, neutral review
-navigation and a lost commit response with a single saved revision.
+navigation and lost save responses. Service checks cover refresh, retry
+without a duplicate revision and changes made before the refresh.
 
 `npm run build && node scripts/usability-browser-check.mjs` checks workspace
 creation and explicit opening-date choices, compact saved-entry feedback after
@@ -346,8 +348,10 @@ $2,681 combined reduction after confirmation, narrow and wide layouts, reload,
 and omission of planner aliases and support amounts from the annual archive.
 
 The trust and health scenario changes a direct property to a grantor rental,
-rejects an invalid share, refreshes the changed workpaper and reviews the
-owner allocation. A declined subsidized offer excludes three months from
+rejects an invalid share and switches the reporting member. It checks the
+37.5% and 62.5% owner allocations in the annual archive. Correcting rent
+clears the affected income and QBI fields while retaining worksheet notes.
+A declined subsidized offer excludes three months from
 Form 7206. Nine months at $410 with no allowed premium credit give a $3,690
 deduction. The test checks the annual archive, repayment, privacy and reload,
 then adds a negative beneficiary K-1 item and checks that the projection

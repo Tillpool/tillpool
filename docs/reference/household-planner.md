@@ -10,6 +10,8 @@ for Missouri. Other state calculations are outside this release.
 including inactive inputs when you switch methods. Moving between planner tabs
 keeps a draft. Save or discard before changing year, leaving the page or
 reloading. An unsuccessful save preserves the draft for correction or retry.
+If the service saved the plan but the reply was lost, **Refresh records**
+recognizes the matching save. Later edits stay in the draft.
 If another editor saved a newer version, inspect the versions before discarding
 your draft and applying the changes again.
 
@@ -84,6 +86,17 @@ including the actual monthly premium paid. Split rows when amounts change. Use
 the same label, type and person for successive periods. For a shared policy,
 choose the household once. Expand **Coverage by month** to check for gaps and
 review enrolled premiums. The timeline shows only entered periods.
+
+The monthly check treats a dependent and their linked workspace member as
+one person. Overlapping enrollments with the same type and label pause the
+affected totals, forecast links and deduction calculations. Remove the
+duplicate, split the dates or use distinct labels for separate policies.
+
+When changing a Marketplace policy to another type, check any retained
+enrollment premium, benchmark, advance and reviewed credit. Restore the
+Marketplace type to edit them or choose **Clear Marketplace amounts** if
+they do not apply. Check the monthly payment separately. Clearing these
+amounts keeps the payment. Unresolved amounts block annual tax estimates.
 
 - Employer rates use the lowest-cost minimum-value employee-only and whole-family
   options. Select the payroll frequency. Annual comparisons use 12, 24, 26, 52 or

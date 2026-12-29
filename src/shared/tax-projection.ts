@@ -306,6 +306,7 @@ export const module: FinanceModule = {
         "US-MO-2026.2",
         "US-MO-2026.3",
         "US-MO-2026.4",
+        "US-MO-2026.5",
         PROJECTION_RULES.id,
       ].includes(v.ruleVersion),
       "Review the installed projection rules before saving.",
@@ -322,19 +323,19 @@ export const module: FinanceModule = {
         ? ([...(ctx.latestByKind.get("tax-activity")?.values() ?? [])] as unknown as TaxActivity[])
         : taxRows(state, "tax-activity")
     ).filter((a) => a.yearId === v.yearId);
-    const current = v.ruleVersion === PROJECTION_RULES.id;
-    const creditsVersion = current || v.ruleVersion === "US-MO-2026.4";
+    const healthVersion = v.ruleVersion === PROJECTION_RULES.id || v.ruleVersion === "US-MO-2026.5";
+    const creditsVersion = healthVersion || v.ruleVersion === "US-MO-2026.4";
     const scope =
       creditsVersion || v.ruleVersion === "US-MO-2026.3"
         ? projectionHousehold(state, year, activities)
         : null;
     if (Object.hasOwn(v, "health")) {
-      check(current, "Use current projection rules for self-employed health coverage.");
+      check(healthVersion, "Use current projection rules for self-employed health coverage.");
       validateHealth(v.health!, scope!.plan, activities);
     }
     const checks = (scope?.checks ?? PROJECTION_CHECKS).filter(
       (c) =>
-        current ||
+        healthVersion ||
         (!["trust-reporting", "health-scope"].includes(c.id) &&
           (creditsVersion || c.id !== "marketplace-scope")),
     );

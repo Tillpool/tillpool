@@ -275,47 +275,59 @@ async function checkAnnualCredits(page, panel, engine, mode) {
   assert.equal(await field("Qualified premiums · Alex (USD)").inputValue(), "1020.00");
 }
 
-for (const kind of ["business", "rental"]) {
-  post("tax-activity", {
-    id: kind,
-    beforeVersion: null,
-    yearId: "year",
-    kind,
-    name: kind === "business" ? "Studio projection" : "Oak rental",
-    personId: "person-1",
-    bookId: kind === "business" ? "business-a" : "",
-    classification: kind === "business" ? "sole-proprietor" : "direct-property",
-    location: "Missouri",
-    ownership: "Individual 100%",
-    availableDate: "2026-01-01",
-    rentalDays: 365,
-    personalDays: 0,
-    priorDepreciationCents: "0",
-    suspendedLossCents: "0",
-    archived: false,
-    notes: "Reviewed activity",
-    sourceItemId: "",
-  });
-  const value = {
-    id: `line-${kind}`,
-    beforeVersion: null,
-    activityId: kind,
-    contextVersion: "",
-    line: kind === "business" ? "receipts" : "rent",
-    amountCents: kind === "business" ? "10000000" : "1200000",
-    transactionId: "",
-    sourceBookId: "",
-    sourceFingerprint: "",
-    status: "reviewed",
-    sourceItemId: "",
-    notes: "Synthetic annual summary",
-  };
-  post("tax-workpaper", { ...value, contextVersion: taxContextVersion(state, value) });
+function addActivities() {
+  for (const kind of ["business", "rental"]) {
+    post("tax-activity", {
+      id: kind,
+      beforeVersion: null,
+      yearId: "year",
+      kind,
+      name: kind === "business" ? "Studio projection" : "Oak rental",
+      personId: "person-1",
+      bookId: kind === "business" ? "business-a" : "",
+      classification: kind === "business" ? "sole-proprietor" : "direct-property",
+      location: "Missouri",
+      ownership: "Individual 100%",
+      availableDate: "2026-01-01",
+      rentalDays: 365,
+      personalDays: 0,
+      priorDepreciationCents: "0",
+      suspendedLossCents: "0",
+      archived: false,
+      notes: "Reviewed activity",
+      sourceItemId: "",
+    });
+    const value = {
+      id: `line-${kind}`,
+      beforeVersion: null,
+      activityId: kind,
+      contextVersion: "",
+      line: kind === "business" ? "receipts" : "rent",
+      amountCents: kind === "business" ? "10000000" : "1200000",
+      transactionId: "",
+      sourceBookId: "",
+      sourceFingerprint: "",
+      status: "reviewed",
+      sourceItemId: "",
+      notes: "Synthetic annual summary",
+    };
+    post("tax-workpaper", { ...value, contextVersion: taxContextVersion(state, value) });
+  }
 }
+addActivities();
 const regularCase = state;
+state = originalYear;
+const profile = state.financeEvents.find((e) => e.type === "tax-year");
+post("tax-year", {
+  ...profile.value,
+  beforeVersion: profile.id,
+  filingStatus: "joint",
+  personIds: ["person-1", "person-2"],
+});
+addActivities();
 post("household-plan", {
   ...blankPlan(2026),
-  filers: "1",
+  filers: "2",
   additions: "0",
   coverage: [
     {
@@ -364,7 +376,13 @@ async function checkDeductions(page, panel, engine, mode) {
   await field("Reporting member’s share (%)").fill("150");
   await click("Save activity");
   await page.getByRole("alert").filter({ hasText: "grantor share" }).waitFor();
-  await field("Reporting member’s share (%)").fill("100");
+  await field("Reporting member’s share (%)").fill("37.5");
+  await field("Reporting household member").selectOption("person-2");
+  assert.equal(await field("Reporting member’s share (%)").inputValue(), "");
+  assert.equal(await field("Trust statement reviewed").inputValue(), "unknown");
+  await field("Trust statement reviewed").selectOption("owner");
+  await field("Reporting member’s share (%)").fill("37.5");
+  await page.getByText(/Alex reports the remaining 62.50%/).waitFor();
   await page.setViewportSize({ width: 320, height: 800 });
   await narrow();
   await page.setViewportSize({ width: 320, height: 1300 });
@@ -414,7 +432,13 @@ async function checkDeductions(page, panel, engine, mode) {
   await click("Download annual tax archive");
   const files = readTar(await downloadBytes(await pending));
   const result = JSON.parse(files.get("projection.json"));
-  assert.equal(result.trustAllocations[0].allowedRentalCents, "1200000");
+  assert.deepEqual(
+    result.trustAllocations.map((r) => [r.personId, r.allowedRentalCents]),
+    [
+      ["person-2", "450000"],
+      ["person-1", "750000"],
+    ],
+  );
   assert.equal(result.healthInsurance.trades[0].deductionCents, "369000");
   assert.equal(result.marketplace.repaymentCents, "120000");
   for (const text of files.values())
@@ -426,6 +450,26 @@ async function checkDeductions(page, panel, engine, mode) {
   assert.equal(await field("Business for health period 1").inputValue(), "business");
   assert.equal(await field("Other subsidized offers · period 1").inputValue(), "none");
   assert.equal(await panel.locator(".tax-projection-checks input:checked").count(), 0);
+  const rent = "Allowed rental income or loss · Oak rental (USD)";
+  assert.equal(await field(rent).inputValue(), "12000.00");
+  await click("Cancel projection review");
+  await page.locator(".tax-activities button").filter({ hasText: "Oak rental" }).click();
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Rent received" })
+    .getByRole("button", { name: "Edit", exact: true })
+    .click();
+  await field("Amount to include (USD)").fill("13850");
+  await click("Save tax entry");
+  await click("Review projection inputs");
+  await panel.getByText(/This rental changed since the last review/).waitFor();
+  await panel.getByText(/Previous business assignments were cleared/).waitFor();
+  assert.equal(await field(rent).inputValue(), "");
+  assert.equal(await field("Eligible rental QBI · Oak rental (USD)").inputValue(), "");
+  assert.equal(
+    await field("Treatment and source worksheet · Oak rental").inputValue(),
+    "Reviewed full-year activity",
+  );
   await click("Cancel projection review");
   await click("Add rental property");
   await field("Property name").fill("Synthetic beneficiary item");

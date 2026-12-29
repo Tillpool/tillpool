@@ -1,13 +1,14 @@
 import { fragmentRoutes, routeLocation } from "./route-location.js";
 import type { DateRange, State } from "./domain.js";
 import { inRange, validateRange } from "./domain.js";
+import { formatCsv, type CsvCell } from "./csv-format.js";
 import { decimal, parseMoney } from "./money.js";
 import { ownershipAt, percentage, portfolioData } from "./portfolio.js";
 import { exportCsv } from "./exports.js";
 import { summaryCsv } from "./reports.js";
 import { transactionRecords, transactionsCsv } from "./transactions.js";
 import { intakeTransactionIds, workspaceData } from "./workspace.js";
-import { mediaRecord } from "./media.js";
+import type { MediaRecord } from "./media.js";
 import { reconciliationCoverage } from "./reconciliation.js";
 import {
   importDecisions,
@@ -16,7 +17,8 @@ import {
   rowStatus,
   type SourceIdIndex,
 } from "./imports.js";
-import { check, integer } from "./validation.js";
+import { tarHeader } from "./tar.js";
+import { check, integer, utf8Bytes, voidedSet } from "./validation.js";
 import { businessFinanceData, businessLoanOutstanding } from "./business-loans.js";
 
 export {
@@ -31,8 +33,6 @@ export {
   type BusinessLoanAdvance,
   type BusinessLoanRepayment,
 } from "./business-loans.js";
-
-const active = (state: State, target: string) => !state.voids.some((v) => v.targetId === target);
 
 export interface OwnershipAllocation {
   entryId: string;
@@ -171,6 +171,8 @@ export interface OwnerStatement {
 export function ownerStatements(state: State, range: DateRange = {}): OwnerStatement[] {
   validateRange(range);
   const data = portfolioData(state),
+    voided = voidedSet(state),
+    ownersById = new Map(data.owners.map((o) => [o.id, o])),
     pairs = new Map<string, { bookId: string; ownerId: string }>();
   for (const o of data.ownership)
     for (const s of o.shares)
@@ -183,7 +185,7 @@ export function ownerStatements(state: State, range: DateRange = {}): OwnerState
       (m) =>
         m.bookId === bookId &&
         m.ownerId === ownerId &&
-        active(state, m.id) &&
+        !voided.has(m.id) &&
         (!range.through || m.date <= range.through),
     );
     const sum = (kind: (typeof movements)[number]["kind"], before = false) =>
@@ -199,7 +201,7 @@ export function ownerStatements(state: State, range: DateRange = {}): OwnerState
     return {
       bookId,
       ownerId,
-      personId: data.owners.find((o) => o.id === ownerId)?.personId ?? "",
+      personId: ownersById.get(ownerId)?.personId ?? "",
       contributionCents: sum("contribution").toString(),
       drawCents: sum("distribution").toString(),
       loanInCents: sum("loan-in").toString(),
@@ -220,42 +222,8 @@ export function ownerStatements(state: State, range: DateRange = {}): OwnerState
 }
 
 /** Text cells are formula-safe. Only internally formatted amounts are numeric cells. */
-type CsvCell = string | { amount: string };
-function csv(rows: CsvCell[][]) {
-  const lines = new Array<string>(rows.length);
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r]!;
-    let line = "";
-    for (let c = 0; c < row.length; c++) {
-      const cell = row[c]!;
-      let value: string;
-      if (typeof cell === "string") {
-        if (cell.length > 0) {
-          const ch = cell.charCodeAt(0);
-          if (
-            ch === 61 ||
-            ch === 43 ||
-            ch === 64 ||
-            ch === 45 ||
-            ch === 9 ||
-            ch === 10 ||
-            ch === 13
-          )
-            value = `'${cell}`;
-          else if (ch <= 32 || ch >= 127) value = /^[\s]*[=+@-]/.test(cell) ? `'${cell}` : cell;
-          else value = cell;
-        } else value = cell;
-      } else {
-        value = decimal(cell.amount);
-      }
-      if (value.includes('"')) value = value.replaceAll('"', '""');
-      line += (c === 0 ? '"' : ',"') + value + '"';
-    }
-    lines[r] = line;
-  }
-  return `${lines.join("\r\n")}\r\n`;
-}
-const usd = (amount: string): CsvCell => ({ amount });
+const csv = formatCsv;
+const usd = (amount: string): CsvCell => ({ number: decimal(amount) });
 export interface EvidenceRow {
   recordId: string;
   sourceId: string;
@@ -285,7 +253,7 @@ function evidenceManifest(
 ): EvidenceRow[] {
   const rows: EvidenceRow[] = [],
     inboxById = new Map(workspaceData(state).inbox.map((i) => [i.id, i])),
-    mediaByDocId = new Map<string, ReturnType<typeof mediaRecord>>(),
+    mediaByDocId = new Map<string, MediaRecord>(),
     receiptsById = new Map(state.receipts.map((r) => [r.id, r])),
     accountsById = new Map(state.accounts.map((a) => [a.id, a]));
   for (const c of state.workspaceChanges)
@@ -331,9 +299,7 @@ function evidenceManifest(
           const key = `${source.id}/${recordId}/${document?.id ?? ""}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          const media = document
-              ? (mediaByDocId.get(document.id) ?? mediaRecord(state, document.id))
-              : undefined,
+          const media = document ? mediaByDocId.get(document.id) : undefined,
             effective = media?.replacement ?? document;
           const status = media?.deletedAt
             ? "original deleted"
@@ -461,42 +427,13 @@ export interface ArchiveFile {
 }
 /** Deterministic POSIX ustar, regular UTF-8 files, zero timestamps, and two terminating blocks. */
 export function tarArchive(files: readonly ArchiveFile[]): Uint8Array<ArrayBuffer> {
-  const encoder = new TextEncoder(),
-    parts: Uint8Array[] = [],
+  const parts: Uint8Array[] = [],
     names = new Set<string>();
   for (const file of files) {
-    check(
-      /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$/.test(file.name) &&
-        !file.name.split("/").some((s) => s === ".." || s === "") &&
-        !names.has(file.name),
-      "Invalid or duplicate archive filename.",
-    );
+    check(!names.has(file.name), "Invalid or duplicate archive filename.");
     names.add(file.name);
-    const bytes = encoder.encode(file.content),
-      header = new Uint8Array(512);
-    const put = (offset: number, value: string) => header.set(encoder.encode(value), offset);
-    const octal = (value: number, width: number) => {
-      const s = value.toString(8);
-      check(s.length < width, "Archive member is too large.");
-      return s.padStart(width - 1, "0") + "\0";
-    };
-    put(0, file.name);
-    put(100, "0000644\0");
-    put(108, "0000000\0");
-    put(116, "0000000\0");
-    put(124, octal(bytes.length, 12));
-    put(136, "00000000000\0");
-    put(148, "        ");
-    put(156, "0");
-    put(257, "ustar\0");
-    put(263, "00");
-    put(
-      148,
-      header
-        .reduce((n, b) => n + b, 0)
-        .toString(8)
-        .padStart(6, "0") + "\0 ",
-    );
+    const bytes = utf8Bytes(file.content);
+    const header = tarHeader(file.name, bytes.length, "0000644");
     parts.push(header, bytes, new Uint8Array((512 - (bytes.length % 512)) % 512));
   }
   parts.push(new Uint8Array(1024));
@@ -750,7 +687,7 @@ export async function buildYearEndPackage(
           m.accountId,
           m.householdAccountId,
           m.memo,
-          active(state, m.id) ? "active" : "voided",
+          canceled.has(m.id) ? "voided" : "active",
         ]),
     ]),
   );

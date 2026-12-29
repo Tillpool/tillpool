@@ -10,8 +10,9 @@ import {
   taxLine,
 } from "./tax-finance.js";
 import { taxHandoffText, taxPayrollEvidence } from "./tax-handoff.js";
+import { csvCell } from "./csv-format.js";
 import { decimal } from "./money.js";
-import { check, timestamp } from "./validation.js";
+import { bytesToHex, check, timestamp, utf8Bytes } from "./validation.js";
 
 export const FILING_GUIDES_REVIEWED = "2026-10-30";
 export const FILING_GUIDE_SOURCES = [
@@ -113,13 +114,7 @@ function categoryTotals(snapshot: ReturnType<typeof taxPreparationSnapshot>): st
   return (
     rows
       .map((row, i) =>
-        row
-          .map((cell, j) => {
-            const value =
-              i > 0 && j === 7 ? cell : /^[\s]*[=+@-]|^[\t\r\n]/.test(cell) ? `'${cell}` : cell;
-            return `"${value.replaceAll('"', '""')}"`;
-          })
-          .join(","),
+        row.map((cell, j) => csvCell(i > 0 && j === 7 ? { number: cell } : cell)).join(","),
       )
       .join("\r\n") + "\r\n"
   );
@@ -210,12 +205,12 @@ export async function buildTaxHandoffPackage(state: State, yearId: string, creat
   ];
   const manifests = await Promise.all(
     files.map(async (file) => {
-      const bytes = new TextEncoder().encode(file.content);
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      const bytes = utf8Bytes(file.content);
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
       return {
         name: file.name,
         bytes: bytes.length,
-        sha256: [...digest].map((b) => b.toString(16).padStart(2, "0")).join(""),
+        sha256: bytesToHex(digest),
       };
     }),
   );

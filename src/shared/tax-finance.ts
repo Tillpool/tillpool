@@ -19,6 +19,7 @@ import {
   text,
   validDate,
 } from "./validation.js";
+import { formatCsv, type CsvCell } from "./csv-format.js";
 import { decimal } from "./money.js";
 import { TAX_REFERENCES, TAX_REFERENCE_REVIEWED } from "./tax-references.js";
 
@@ -795,10 +796,13 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
         new Set(v.personIds).size === v.personIds.length,
       "Choose one or two distinct people for this preparation profile.",
     );
+    const plan = ctx
+      ? (ctx.latestByKind.get("household-plan")?.get(`household-plan.${v.year}`) as
+          | { people: { archived: boolean; member: string }[] }
+          | undefined)
+      : currentPlan(state, v.year)?.plan;
     check(
-      !currentPlan(state, v.year)?.plan.people.some(
-        (d) => !d.archived && d.member && v.personIds.includes(d.member),
-      ),
+      !plan?.people.some((d) => !d.archived && d.member && v.personIds.includes(d.member)),
       "Remove the dependent link before adding this filer.",
     );
     const people = ctx ? ctx.getWorkspaceData().people : workspaceData(state).people;
@@ -966,7 +970,31 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
           );
       }
     }
-    if (!w.transactionId || w.status === "excluded") return;
+    if (!w.transactionId || w.status === "excluded") {
+      if (ctx) {
+        const allocMap = ctx.moduleData.get("tax-workpaper-used") as
+          | Map<string, bigint>
+          | undefined;
+        const priorWorkpaper = before as TaxWorkpaper | undefined;
+        if (
+          allocMap &&
+          priorWorkpaper &&
+          priorWorkpaper.status !== "excluded" &&
+          priorWorkpaper.transactionId
+        ) {
+          const priorAct = activitiesMap?.get(priorWorkpaper.activityId);
+          const priorLine = taxLine(priorWorkpaper.line);
+          if (priorAct && priorLine) {
+            const oldKey = `${priorAct.yearId}:${priorWorkpaper.transactionId}:${priorWorkpaper.sourceBookId}:${priorLine.group}`;
+            allocMap.set(
+              oldKey,
+              (allocMap.get(oldKey) ?? 0n) - abs(BigInt(priorWorkpaper.amountCents)),
+            );
+          }
+        }
+      }
+      return;
+    }
     const year = yearsMap
       ? yearsMap.get(activity.yearId)!
       : taxRows(state, "tax-year").find((y) => y.id === activity.yearId)!;
@@ -994,27 +1022,62 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
       capacity !== 0n && (amount === 0n || capacity > 0n === amount > 0n),
       "Use an amount with the same direction as the source's income or expense.",
     );
-    const workpapersIter = existingMap
-      ? (existingMap.values() as Iterable<TaxWorkpaper>)
-      : taxRows(state, "tax-workpaper");
-    const actLookup =
-      activitiesMap ?? new Map(taxRows(state, "tax-activity").map((a) => [a.id, a]));
     let used = 0n;
-    for (const other of workpapersIter) {
-      if (
-        other.id !== w.id &&
-        other.status !== "excluded" &&
-        other.transactionId === w.transactionId &&
-        other.sourceBookId === w.sourceBookId &&
-        taxLine(other.line)?.group === line.group &&
-        actLookup.get(other.activityId)?.yearId === activity.yearId
-      )
-        used += abs(BigInt(other.amountCents));
+    if (ctx) {
+      let allocMap = ctx.moduleData.get("tax-workpaper-used") as Map<string, bigint> | undefined;
+      if (!allocMap) {
+        allocMap = new Map();
+        ctx.moduleData.set("tax-workpaper-used", allocMap);
+      }
+      const key = `${activity.yearId}:${w.transactionId}:${w.sourceBookId}:${line.group}`;
+      used = allocMap.get(key) ?? 0n;
+      const priorWorkpaper = before as TaxWorkpaper | undefined;
+      if (priorWorkpaper && priorWorkpaper.status !== "excluded" && priorWorkpaper.transactionId) {
+        const priorAct = activitiesMap?.get(priorWorkpaper.activityId);
+        const priorLine = taxLine(priorWorkpaper.line);
+        if (priorAct && priorLine) {
+          const oldKey = `${priorAct.yearId}:${priorWorkpaper.transactionId}:${priorWorkpaper.sourceBookId}:${priorLine.group}`;
+          if (oldKey === key) used -= abs(BigInt(priorWorkpaper.amountCents));
+        }
+      }
+      check(
+        used + abs(amount) <= abs(capacity),
+        "This source amount is already allocated. Reduce another workpaper line or use the remaining amount.",
+      );
+      if (priorWorkpaper && priorWorkpaper.status !== "excluded" && priorWorkpaper.transactionId) {
+        const priorAct = activitiesMap?.get(priorWorkpaper.activityId);
+        const priorLine = taxLine(priorWorkpaper.line);
+        if (priorAct && priorLine) {
+          const oldKey = `${priorAct.yearId}:${priorWorkpaper.transactionId}:${priorWorkpaper.sourceBookId}:${priorLine.group}`;
+          allocMap.set(
+            oldKey,
+            (allocMap.get(oldKey) ?? 0n) - abs(BigInt(priorWorkpaper.amountCents)),
+          );
+        }
+      }
+      allocMap.set(key, (allocMap.get(key) ?? 0n) + abs(amount));
+    } else {
+      const workpapersIter = existingMap
+        ? (existingMap.values() as Iterable<TaxWorkpaper>)
+        : taxRows(state, "tax-workpaper");
+      const actLookup =
+        activitiesMap ?? new Map(taxRows(state, "tax-activity").map((a) => [a.id, a]));
+      for (const other of workpapersIter) {
+        if (
+          other.id !== w.id &&
+          other.status !== "excluded" &&
+          other.transactionId === w.transactionId &&
+          other.sourceBookId === w.sourceBookId &&
+          taxLine(other.line)?.group === line.group &&
+          actLookup.get(other.activityId)?.yearId === activity.yearId
+        )
+          used += abs(BigInt(other.amountCents));
+      }
+      check(
+        used + abs(amount) <= abs(capacity),
+        "This source amount is already allocated. Reduce another workpaper line or use the remaining amount.",
+      );
     }
-    check(
-      used + abs(amount) <= abs(capacity),
-      "This source amount is already allocated. Reduce another workpaper line or use the remaining amount.",
-    );
   } else {
     const payment = v as TaxPayment,
       year = yearsMap
@@ -1036,7 +1099,16 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
       !priorPay || priorPay.yearId === payment.yearId,
       "Keep the original tax year; exclude and replace a mistaken payment.",
     );
-    if (!payment.transactionId || payment.status === "excluded") return;
+    if (!payment.transactionId || payment.status === "excluded") {
+      if (ctx) {
+        const allocMap = ctx.moduleData.get("tax-payment-used") as Map<string, bigint> | undefined;
+        if (allocMap && priorPay && priorPay.status !== "excluded" && priorPay.transactionId) {
+          const oldKey = `${priorPay.transactionId}:${priorPay.sourceBookId}`;
+          allocMap.set(oldKey, (allocMap.get(oldKey) ?? 0n) - BigInt(priorPay.amountCents));
+        }
+      }
+      return;
+    }
     check(
       source?.date === payment.date,
       "Use the linked bank transaction's date, or clear the link for a documented manual effective date.",
@@ -1058,23 +1130,46 @@ function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationCont
           }
         : { record: source },
     );
-    const paymentsIter = existingMap
-      ? (existingMap.values() as Iterable<TaxPayment>)
-      : taxRows(state, "tax-payment");
-    let used = 0n;
-    for (const other of paymentsIter) {
-      if (
-        other.id !== payment.id &&
-        other.status !== "excluded" &&
-        other.transactionId === payment.transactionId &&
-        other.sourceBookId === payment.sourceBookId
-      )
-        used += BigInt(other.amountCents);
+    if (ctx) {
+      let allocMap = ctx.moduleData.get("tax-payment-used") as Map<string, bigint> | undefined;
+      if (!allocMap) {
+        allocMap = new Map();
+        ctx.moduleData.set("tax-payment-used", allocMap);
+      }
+      const key = `${payment.transactionId}:${payment.sourceBookId}`;
+      let used = allocMap.get(key) ?? 0n;
+      if (priorPay && priorPay.status !== "excluded" && priorPay.transactionId) {
+        const oldKey = `${priorPay.transactionId}:${priorPay.sourceBookId}`;
+        if (oldKey === key) used -= BigInt(priorPay.amountCents);
+      }
+      check(
+        used + BigInt(payment.amountCents) <= capacity,
+        "Linked payments exceed this transaction's bank movement or use the wrong cash direction.",
+      );
+      if (priorPay && priorPay.status !== "excluded" && priorPay.transactionId) {
+        const oldKey = `${priorPay.transactionId}:${priorPay.sourceBookId}`;
+        allocMap.set(oldKey, (allocMap.get(oldKey) ?? 0n) - BigInt(priorPay.amountCents));
+      }
+      allocMap.set(key, (allocMap.get(key) ?? 0n) + BigInt(payment.amountCents));
+    } else {
+      const paymentsIter = existingMap
+        ? (existingMap.values() as Iterable<TaxPayment>)
+        : taxRows(state, "tax-payment");
+      let used = 0n;
+      for (const other of paymentsIter) {
+        if (
+          other.id !== payment.id &&
+          other.status !== "excluded" &&
+          other.transactionId === payment.transactionId &&
+          other.sourceBookId === payment.sourceBookId
+        )
+          used += BigInt(other.amountCents);
+      }
+      check(
+        used + BigInt(payment.amountCents) <= capacity,
+        "Linked payments exceed this transaction's bank movement or use the wrong cash direction.",
+      );
     }
-    check(
-      used + BigInt(payment.amountCents) <= capacity,
-      "Linked payments exceed this transaction's bank movement or use the wrong cash direction.",
-    );
   }
 }
 export function taxSourceStale(
@@ -1201,8 +1296,9 @@ function taxPreparationCore(
   yearId: string,
   createdAt: string,
   ctx?: FinanceValidationContext,
+  precomputedIndex?: TaxLookupIndex,
 ) {
-  const index = buildTaxIndex(state, ctx);
+  const index = precomputedIndex ?? buildTaxIndex(state, ctx);
   const year = index.latestRows.get("tax-year")?.get(yearId) as TaxYear | undefined;
   check(year, "Choose a tax year.");
   const activities = (
@@ -1300,8 +1396,13 @@ function taxPreparationCore(
 export function taxProjectionInputs(state: State, yearId: string, ctx?: FinanceValidationContext) {
   return taxPreparationCore(state, yearId, "", ctx);
 }
-export function taxPreparationSnapshot(state: State, yearId: string, createdAt: string) {
-  const { core, index } = taxPreparationCore(state, yearId, createdAt);
+export function taxPreparationSnapshot(
+  state: State,
+  yearId: string,
+  createdAt: string,
+  precomputedIndex?: TaxLookupIndex,
+) {
+  const { core, index } = taxPreparationCore(state, yearId, createdAt, undefined, precomputedIndex);
   return {
     format: "FINTAX01",
     revision: state.revision,
@@ -1338,8 +1439,11 @@ export function taxWorkpapersCsv(
       "Trust reporting and allocation",
     ],
   ];
+  const activitiesById = new Map(snapshot.activities.map((a) => [a.id, a]));
+  const peopleById = new Map(snapshot.people.map((p) => [p.id, p.name]));
+  const booksById = new Map(snapshot.books.map((b) => [b.id, b.name]));
   for (const w of snapshot.lines) {
-    const a = snapshot.activities.find((a) => a.id === w.activityId)!;
+    const a = activitiesById.get(w.activityId)!;
     rows.push([
       String(snapshot.year.year),
       a.name,
@@ -1353,20 +1457,20 @@ export function taxWorkpapersCsv(
       w.sourceItemId,
       w.notes,
       a.id,
-      snapshot.people.find((p) => p.id === a.personId)?.name ?? a.personId,
+      peopleById.get(a.personId) ?? a.personId,
       a.personId,
-      snapshot.books.find((b) => b.id === w.sourceBookId)?.name ?? w.sourceBookId,
+      booksById.get(w.sourceBookId) ?? w.sourceBookId,
       a.trust ? trustSummary(a.trust) : "",
     ]);
   }
-  return csv(rows);
+  return formatCsv(rows);
 }
 export function taxPaymentsCsv(
   state: State,
   yearId: string,
   snapshot = taxPreparationSnapshot(state, yearId, ""),
 ): string {
-  const rows: (string | { number: string })[][] = [
+  const rows: CsvCell[][] = [
     [
       "Tax year",
       "Payment / effective date",
@@ -1392,6 +1496,7 @@ export function taxPaymentsCsv(
     refund: "Refund received",
     credit: "Prior-year overpayment applied",
   };
+  const booksById = new Map(snapshot.books.map((b) => [b.id, b.name]));
   for (const p of snapshot.payments)
     rows.push([
       String(snapshot.year.year),
@@ -1405,19 +1510,19 @@ export function taxPaymentsCsv(
       p.confirmation,
       p.transactionId,
       p.sourceBookId,
-      snapshot.books.find((b) => b.id === p.sourceBookId)?.name ?? p.sourceBookId,
+      booksById.get(p.sourceBookId) ?? p.sourceBookId,
       p.sourceItemId,
       p.notes,
       p.id,
     ]);
-  return csv(rows);
+  return formatCsv(rows);
 }
 export function taxWagesCsv(
   state: State,
   yearId: string,
   s = taxPreparationSnapshot(state, yearId, ""),
 ): string {
-  const rows: (string | { number: string })[][] = [
+  const rows: CsvCell[][] = [
     [
       "Year",
       "Member",
@@ -1433,10 +1538,11 @@ export function taxWagesCsv(
       "Wage record ID",
     ],
   ];
+  const peopleById = new Map(s.people.map((p) => [p.id, p.name]));
   for (const w of s.wages)
     rows.push([
       String(s.year.year),
-      s.people.find((p) => p.id === w.personId)?.name ?? w.personId,
+      peopleById.get(w.personId) ?? w.personId,
       w.personId,
       w.employer,
       w.statementReference,
@@ -1448,26 +1554,7 @@ export function taxWagesCsv(
       w.notes,
       w.id,
     ]);
-  return csv(rows);
-}
-function csv(rows: (string | { number: string })[][]): string {
-  return (
-    rows
-      .map((row) =>
-        row
-          .map((cell) => {
-            const value =
-              typeof cell === "string"
-                ? /^[\s]*[=+@-]/.test(cell) || /^[\t\r\n]/.test(cell)
-                  ? `'${cell}`
-                  : cell
-                : cell.number;
-            return `"${value.replaceAll('"', '""')}"`;
-          })
-          .join(","),
-      )
-      .join("\r\n") + "\r\n"
-  );
+  return formatCsv(rows);
 }
 export const module: FinanceModule = {
   kinds: Object.keys(FIELDS),

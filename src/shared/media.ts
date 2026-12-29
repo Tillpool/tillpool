@@ -129,15 +129,19 @@ export function retainedMediaDocuments(state: State, entries = mediaEntries(stat
     .filter((d) => !purged.has(d.id) || replacements.has(d.id))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
-export function canDiscardMedia(state: State, id: string) {
-  const items = workspaceData(state).inbox.filter((i) => i.documents.some((d) => d.id === id));
+export function canDiscardMedia(
+  state: State,
+  id: string,
+  inbox = workspaceData(state).inbox,
+  voided?: ReadonlySet<string>,
+) {
+  const items = inbox.filter((i) => i.documents.some((d) => d.id === id));
+  const isVoided = voided
+    ? (targetId: string) => voided.has(targetId)
+    : (targetId: string) => state.voids.some((v) => v.targetId === targetId);
   return (
     items.length > 0 &&
-    items.every(
-      (i) =>
-        i.status === "trashed" &&
-        i.transactionIds.every((id) => state.voids.some((v) => v.targetId === id)),
-    )
+    items.every((i) => i.status === "trashed" && i.transactionIds.every(isVoided))
   );
 }
 export function mediaCanRetire(record: MediaRecord) {

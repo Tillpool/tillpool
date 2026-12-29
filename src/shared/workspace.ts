@@ -617,15 +617,18 @@ export function validateWorkspaceValue(
       );
       if (instructions.expenseAccountId !== undefined) {
         text(instructions.expenseAccountId, "Expense payment account", 100, true);
+        const expAccount = instructions.expenseAccountId
+          ? ctx
+            ? ctx.accountsById.get(instructions.expenseAccountId as string)
+            : state.accounts.find((a) => a.id === instructions.expenseAccountId)
+          : undefined;
         check(
           !instructions.expenseAccountId ||
             ((instructions.text as string).trim() &&
-              state.accounts.some(
-                (a) =>
-                  a.id === instructions.expenseAccountId &&
-                  (a.paymentType === "bank" || a.paymentType === "card") &&
-                  (a.bookId === "household" || a.bookId === (v.bookId || "household")),
-              )),
+              expAccount &&
+              (expAccount.paymentType === "bank" || expAccount.paymentType === "card") &&
+              (expAccount.bookId === "household" ||
+                expAccount.bookId === (v.bookId || "household"))),
           "Filing expenses requires written instructions and a payment account for this book.",
         );
       }
@@ -637,15 +640,17 @@ export function validateWorkspaceValue(
       );
       if (instructions.incomeAccountId !== undefined) {
         text(instructions.incomeAccountId, "Income destination account", 100, true);
+        const incAccount = instructions.incomeAccountId
+          ? ctx
+            ? ctx.accountsById.get(instructions.incomeAccountId as string)
+            : state.accounts.find((a) => a.id === instructions.incomeAccountId)
+          : undefined;
         check(
           !instructions.incomeAccountId ||
             ((instructions.text as string).trim() &&
-              state.accounts.some(
-                (a) =>
-                  a.id === instructions.incomeAccountId &&
-                  a.paymentType === "bank" &&
-                  a.bookId === (v.bookId || "household"),
-              )),
+              incAccount &&
+              incAccount.paymentType === "bank" &&
+              incAccount.bookId === (v.bookId || "household")),
           "Filing income requires written instructions and a bank account in this book.",
         );
       }

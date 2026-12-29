@@ -124,17 +124,15 @@ export function candidateEntries(
   canceled = new Set(state.voids.map((v) => v.targetId)),
   before = Infinity,
   entriesById = new Map(state.entries.map((e) => [e.id, e])),
+  pool?: ReturnType<typeof importMatchPool>,
 ): Entry[] {
   if (row.error) return [];
-  const { account, entries } = importMatchPool(
-    state,
-    batch,
-    decisions,
-    canceled,
-    before,
-    entriesById,
-  );
+  const { account, entries, byMovement } =
+    pool ?? importMatchPool(state, batch, decisions, canceled, before, entriesById);
+  const candidates = byMovement?.get(row.cents);
   const rowDay = dayNumber(row.date);
+  if (candidates)
+    return candidates.filter((entry) => Math.abs(dayNumber(entry.date) - rowDay) <= 7);
   return entries.filter(
     (entry) =>
       paymentMovement(account, entry).toString() === row.cents &&
@@ -165,17 +163,22 @@ export function importMatchPool(
         claimed.add(d.entryId);
     }
   }
-  return {
-    account,
-    entries: state.entries.filter(
-      (e) =>
-        movement(e) &&
-        !canceled.has(e.linkId) &&
-        !claimed.has(e.id) &&
-        (order.get(e.linkId) ?? Infinity) < before &&
-        e.postings.some((p) => p.accountId === account.id),
-    ),
-  };
+  const entries = state.entries.filter(
+    (e) =>
+      movement(e) &&
+      !canceled.has(e.linkId) &&
+      !claimed.has(e.id) &&
+      (order.get(e.linkId) ?? Infinity) < before &&
+      e.postings.some((p) => p.accountId === account.id),
+  );
+  const byMovement = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    const key = paymentMovement(account, entry).toString();
+    const list = byMovement.get(key);
+    if (list) list.push(entry);
+    else byMovement.set(key, [entry]);
+  }
+  return { account, entries, byMovement };
 }
 export type SourceIdIndex = Map<string, { batch: ImportBatch; row: CsvRow }[]>;
 export function importSourceIndex(state: State, accountId: string): SourceIdIndex {
@@ -326,8 +329,11 @@ export function reviewRow(
   row: CsvRow,
   a: ImportReviewAction,
   decisions: DecisionMap,
+  canceled?: Set<string>,
+  entriesById?: Map<string, Entry>,
+  sourceIndex?: SourceIdIndex,
 ): void {
-  const status = rowStatus(state, batch, row, decisions),
+  const status = rowStatus(state, batch, row, decisions, canceled, entriesById, sourceIndex),
     previous = decisions.get(rowKey(batch, row));
   if (a.action === "reopen") {
     check(previous && previous.action !== "reopen", "Choose a reviewed row to reopen.");
@@ -344,9 +350,15 @@ export function reviewRow(
     "This source ID is already linked. Review the original row instead of posting it twice.",
   );
   if (a.action === "match") {
-    const candidate = candidateEntries(state, batch, row, decisions).find(
-      (e) => e.id === a.entryId,
-    );
+    const candidate = candidateEntries(
+      state,
+      batch,
+      row,
+      decisions,
+      canceled,
+      Infinity,
+      entriesById,
+    ).find((e) => e.id === a.entryId);
     check(
       candidate,
       "Choose an unlinked active movement with this amount and a date within seven days.",
@@ -355,7 +367,7 @@ export function reviewRow(
       candidate.date <= row.date,
       `This movement is dated ${candidate.date}, after the statement row (${row.date}). Correct the record date or choose another movement before linking; the later date can prevent statement reconciliation.`,
     );
-  } else if (candidateEntries(state, batch, row, decisions).length)
+  } else if (candidateEntries(state, batch, row, decisions, canceled, Infinity, entriesById).length)
     check(
       a.additionalReason.trim().length > 0,
       "Possible existing movements need a reason before adding another record.",

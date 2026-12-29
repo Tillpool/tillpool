@@ -1,10 +1,5 @@
 import type { State } from "./domain.js";
-import {
-  planningMonth,
-  planningRows,
-  planningVersion,
-  type CategoryBudget,
-} from "./planning-finance.js";
+import { planningMonth, type CategoryBudget } from "./planning-finance.js";
 import { parseMoney } from "./money.js";
 import { check, id, object, text } from "./validation.js";
 
@@ -18,9 +13,16 @@ export interface SecretaryBudget {
 }
 export type SecretaryBudgetContext = (CategoryBudget & { version: string })[];
 export function secretaryBudgetContext(state: State, bookIds: string[]): SecretaryBudgetContext {
-  return planningRows(state, "category-budget")
-    .filter((b) => bookIds.includes(b.bookId))
-    .map((b) => ({ ...b, version: planningVersion(state, "category-budget", b.id)! }));
+  const bookSet = new Set(bookIds);
+  const byId = new Map<string, CategoryBudget & { version: string }>();
+  for (const e of state.financeEvents) {
+    if (e.type !== "category-budget") continue;
+    const budget = e.value as unknown as CategoryBudget;
+    byId.set(budget.id, { ...budget, version: e.id });
+  }
+  const result: SecretaryBudgetContext = [];
+  for (const budget of byId.values()) if (bookSet.has(budget.bookId)) result.push(budget);
+  return result;
 }
 export function validateSecretaryBudget(value: unknown): SecretaryBudget {
   const v = object(value),

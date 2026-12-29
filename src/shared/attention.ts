@@ -1,12 +1,12 @@
 import { savedSupport } from "./support-plan.js";
 import type { State } from "./domain.js";
-import { paymentAccounts, openingFor } from "./accounts.js";
+import { paymentAccounts } from "./accounts.js";
 import { unresolvedImportCounts } from "./imports.js";
 import { invoiceReview } from "./receivables.js";
 import { followingOccurrence, recurringSchedule } from "./planning-finance.js";
 import { activeReconciliations } from "./reconciliation.js";
-import { workspaceData } from "./workspace.js";
-import { check, validDate, timestamp } from "./validation.js";
+import { workspaceData, type WorkspaceData } from "./workspace.js";
+import { bytesToHex, check, validDate, timestamp, utf8Bytes } from "./validation.js";
 
 export interface AttentionItem {
   id: string;
@@ -59,16 +59,26 @@ function planReviews(state: State) {
     kind: "review" as const,
   }));
 }
+export interface AttentionSharedData {
+  workspace?: WorkspaceData;
+  schedule?: ReturnType<typeof recurringSchedule>;
+}
 /** Current schedules and outstanding receipts, never a claim that a bill was paid. */
-export function financialCalendar(state: State, from: string, through: string, bookId = "") {
+export function financialCalendar(
+  state: State,
+  from: string,
+  through: string,
+  bookId = "",
+  shared?: AttentionSharedData,
+) {
   validDate(from);
   validDate(through);
   check(
     from <= through && day(through) - day(from) <= 365 * 86400000,
     "Choose a calendar window of at most 366 days.",
   );
-  const data = workspaceData(state),
-    schedule = recurringSchedule(state),
+  const data = shared?.workspace ?? workspaceData(state),
+    schedule = shared?.schedule ?? recurringSchedule(state),
     items: CalendarItem[] = [];
   const add = (item: CalendarItem) => {
     if ((!bookId || item.bookId === bookId) && item.date >= from && item.date <= through)
@@ -136,10 +146,11 @@ export function attentionItems(
   asOf: string,
   bookId = "",
   importCounts = unresolvedImportCounts(state),
+  shared?: AttentionSharedData,
 ): AttentionItem[] {
   validDate(asOf);
   const items: AttentionItem[] = [],
-    data = workspaceData(state);
+    data = shared?.workspace ?? workspaceData(state);
   const scoped = (book: string) => !bookId || bookId === book;
   if (scoped("household"))
     for (const review of planReviews(state)) {
@@ -161,7 +172,7 @@ export function attentionItems(
       date: r.invoice.dueDate,
       cents: r.outstanding,
     });
-  const schedule = recurringSchedule(state);
+  const schedule = shared?.schedule ?? recurringSchedule(state);
   const templates = new Map(data.recurring.filter((r) => scoped(r.bookId)).map((r) => [r.id, r]));
   const pending = new Set<string>();
   const repair =
@@ -225,8 +236,9 @@ export function attentionItems(
       cents: BigInt(link.expectedCents),
     });
   }
+  const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
   for (const batch of state.imports) {
-    const account = state.accounts.find((a) => a.id === batch.accountId);
+    const account = accountsById.get(batch.accountId);
     if (!account || !scoped(account.bookId)) continue;
     const pending = importCounts.get(batch.id) ?? 0;
     if (pending)
@@ -254,9 +266,15 @@ export function attentionItems(
       date: item.recordedAt.slice(0, 10),
     });
   const priorMonth = new Date(day(`${asOf.slice(0, 7)}-01`) - 86400000).toISOString().slice(0, 10);
+  const latestRecByAccount = new Map<string, ReturnType<typeof activeReconciliations>[number]>();
+  for (const r of activeReconciliations(state)) latestRecByAccount.set(r.accountId, r);
+  const openingDateByAccount = new Map<string, string>();
+  for (const change of state.accountChanges)
+    if (change.type === "opening") openingDateByAccount.set(change.accountId, change.date);
   for (const a of paymentAccounts(state).filter((a) => scoped(a.bookId))) {
-    if (openingFor(state, a).date > priorMonth) continue;
-    const latest = activeReconciliations(state, a.id).at(-1);
+    const openDate = openingDateByAccount.get(a.id) ?? a.openingDate!;
+    if (openDate > priorMonth) continue;
+    const latest = latestRecByAccount.get(a.id);
     if (!latest || latest.through < priorMonth)
       items.push({
         id: `reconcile:${a.id}`,
@@ -280,12 +298,11 @@ const escapeIcs = (value: string) =>
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,");
 function foldLine(line: string) {
-  const encoder = new TextEncoder();
   let result = "",
     current = "",
     bytes = 0;
   for (const character of line) {
-    const size = encoder.encode(character).length;
+    const size = utf8Bytes(character).length;
     if (bytes + size > 75) {
       result += `${current}\r\n`;
       current = " ";
@@ -304,8 +321,7 @@ export function calendarIcs(
   reminders = false,
 ) {
   timestamp(stamp);
-  const uid = (value: string) =>
-    Array.from(new TextEncoder().encode(value), (b) => b.toString(16).padStart(2, "0")).join("");
+  const uid = (value: string) => bytesToHex(utf8Bytes(value));
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",

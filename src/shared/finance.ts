@@ -66,7 +66,7 @@ export function applyFinance(state: State, operationId: string, payload: Record<
   const event: FinanceEvent = {
     id: operationId,
     type: String(payload.kind),
-    value: structuredClone(object(payload.value)),
+    value: object(payload.value),
   };
   const module = handler(event);
   validateEvent(state, event, module);
@@ -101,60 +101,6 @@ function validateEvent(
   if (module.financialKinds.includes(event.type))
     check(event.value.id === event.id, "Financial record identity must match its operation.");
   module.validate(state, event, ctx);
-}
-/** Reconstruct source visibility at each operation, including void and configuration history. */
-export function financePrefix(
-  state: State,
-  index: number,
-  operationOrder?: Map<string, number>,
-): State {
-  const order = operationOrder ?? new Map(state.operations.map((o, i) => [o.id, i]));
-  const earlier = <T extends { id: string }>(rows: T[]) =>
-    rows.filter((r) => (order.get(r.id) ?? Infinity) < index);
-  const createdBooks = new Map<string, number>();
-  for (const c of state.workspaceChanges)
-    if (c.type === "book") createdBooks.set(c.value.id, order.get(c.id)!);
-  const createdAccounts = new Map<string, number>();
-  const historicalNames = new Map<string, string>();
-  for (const c of state.accountChanges) {
-    const changeIndex = order.get(c.id) ?? Infinity;
-    if (c.type === "create") createdAccounts.set(c.accountId, changeIndex);
-    else if (c.type === "rename" && changeIndex < index) historicalNames.set(c.accountId, c.name);
-  }
-  const accounts = [];
-  for (const a of state.accounts) {
-    if (
-      (createdBooks.has(a.bookId) && createdBooks.get(a.bookId)! >= index) ||
-      (createdAccounts.has(a.id) && createdAccounts.get(a.id)! >= index)
-    )
-      continue;
-    const expectedName = historicalNames.get(a.id) ?? a.baseName ?? a.name;
-    accounts.push(expectedName === a.name ? a : { ...a, name: expectedName });
-  }
-  return {
-    ...state,
-    revision: index + 1,
-    operations: state.operations.slice(0, index),
-    financeEvents: earlier(state.financeEvents),
-    portfolioEvents: earlier(state.portfolioEvents),
-    workspaceChanges: earlier(state.workspaceChanges),
-    purchases: earlier(state.purchases),
-    repayments: earlier(state.repayments),
-    incomes: earlier(state.incomes),
-    householdTransactions: earlier(state.householdTransactions),
-    transfers: earlier(state.transfers),
-    voids: earlier(state.voids),
-    imports: earlier(state.imports),
-    importResolutions: earlier(state.importResolutions),
-    accountChanges: earlier(state.accountChanges),
-    reconciliations: earlier(state.reconciliations),
-    reconciliationReopens: earlier(state.reconciliationReopens),
-    books: state.books.filter((b) => !createdBooks.has(b.id) || createdBooks.get(b.id)! < index),
-    accounts,
-    entries: state.entries.filter(
-      (e) => e.kind === "opening" || (order.get(e.linkId) ?? Infinity) < index,
-    ),
-  };
 }
 export function validateFinance(state: State): Entry[] {
   if (!state.financeEvents.length) return [];

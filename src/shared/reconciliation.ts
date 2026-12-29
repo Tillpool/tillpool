@@ -1,6 +1,15 @@
 import type { Account, Entry, State } from "./domain.js";
 import { paymentAccount, paymentAccounts, paymentMovement, openingFor } from "./accounts.js";
-import { check, id, integer, text, signedCents, timestamp, validDate } from "./validation.js";
+import {
+  check,
+  id,
+  integer,
+  text,
+  signedCents,
+  timestamp,
+  validDate,
+  voidedSet,
+} from "./validation.js";
 import { parseSignedMoney } from "./money.js";
 
 export interface Reconciliation {
@@ -40,10 +49,9 @@ export type ReconciliationCommand =
     };
 
 export function activeReconciliations(state: State, accountId?: string): Reconciliation[] {
+  const reopened = new Set(state.reconciliationReopens.map((o) => o.reconciliationId));
   return state.reconciliations.filter(
-    (r) =>
-      (!accountId || r.accountId === accountId) &&
-      !state.reconciliationReopens.some((o) => o.reconciliationId === r.id),
+    (r) => (!accountId || r.accountId === accountId) && !reopened.has(r.id),
   );
 }
 function nextDate(date: string): string {
@@ -298,44 +306,84 @@ export function reconciliationCoverage(
 ): ReconciliationCoverage[] {
   integer(year, 1, 9999);
   const prefix = String(year).padStart(4, "0"),
-    through = `${prefix}-12-31`;
-  return paymentAccounts(state)
-    .filter((a) => (book === "all" || a.bookId === book) && openingFor(state, a).date <= through)
-    .map((a) => {
-      const statements = activeReconciliations(state, a.id),
-        uncoveredMonths: string[] = [],
-        opening = openingFor(state, a).date;
-      const sortedStatements = [...statements].sort((x, y) => x.from.localeCompare(y.from));
-      for (let month = 1; month <= 12; month++) {
-        const start = `${prefix}-${String(month).padStart(2, "0")}-01`,
-          day = new Date(`${start}T00:00:00Z`);
-        day.setUTCMonth(day.getUTCMonth() + 1);
-        day.setUTCDate(0);
-        const end = day.toISOString().slice(0, 10);
-        if (opening > end) continue;
-        let cursor = opening > start ? opening : start;
-        for (const r of sortedStatements) {
-          if (r.from > cursor || r.through < cursor) continue;
-          const next = new Date(`${r.through}T00:00:00Z`);
-          next.setUTCDate(next.getUTCDate() + 1);
-          cursor = next.toISOString().slice(0, 10);
-        }
-        if (cursor <= end) uncoveredMonths.push(start.slice(0, 7));
+    through = `${prefix}-12-31`,
+    yearStart = `${prefix}-01-01`;
+  const openingDateByAccount = new Map<string, string>();
+  for (const change of state.accountChanges)
+    if (change.type === "opening") openingDateByAccount.set(change.accountId, change.date);
+  const eligibleAccounts = paymentAccounts(state).filter((a) => {
+    if (book !== "all" && a.bookId !== book) return false;
+    const openDate = openingDateByAccount.get(a.id) ?? a.openingDate!;
+    return openDate <= through;
+  });
+  if (!eligibleAccounts.length) return [];
+  const accountIds = new Set(eligibleAccounts.map((a) => a.id));
+  const statementsByAccount = new Map<string, Reconciliation[]>();
+  const clearedByAccount = new Map<string, Set<string>>();
+  for (const r of activeReconciliations(state)) {
+    if (!accountIds.has(r.accountId)) continue;
+    const list = statementsByAccount.get(r.accountId);
+    if (list) list.push(r);
+    else statementsByAccount.set(r.accountId, [r]);
+    let cleared = clearedByAccount.get(r.accountId);
+    if (!cleared) {
+      cleared = new Set();
+      clearedByAccount.set(r.accountId, cleared);
+    }
+    for (const entryId of r.entryIds) cleared.add(entryId);
+  }
+  const voided = voidedSet(state);
+  const outstandingByAccount = new Map<string, Entry[]>();
+  for (const e of state.entries) {
+    if (!isMovement(e) || voided.has(e.linkId) || e.date > through) continue;
+    const seen = new Set<string>();
+    for (const p of e.postings) {
+      if (!accountIds.has(p.accountId) || seen.has(p.accountId)) continue;
+      seen.add(p.accountId);
+      if (clearedByAccount.get(p.accountId)?.has(e.id)) continue;
+      const list = outstandingByAccount.get(p.accountId);
+      if (list) list.push(e);
+      else outstandingByAccount.set(p.accountId, [e]);
+    }
+  }
+  return eligibleAccounts.map((a) => {
+    const statements = statementsByAccount.get(a.id) ?? [],
+      uncoveredMonths: string[] = [],
+      opening = openingDateByAccount.get(a.id) ?? a.openingDate!;
+    const sortedStatements = [...statements].sort((x, y) => x.from.localeCompare(y.from));
+    for (let month = 1; month <= 12; month++) {
+      const start = `${prefix}-${String(month).padStart(2, "0")}-01`,
+        day = new Date(`${start}T00:00:00Z`);
+      day.setUTCMonth(day.getUTCMonth() + 1);
+      day.setUTCDate(0);
+      const end = day.toISOString().slice(0, 10);
+      if (opening > end) continue;
+      let cursor = opening > start ? opening : start;
+      for (const r of sortedStatements) {
+        if (r.from > cursor || r.through < cursor) continue;
+        const next = new Date(`${r.through}T00:00:00Z`);
+        next.setUTCDate(next.getUTCDate() + 1);
+        cursor = next.toISOString().slice(0, 10);
       }
-      return {
-        accountId: a.id,
-        bookId: a.bookId,
-        through:
-          statements
-            .filter((r) => r.from <= through)
-            .map((r) => r.through)
-            .sort()
-            .at(-1) ?? "",
-        statementIds: statements
-          .filter((r) => r.from <= through && r.through >= `${prefix}-01-01`)
-          .map((r) => r.id),
-        uncoveredMonths,
-        outstandingEntryIds: statementEntries(state, a.id, through).map((e) => e.id),
-      };
-    });
+      if (cursor <= end) uncoveredMonths.push(start.slice(0, 7));
+    }
+    const outstanding = (outstandingByAccount.get(a.id) ?? []).sort(
+      (x, y) => x.date.localeCompare(y.date) || x.id.localeCompare(y.id),
+    );
+    return {
+      accountId: a.id,
+      bookId: a.bookId,
+      through:
+        statements
+          .filter((r) => r.from <= through)
+          .map((r) => r.through)
+          .sort()
+          .at(-1) ?? "",
+      statementIds: statements
+        .filter((r) => r.from <= through && r.through >= yearStart)
+        .map((r) => r.id),
+      uncoveredMonths,
+      outstandingEntryIds: outstanding.map((e) => e.id),
+    };
+  });
 }

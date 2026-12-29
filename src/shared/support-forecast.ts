@@ -1,11 +1,10 @@
 import type { State } from "./domain.js";
 import { accountForecast, addDays, forecast, type Scenario } from "./forecast.js";
-import { validDate } from "./validation.js";
+import { dayNumber, validDate } from "./validation.js";
 import { decimal, parseMoney } from "./money.js";
 import {
   changeTypes,
   eligibleCost,
-  premiumChanges,
   premiumPeriod,
   programs,
   validateSupport,
@@ -22,7 +21,7 @@ function monthDate(month: number, day: number) {
   const last = new Date(Date.UTC(year, index + 1, 0)).getUTCDate();
   return new Date(Date.UTC(year, index, Math.min(day, last))).toISOString().slice(0, 10);
 }
-const daysBetween = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86400000;
+const daysBetween = (a: string, b: string) => dayNumber(b) - dayNumber(a);
 type Schedule = Pick<Change, "start" | "end" | "frequency">;
 /** Advance from the original day so February never shifts a later due date. */
 function occurrences(
@@ -38,18 +37,20 @@ function occurrences(
   const dates: string[] = [];
   if (row.frequency === "weekly" || row.frequency === "biweekly") {
     const step = row.frequency === "weekly" ? 7 : 14;
+    const totalDays = daysBetween(first, last);
     for (
       let n = Math.max(0, Math.floor(daysBetween(first, asOf) / step) + 1) * step;
-      n <= daysBetween(first, last);
+      n <= totalDays;
       n += step
     )
       dates.push(addDays(first, n));
   } else {
     const step = { monthly: 1, quarterly: 3, yearly: 12 }[row.frequency];
     const month = ordinal(first);
+    const lastOrdinal = ordinal(last);
     for (
       let i = month + Math.max(0, Math.floor((ordinal(asOf) - month) / step)) * step;
-      i <= ordinal(last);
+      i <= lastOrdinal;
       i += step
     ) {
       const d = monthDate(i, day);
@@ -152,7 +153,7 @@ export function projectSupport(
   trial: Trial = defaultTrial,
   base = supportBaseline(state, p.asOf, p.months, p.scenario),
 ) {
-  validateSupport(state, p);
+  const linkedPremiums = validateSupport(state, p);
   const { asOf, end } = base;
   if (trial.approvalDate) validDate(trial.approvalDate);
   const included = (r: { person: string }) => !trial.excluded.includes(r.person);
@@ -162,6 +163,15 @@ export function projectSupport(
       trial.benefits !== "none" &&
       (a.status === "approved" || (trial.benefits === "pending" && a.status === "applied")),
   );
+  const offsetAwards = awards
+    .filter((a) => a.use === "offset")
+    .map((a) => ({ award: a, amount: parseMoney(a.amount) }));
+  const offsetByTarget = new Map<string, typeof offsetAwards>();
+  for (const item of offsetAwards) {
+    const list = offsetByTarget.get(item.award.target);
+    if (list) list.push(item);
+    else offsetByTarget.set(item.award.target, [item]);
+  }
   const funds = p.funds.filter(included).map((f) => ({
     ...f,
     remaining: parseMoney(f.balance),
@@ -181,7 +191,7 @@ export function projectSupport(
   }));
   const premiumDays = new Map(p.premiums.map((l) => [l.key, Number(l.day)]));
   const schedules = new Map<string, ScheduleSummary>();
-  for (const c of [...p.changes, ...premiumChanges(state, p)].filter(included)) {
+  for (const c of [...p.changes, ...linkedPremiums].filter(included)) {
     const amount = parseMoney(c.amount);
     const dates = occurrences(c, asOf, end, premiumDays.get(c.key));
     const name = c.label || changeTypes[c.kind];
@@ -258,12 +268,12 @@ export function projectSupport(
   const dates = [...new Set([...byDay.keys(), ...accountDeltas.keys()])].sort();
   let next = 0;
   const first = addDays(asOf, 1);
-  for (let m = ordinal(first); m <= ordinal(end); m++) {
-    const start = m === ordinal(first) ? first : monthDate(m, 1);
+  const firstOrdinal = ordinal(first),
+    endOrdinal = ordinal(end);
+  for (let m = firstOrdinal; m <= endOrdinal; m++) {
+    const start = m === firstOrdinal ? first : monthDate(m, 1);
     const row = emptyMonth(start.slice(0, 7), available, addDays(start, -1));
-    const allowance = new Map(
-      awards.filter((a) => a.use === "offset").map((a) => [a.key, parseMoney(a.amount)]),
-    );
+    const allowance = new Map(offsetAwards.map(({ award, amount }) => [award.key, amount]));
     const caps = new Map(funds.map((f) => [f.key, f.cap]));
     while (next < dates.length && ordinal(dates[next]!) === m) {
       const date = dates[next++]!;
@@ -321,13 +331,8 @@ export function projectSupport(
             if (e.kind === "premium") row.premiums += v;
             else row.costs += v;
             if (eligibleCost(e.kind)) {
-              for (const a of awards) {
-                if (
-                  a.use !== "offset" ||
-                  a.target !== e.key ||
-                  !inPeriod(a, date) ||
-                  (a.status === "applied" && date < trial.approvalDate)
-                )
+              for (const { award: a } of offsetByTarget.get(e.key) ?? []) {
+                if (!inPeriod(a, date) || (a.status === "applied" && date < trial.approvalDate))
                   continue;
                 const left = allowance.get(a.key)!;
                 const applied = min(left, v - offset);

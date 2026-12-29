@@ -1,20 +1,19 @@
-import { check } from "./validation.js";
+import { check, utf8Bytes } from "./validation.js";
 
 /** POSIX ustar regular files, restricted relative paths, deterministic metadata. */
-export function tarHeader(name: string, size: number): Uint8Array<ArrayBuffer> {
+export function tarHeader(name: string, size: number, mode = "0000600"): Uint8Array<ArrayBuffer> {
   check(
     /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$/.test(name) &&
       !name.split("/").some((part) => part === ".." || part === "" || part === "."),
     "Invalid archive filename.",
   );
   check(Number.isSafeInteger(size) && size >= 0, "Invalid archive member size.");
-  const encoder = new TextEncoder(),
-    header = new Uint8Array(512);
-  const put = (offset: number, value: string) => header.set(encoder.encode(value), offset);
+  const header = new Uint8Array(512);
+  const put = (offset: number, value: string) => header.set(utf8Bytes(value), offset);
   const octal = size.toString(8);
   check(octal.length < 12, "Archive member is too large.");
   put(0, name);
-  put(100, "0000600\0");
+  put(100, `${mode}\0`);
   put(108, "0000000\0");
   put(116, "0000000\0");
   put(124, octal.padStart(11, "0") + "\0");

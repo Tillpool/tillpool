@@ -1,5 +1,6 @@
 import { financeRecords } from "./finance.js";
 import { portfolioData, invoiceBalances } from "./portfolio.js";
+import { formatCsv, type CsvCell } from "./csv-format.js";
 import { parseMoney } from "./money.js";
 import { accountBalances, inRange, validateRange, type State, type DateRange } from "./domain.js";
 import { decimal } from "./money.js";
@@ -18,41 +19,6 @@ export const EXPORT_TYPES = [
   "paychecks",
 ] as const;
 export type ExportType = (typeof EXPORT_TYPES)[number];
-type Cell = { number: string } | string;
-function csv(rows: Cell[][]): string {
-  const lines = new Array<string>(rows.length);
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r]!;
-    let line = "";
-    for (let c = 0; c < row.length; c++) {
-      const cell = row[c]!;
-      let value: string;
-      if (typeof cell === "string") {
-        if (cell.length > 0) {
-          const ch = cell.charCodeAt(0);
-          if (
-            ch === 61 ||
-            ch === 43 ||
-            ch === 64 ||
-            ch === 45 ||
-            ch === 9 ||
-            ch === 10 ||
-            ch === 13
-          )
-            value = `'${cell}`;
-          else if (ch <= 32 || ch >= 127) value = /^[\s]*[=+@-]/.test(cell) ? `'${cell}` : cell;
-          else value = cell;
-        } else value = cell;
-      } else {
-        value = cell.number;
-      }
-      if (value.includes('"')) value = value.replaceAll('"', '""');
-      line += (c === 0 ? '"' : ',"') + value + '"';
-    }
-    lines[r] = line;
-  }
-  return `${lines.join("\r\n")}\r\n`;
-}
 const amount = (n: string) => ({ number: decimal(n) });
 export function exportCsv(
   state: State,
@@ -61,7 +27,7 @@ export function exportCsv(
   range: DateRange = {},
 ): string {
   validateRange(range);
-  const rows: Cell[][] = [];
+  const rows: CsvCell[][] = [];
   const booksById = new Map(state.books.map((b) => [b.id, b.name]));
   const bookName = (id: string) => booksById.get(id) ?? id;
   let cachedWorkspace: ReturnType<typeof workspaceData> | undefined;
@@ -355,7 +321,7 @@ export function exportCsv(
       }
     }
     const [header, ...records] = rows;
-    return csv([
+    return formatCsv([
       header!,
       ...records.sort(
         (a, b) =>
@@ -682,26 +648,25 @@ export function exportCsv(
           c.notes,
         ]);
       }
-      if (type === "contributions")
-        for (const p of portfolioData(state).paychecks) {
-          if (!inRange(p.date, range)) continue;
-          for (const c of p.contributions) {
-            const b = benefitsById.get(c.benefitId)!;
-            rows.push([
-              `${p.id}:${b.id}`,
-              personNameFast(b.personId),
-              b.name,
-              b.kind,
-              String(b.year),
-              p.date,
-              c.employee,
-              c.employer,
-              p.voided ? "void" : "active",
-              `Paycheck contribution: ${p.notes}`,
-            ]);
-          }
+      for (const p of portfolioData(state).paychecks) {
+        if (!inRange(p.date, range)) continue;
+        for (const c of p.contributions) {
+          const b = benefitsById.get(c.benefitId)!;
+          rows.push([
+            `${p.id}:${b.id}`,
+            personNameFast(b.personId),
+            b.name,
+            b.kind,
+            String(b.year),
+            p.date,
+            c.employee,
+            c.employer,
+            p.voided ? "void" : "active",
+            `Paycheck contribution: ${p.notes}`,
+          ]);
         }
+      }
     }
   }
-  return csv(rows);
+  return formatCsv(rows);
 }

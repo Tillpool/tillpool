@@ -18,7 +18,7 @@ import {
   type PermissionAudit,
 } from "./secretary-permissions.js";
 import { canDiscardMedia, mediaEntries } from "./media.js";
-import { check, id, integer, object, text } from "./validation.js";
+import { check, id, integer, object, text, voidedSet } from "./validation.js";
 import {
   secretaryRecordInScope,
   validateSecretaryRecordScope,
@@ -281,13 +281,18 @@ export function secretaryTaskContext(
 }
 /** Device-side record choices can narrow a context that is too large for one model run. */
 export function secretaryTaskRecordOptions(state: State, request: SecretaryTaskRequest) {
-  const context = taskContext(state, {
-    ...request,
-    recordScope: validateSecretaryRecordScope({
-      from: request.recordScope?.from ?? "",
-      to: request.recordScope?.to ?? "",
-    }),
-  });
+  const context = taskContext(
+    state,
+    {
+      ...request,
+      recordScope: validateSecretaryRecordScope({
+        from: request.recordScope?.from ?? "",
+        to: request.recordScope?.to ?? "",
+      }),
+    },
+    undefined,
+    true,
+  );
   return {
     inbox: {
       records: context.inbox.slice(0, 200).map(({ id, title }) => ({ id, label: title })),
@@ -309,6 +314,7 @@ function taskContext(
   state: State,
   request: SecretaryTaskRequest,
   admitted?: SecretaryTaskScope,
+  optionsOnly = false,
 ): SecretaryTaskContext {
   check(
     !request.bookId || state.books.some((b) => b.id === request.bookId),
@@ -441,6 +447,8 @@ function taskContext(
       }
   const transactions = allTransactions.filter((t) => !query || linked.has(t.id));
   const scopedInboxIds = new Set(inbox.map((i) => i.id));
+  const allInboxById = new Map(allInbox.map((i) => [i.id, i]));
+  const voided = voidedSet(state);
   const media = mediaEntries(state)
     .filter(
       (e) =>
@@ -454,7 +462,7 @@ function taskContext(
             e.document.name,
             ...e.titles,
             ...e.itemIds.flatMap((id) => {
-              const item = allInbox.find((i) => i.id === id);
+              const item = allInboxById.get(id);
               return item
                 ? [
                     item.text,
@@ -482,7 +490,7 @@ function taskContext(
       maintenanceReason: e.record.reason,
       permanent: e.record.permanent,
       hasReplacement: !!e.record.replacement,
-      canDiscardAsJunk: canDiscardMedia(state, e.document.id),
+      canDiscardAsJunk: canDiscardMedia(state, e.document.id, workspace.inbox, voided),
       ocrReviewed: !!e.record.reviewedAt,
       retiredAt: e.record.retiredAt ?? "",
       deletedAt: e.record.deletedAt ?? "",
@@ -492,6 +500,14 @@ function taskContext(
     !request.replyTo || workspace.secretaryMessages.some((m) => m.id === request.replyTo),
     "The message is unavailable in this household.",
   );
+  if (optionsOnly) {
+    return {
+      inbox,
+      transactions,
+      media,
+      books: [],
+    };
+  }
   const preparationBookIds = state.books
     .filter(
       (b) => (!request.bookId || b.id === request.bookId) && (!scope || scope.books.has(b.id)),

@@ -7,6 +7,7 @@ import { accountBalance, applyCommand, validateState } from "../src/shared/domai
 import { rowStatus } from "../src/shared/imports.js";
 import { decimal } from "../src/shared/money.js";
 import { workspaceData } from "../src/shared/workspace.js";
+import { statementRowVersion } from "../src/shared/secretary-bookkeeping.js";
 import {
   checkSecretaryPreparationScope,
   secretaryPreparationContext,
@@ -458,4 +459,26 @@ test("partial statement match batches resume while changed duplicates and claime
     () => secretaryPreparationCommand(state, "salary-match", 0, executionAt),
     /exact-amount statement candidate/,
   );
+});
+
+test("batch statement row digests match standalone statementRowVersion before and after resolutions", () => {
+  let state = statementReviewFixture();
+  const checkVersions = () => {
+    const context = secretaryPreparationContext(state, ["household"]);
+    assert.ok(context.statementRows.length > 0);
+    for (const row of context.statementRows)
+      assert.equal(row.version, statementRowVersion(state, row.batchId, row.rowIndex));
+  };
+  checkVersions();
+  state = applyCommand(state, {
+    id: "partial-skip",
+    expectedRevision: state.revision,
+    type: "import-review",
+    payload: {
+      batchId: "statement-review",
+      actions: [{ action: "skip", rowIndex: 1, reason: "Synthetic duplicate skip" }],
+      recordedAt: executionAt,
+    },
+  });
+  checkVersions();
 });

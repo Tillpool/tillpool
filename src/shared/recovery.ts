@@ -1,7 +1,7 @@
 import { DomainError, MAX_STATE_BYTES, validateState, type State } from "./domain.js";
 import { verifyReceipts } from "./backup.js";
 import { inboxApprovalKey } from "./inbox-approval.js";
-import { canonical, check } from "./validation.js";
+import { bytesToHex, canonical, check } from "./validation.js";
 import { retainedMediaDocuments } from "./media.js";
 import { intakeSource, type DocumentRef, type IntakeItem } from "./workspace.js";
 
@@ -38,7 +38,7 @@ export interface RecoveryOptions {
   progress?: (message: string) => void;
 }
 function hex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return bytesToHex(bytes);
 }
 /** Includes historical intake versions, even when a document is no longer in the current inbox. */
 export function recoveryDocuments(state: State): DocumentRef[] {
@@ -46,13 +46,18 @@ export function recoveryDocuments(state: State): DocumentRef[] {
   return retainedMediaDocuments(state).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 /** Only storage locations and their corresponding command identities change. */
-export function remapRecoveryState(value: State, location: DocumentRef["location"]): State {
-  const state = structuredClone(validateState(value));
+export function remapRecoveryState(
+  value: State,
+  location: DocumentRef["location"],
+  prevalidated = false,
+): State {
+  const state = structuredClone(prevalidated ? value : validateState(value));
+  const opsById = new Map(state.operations.map((op) => [op.id, op]));
   const previous = new Map<string, IntakeItem>();
   for (const change of state.workspaceChanges) {
     if (change.type === "media") {
       if (change.value.replacement) change.value.replacement.location = location;
-      const operation = state.operations.find((op) => op.id === change.id);
+      const operation = opsById.get(change.id);
       check(operation, "Missing media operation.");
       operation.fingerprint = canonical({
         type: "workspace-change",
@@ -69,7 +74,7 @@ export function remapRecoveryState(value: State, location: DocumentRef["location
     for (const draft of change.value.drafts ?? [])
       if (draft.approval && validApprovals.has(draft.id))
         draft.approval.key = inboxApprovalKey(change.value, draft.proposal);
-    const operation = state.operations.find((op) => op.id === change.id);
+    const operation = opsById.get(change.id);
     check(operation, "Missing intake operation.");
     if (change.documentCommand) {
       const source = previous.get(change.value.id);
@@ -298,7 +303,7 @@ export async function prepareRecovery(
     const original = validateState(parsedLedger);
     await verifyReceipts(original);
     recoveryDocuments(original);
-    const state = remapRecoveryState(original, location);
+    const state = remapRecoveryState(original, location, true);
     const documents = recoveryDocuments(state);
     let total = 0;
     const remaining = new Map(documents.map((doc) => [doc.id, doc]));

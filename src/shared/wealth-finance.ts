@@ -647,11 +647,19 @@ function principalChange(e: Movement) {
   const principal = parseMoney(e.value.principal);
   return e.type === "debt-opening" ? principal : -principal;
 }
-export function debtBalance(state: State, debtId: string, through: string): bigint {
+export function debtBalance(
+  state: State,
+  debtId: string,
+  through: string,
+  voided?: ReadonlySet<string>,
+): bigint {
   validDate(through);
-  return movements(state)
-    .filter((e) => e.value.debtId === debtId && e.value.date <= through && active(state, e.id))
-    .reduce((sum, e) => sum + principalChange(e), 0n);
+  const canceled = voided ?? new Set(state.voids.map((v) => v.targetId));
+  let sum = 0n;
+  for (const e of movements(state))
+    if (e.value.debtId === debtId && e.value.date <= through && !canceled.has(e.id))
+      sum += principalChange(e);
+  return sum;
 }
 
 /** A new payment follows existing entries on its date. Every later prefix must stay funded. */

@@ -3,6 +3,8 @@ import { openingFor, paymentAccounts } from "./accounts.js";
 import { attentionItems, calendarEnd, financialCalendar } from "./attention.js";
 import { accountForecast } from "./forecast.js";
 import { unresolvedImportCounts } from "./imports.js";
+import { recurringSchedule } from "./planning-finance.js";
+import { workspaceData } from "./workspace.js";
 import { validDate } from "./validation.js";
 
 /** Read-only summary. Calendar includes today; forecasts start after today's recorded balance. */
@@ -16,7 +18,10 @@ export function todaySummary(state: State, asOf: string, book = "all") {
   } catch {
     // Do not silently shorten a seven-day window at the end of the supported calendar.
   }
-  const projection = through ? accountForecast(state, { asOf, days: 6, scenario: "base" }) : null;
+  const shared = { workspace: workspaceData(state), schedule: recurringSchedule(state) };
+  const projection = through
+    ? accountForecast(state, { asOf, days: 6, scenario: "base" }, undefined, shared)
+    : null;
   const importCounts = unresolvedImportCounts(state);
   const accountsById = new Map(state.accounts.map((a) => [a.id, a]));
   const imports = state.imports.flatMap((batch) => {
@@ -62,7 +67,7 @@ export function todaySummary(state: State, asOf: string, book = "all") {
     unresolved: imports.reduce((n, i) => n + i.count, 0),
     unassigned: projection?.unassigned.filter((e) => scoped(e.bookId)) ?? [],
     overdue: projection?.overdue.filter((e) => scoped(e.bookId)) ?? [],
-    calendar: through ? financialCalendar(state, asOf, through, scope) : [],
-    attention: attentionItems(state, asOf, scope, importCounts),
+    calendar: through ? financialCalendar(state, asOf, through, scope, shared) : [],
+    attention: attentionItems(state, asOf, scope, importCounts, shared),
   };
 }

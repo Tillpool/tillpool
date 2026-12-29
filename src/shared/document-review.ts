@@ -7,7 +7,7 @@ import {
   type IntakeItem,
 } from "./workspace.js";
 import { parseMoney, decimal } from "./money.js";
-import { check } from "./validation.js";
+import { check, voidedSet } from "./validation.js";
 
 export const MAX_ANALYSIS_BYTES = 50 * 1024 * 1024;
 export const MAX_ANALYSIS_TEXT = 50000;
@@ -401,12 +401,14 @@ export function findDocumentDuplicates(
         reason: "Original document hash matches an existing receipt; inspect the linked records.",
       });
   for (const other of workspaceData(state).inbox) {
-    if (other.id !== item.id && other.documents.some((d) => hashes.has(d.sha256)))
+    if (other.id !== item.id && other.documents.some((d) => hashes.has(d.sha256))) {
+      const linked = intakeTransactionIds(other);
       result.push({
         id: other.id,
         evidence: "same-source",
-        reason: `Same original document occurs in another inbox item${intakeTransactionIds(other).length ? ` linked to ${intakeTransactionIds(other).join(", ")}` : ""}; inspect it before recording again.`,
+        reason: `Same original document occurs in another inbox item${linked.length ? ` linked to ${linked.join(", ")}` : ""}; inspect it before recording again.`,
       });
+    }
   }
   for (const transactionId of intakeTransactionIds(item))
     result.push({
@@ -450,12 +452,9 @@ export function findDocumentDuplicates(
       party: p.type === "expense" ? p.payee : p.payer,
     })),
   ];
+  const voided = voidedSet(state);
   for (const row of rows) {
-    if (
-      state.voids.some((v) => v.targetId === row.id) ||
-      (item.bookId && item.bookId !== row.bookId)
-    )
-      continue;
+    if (voided.has(row.id) || (item.bookId && item.bookId !== row.bookId)) continue;
     if (
       (amountValues.has(row.amount) ||
         ("gross" in row && typeof row.gross === "string" && amountValues.has(row.gross))) &&

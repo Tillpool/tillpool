@@ -3,6 +3,7 @@ import { activeReconciliations } from "./reconciliation.js";
 import { revisionTarget } from "./document-transactions.js";
 import {
   secretaryBookkeepingContext,
+  secretaryBookkeepingContextForPreparation,
   checkSecretaryBookkeepingScope,
   isSecretaryBookkeeping,
   validateSecretaryBookkeeping,
@@ -32,8 +33,18 @@ import {
 import { sha256 } from "@noble/hashes/sha2.js";
 import { voidFor, type State, type Transfer, type TransferType, TRANSFER_TYPES } from "./domain.js";
 import { parseMoney, decimal } from "./money.js";
-import { canonical, check, id, object, text, validDate } from "./validation.js";
-import { refunds, returnSources, returnedAmount, type Refund } from "./returns-finance.js";
+import {
+  bytesToHex,
+  canonical,
+  check,
+  id,
+  object,
+  text,
+  utf8Bytes,
+  validDate,
+  voidedSet,
+} from "./validation.js";
+import { refunds, returnSources, type Refund } from "./returns-finance.js";
 import { categoryNames, FREQUENCIES, workspaceData, type RecurringPayment } from "./workspace.js";
 
 import { MAX_SECRETARY_PREPARATIONS } from "./secretary-preparation-schema.js";
@@ -90,6 +101,78 @@ export interface SecretaryPreparationContext
     version: string;
   }[];
 }
+function recurringVersions(state: State) {
+  const map = new Map<string, string>();
+  for (const c of state.workspaceChanges) if (c.type === "recurring") map.set(c.value.id, c.id);
+  return map;
+}
+function returnedTotalsByTarget(state: State) {
+  const voided = voidedSet(state);
+  const totals = new Map<string, bigint>();
+  for (const r of refunds(state)) {
+    if (voided.has(r.id)) continue;
+    totals.set(r.targetId, (totals.get(r.targetId) ?? 0n) + parseMoney(r.amount));
+  }
+  return totals;
+}
+function buildPreparationBooks(state: State, bookSet: ReadonlySet<string>) {
+  return state.books
+    .filter((b) => bookSet.has(b.id))
+    .map((b) => ({
+      id: b.id,
+      incomeCategories: categoryNames(
+        state,
+        b.id === "household" ? "household-income" : "business-income",
+      ),
+      expenseCategories: categoryNames(
+        state,
+        b.id === "household" ? "personal-expense" : "business-expense",
+      ),
+    }));
+}
+function buildPreparationAccounts(state: State, bookSet: ReadonlySet<string>) {
+  return state.accounts
+    .filter((a) => bookSet.has(a.bookId) && a.paymentType)
+    .map((a) => ({
+      id: a.id,
+      bookId: a.bookId,
+      name: a.name,
+      paymentType: a.paymentType!,
+    }));
+}
+function buildPreparationReturns(
+  state: State,
+  bookSet: ReadonlySet<string>,
+  txSet: ReadonlySet<string>,
+) {
+  if (!txSet.size) return [];
+  const voided = voidedSet(state);
+  const targets = returnSources(state).filter(
+    (r) =>
+      txSet.has(r.id) &&
+      !voided.has(r.id) &&
+      bookSet.has(r.payerBookId) &&
+      r.shares.every((s) => bookSet.has(s.bookId)),
+  );
+  if (!targets.length) return [];
+  const versions = returnVersions(
+    state,
+    targets.map((r) => r.id),
+  );
+  const returnedByTarget = returnedTotalsByTarget(state);
+  return targets.map((r) => ({
+    id: r.id,
+    bookId: r.payerBookId,
+    bookIds: [...new Set([r.payerBookId, ...r.shares.map((s) => s.bookId)])],
+    date: r.date,
+    label: r.label,
+    direction: r.direction,
+    accountId: r.accountId,
+    total: decimal(r.total),
+    remaining: decimal(r.total - (returnedByTarget.get(r.id) ?? 0n)),
+    version: versions.get(r.id)!,
+  }));
+}
 /** Read-only metadata for preparing forms, never authority to execute them. */
 export function secretaryPreparationContext(
   state: State,
@@ -100,17 +183,9 @@ export function secretaryPreparationContext(
   recordScope?: SecretaryRecordScope,
 ): SecretaryPreparationContext {
   const data = workspaceData(state);
-  const targets = returnSources(state).filter(
-    (r) =>
-      transactionIds.includes(r.id) &&
-      !voidFor(state, r.id) &&
-      bookIds.includes(r.payerBookId) &&
-      r.shares.every((s) => bookIds.includes(s.bookId)),
-  );
-  const versions = returnVersions(
-    state,
-    targets.map((r) => r.id),
-  );
+  const bookSet = new Set(bookIds);
+  const txSet = new Set(transactionIds);
+  const recVersions = recurringVersions(state);
   return {
     ...secretaryBookkeepingContext(
       state,
@@ -122,50 +197,78 @@ export function secretaryPreparationContext(
     ),
     budgets: secretaryBudgetContext(state, bookIds),
     ...secretarySettlementContext(state, bookIds, transactionIds, matchText),
-    books: state.books
-      .filter((b) => bookIds.includes(b.id))
-      .map((b) => ({
-        id: b.id,
-        incomeCategories: categoryNames(
-          state,
-          b.id === "household" ? "household-income" : "business-income",
-        ),
-        expenseCategories: categoryNames(
-          state,
-          b.id === "household" ? "personal-expense" : "business-expense",
-        ),
-      })),
-    accounts: state.accounts
-      .filter((a) => bookIds.includes(a.bookId) && a.paymentType)
-      .map((a) => ({
-        id: a.id,
-        bookId: a.bookId,
-        name: a.name,
-        paymentType: a.paymentType!,
-      })),
+    books: buildPreparationBooks(state, bookSet),
+    accounts: buildPreparationAccounts(state, bookSet),
     people: data.people.filter((p) => !p.archived).map(({ id, name }) => ({ id, name })),
     recurring: data.recurring
-      .filter((r) => bookIds.includes(r.bookId))
-      .map((r) => ({ ...r, version: recurringVersion(state, r.id)! })),
-    returns: targets.map((r) => ({
-      id: r.id,
-      bookId: r.payerBookId,
-      bookIds: [...new Set([r.payerBookId, ...r.shares.map((s) => s.bookId)])],
-      date: r.date,
-      label: r.label,
-      direction: r.direction,
-      accountId: r.accountId,
-      total: decimal(r.total),
-      remaining: decimal(r.total - returnedAmount(state, r.id)),
-      version: versions.get(r.id)!,
-    })),
+      .filter((r) => bookSet.has(r.bookId))
+      .map((r) => ({ ...r, version: recVersions.get(r.id)! })),
+    returns: buildPreparationReturns(state, bookSet, txSet),
   };
 }
-/** Audit versions detect edits even when a later edit restores the same field values. */
-function recurringVersion(state: State, targetId: string) {
-  return [...state.workspaceChanges]
-    .reverse()
-    .find((c) => c.type === "recurring" && c.value.id === targetId)?.id;
+function preparationContextForCheck(
+  state: State,
+  preparation: SecretaryPreparation,
+  bookIds: string[],
+): SecretaryPreparationContext {
+  const bookSet = new Set(bookIds);
+  const books = buildPreparationBooks(state, bookSet);
+  const accounts = buildPreparationAccounts(state, bookSet);
+  const base: SecretaryPreparationContext = {
+    correctionTargets: [],
+    sources: [],
+    employments: [],
+    benefits: [],
+    paychecks: [],
+    salaryReceipts: [],
+    statementRows: [],
+    statementAccounts: [],
+    statementMovements: [],
+    budgets: [],
+    reimbursements: [],
+    invoices: [],
+    receipts: [],
+    books,
+    accounts,
+    people: [],
+    recurring: [],
+    returns: [],
+  };
+  if (isSecretaryBookkeeping(preparation.kind)) {
+    return {
+      ...base,
+      ...secretaryBookkeepingContextForPreparation(
+        state,
+        bookIds,
+        preparation as SecretaryBookkeeping,
+      ),
+    };
+  }
+  if (preparation.kind === "budget") {
+    return { ...base, budgets: secretaryBudgetContext(state, bookIds) };
+  }
+  if (preparation.kind === "reimbursement" || preparation.kind === "invoice-payment") {
+    return {
+      ...base,
+      ...secretarySettlementContext(state, bookIds, secretarySettlementTargets(preparation), ""),
+    };
+  }
+  if (preparation.kind === "transfer") return base;
+  if (preparation.kind === "refund") {
+    return {
+      ...base,
+      returns: buildPreparationReturns(state, bookSet, new Set([preparation.payload.targetId])),
+    };
+  }
+  const data = workspaceData(state);
+  const recVersions = recurringVersions(state);
+  return {
+    ...base,
+    people: data.people.filter((p) => !p.archived).map(({ id, name }) => ({ id, name })),
+    recurring: data.recurring
+      .filter((r) => bookSet.has(r.bookId))
+      .map((r) => ({ ...r, version: recVersions.get(r.id)! })),
+  };
 }
 function returnVersions(state: State, targetIds: string[]) {
   const versions = new Map<string, string>();
@@ -187,9 +290,7 @@ function returnVersions(state: State, targetIds: string[]) {
   return versions;
 }
 function hash(value: string) {
-  return Array.from(sha256(new TextEncoder().encode(value)), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
+  return bytesToHex(sha256(utf8Bytes(value)));
 }
 /** Retained record targets needed to recheck a prepared form against current data. */
 export function secretaryPreparationTargets(preparation: SecretaryPreparation, state?: State) {
@@ -483,14 +584,10 @@ export function secretaryPreparationResult(
     try {
       checkSecretaryPreparationScope(
         preparation,
-        secretaryPreparationContext(
+        preparationContextForCheck(
           state,
+          preparation,
           allowedBookIds ?? state.books.map((b) => b.id),
-          secretaryPreparationTargets(preparation, state),
-          "",
-          preparation.kind === "receipt-link" || preparation.kind === "correction"
-            ? [preparation.payload.itemId]
-            : [],
         ),
       );
       return { status: "pending" };
@@ -567,10 +664,10 @@ export function secretaryPreparationResult(
     } else {
       const batch = state.imports.find((b) => b.id === preparation.payload.batchId),
         row = batch?.rows.find((r) => r.index === preparation.payload.rowIndex);
-      summary =
-        batch && row
-          ? `Statement row current status: ${rowStatus(state, batch, row).kind}. ${rowStatus(state, batch, row).detail}`
-          : "Statement review saved; source unavailable. Inspect history.";
+      if (batch && row) {
+        const status = rowStatus(state, batch, row);
+        summary = `Statement row current status: ${status.kind}. ${status.detail}`;
+      } else summary = "Statement review saved; source unavailable. Inspect history.";
     }
     return { status: "bookkeeping-saved", recordId, kind: preparation.kind, summary };
   }

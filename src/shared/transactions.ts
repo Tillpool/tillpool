@@ -1,6 +1,8 @@
 import { financeRecords } from "./finance.js";
 import { decimal, inRange, TRANSFER_LABELS, type State } from "./domain.js";
+import { csvCell } from "./csv-format.js";
 import { parseMoney } from "./money.js";
+import { voidedSet } from "./validation.js";
 import { FINANCIAL_PORTFOLIO_KINDS, portfolioData } from "./portfolio.js";
 import { paymentType } from "./accounts.js";
 
@@ -52,135 +54,161 @@ export interface TransactionFilters {
   sort?: TransactionSort;
 }
 /** One row per financial operation, even when it posts to several books/accounts. */
-export function transactionRecords(state: State): TransactionRecord[] {
-  const records: (Omit<TransactionRecord, "bookIds" | "accountIds" | "voided" | "saved"> & {
-    bookIds?: string[];
-  })[] = [];
-  const owners = new Map(portfolioData(state).owners.map((o) => [o.id, o.name]));
-  const purchases = new Map(state.purchases.map((p) => [p.id, p.payee]));
-  const voided = new Set(state.voids.map((v) => v.targetId));
-  for (const p of state.purchases) {
-    const categoryAllocations = [
-      ...(BigInt(p.businessCents) > 0n ? [{ bookId: p.bookId, category: p.category }] : []),
-      ...(BigInt(p.personalCents) > 0n
-        ? [{ bookId: "household", category: "Other personal expense" }]
-        : []),
-    ];
-    records.push({
-      id: p.id,
+type BaseTransactionRecord = Omit<
+  TransactionRecord,
+  "bookIds" | "accountIds" | "voided" | "saved"
+> & {
+  bookIds?: string[];
+};
+function mapPurchaseRecord(p: State["purchases"][number]): BaseTransactionRecord {
+  const categoryAllocations = [
+    ...(BigInt(p.businessCents) > 0n ? [{ bookId: p.bookId, category: p.category }] : []),
+    ...(BigInt(p.personalCents) > 0n
+      ? [{ bookId: "household", category: "Other personal expense" }]
+      : []),
+  ];
+  return {
+    id: p.id,
+    type: "expense",
+    label: "Business expense",
+    date: p.date,
+    description: p.payee,
+    category: [...new Set(categoryAllocations.map((a) => a.category))].join(" · "),
+    categoryAllocations,
+    memo: p.memo,
+    reference: "",
+    cents: p.totalCents,
+  };
+}
+function mapIncomeRecord(i: State["incomes"][number]): BaseTransactionRecord {
+  return {
+    id: i.id,
+    type: "income",
+    label: "Business income",
+    date: i.date,
+    description: i.payer,
+    category: i.category,
+    memo: i.memo,
+    reference: i.reference,
+    cents: i.grossCents,
+  };
+}
+function mapHouseholdRecord(t: State["householdTransactions"][number]): BaseTransactionRecord {
+  return {
+    id: t.id,
+    type: t.type,
+    label: t.type === "income" ? "Household income" : "Personal expense",
+    date: t.date,
+    description: t.type === "income" ? t.payer : t.payee,
+    category: t.category,
+    memo: t.memo,
+    reference: t.type === "income" ? t.reference : "",
+    cents: t.cents,
+  };
+}
+function mapTransferRecord(t: State["transfers"][number]): BaseTransactionRecord {
+  return {
+    id: t.id,
+    type: "transfer",
+    label: TRANSFER_LABELS[t.type],
+    date: t.date,
+    description: TRANSFER_LABELS[t.type],
+    category: "",
+    memo: t.memo,
+    reference: "",
+    cents: t.cents,
+  };
+}
+function mapRepaymentRecord(
+  r: State["repayments"][number],
+  payee: string | undefined,
+): BaseTransactionRecord {
+  return {
+    id: r.id,
+    type: "repayment",
+    label: "Expense repayment",
+    date: r.date,
+    description: payee ?? "Expense repayment",
+    category: "",
+    memo: "",
+    reference: r.purchaseId,
+    cents: r.cents,
+  };
+}
+function mapPortfolioRecord(
+  e: State["portfolioEvents"][number],
+  ownerName: (ownerId: string) => string,
+): BaseTransactionRecord | undefined {
+  if (e.type === "shared-expense")
+    return {
+      id: e.id,
       type: "expense",
-      label: "Business expense",
-      date: p.date,
-      description: p.payee,
-      category: [...new Set(categoryAllocations.map((a) => a.category))].join(" · "),
-      categoryAllocations,
-      memo: p.memo,
+      label: "Shared expense",
+      date: e.value.date,
+      description: e.value.payee,
+      category: [...new Set(e.value.allocations.map((a) => a.category))].join(" · "),
+      categoryAllocations: e.value.allocations.map(({ bookId, category }) => ({
+        bookId,
+        category,
+      })),
+      memo: e.value.memo,
       reference: "",
-      cents: p.totalCents,
-    });
-  }
-  for (const i of state.incomes)
-    records.push({
-      id: i.id,
-      type: "income",
-      label: "Business income",
-      date: i.date,
-      description: i.payer,
-      category: i.category,
-      memo: i.memo,
-      reference: i.reference,
-      cents: i.grossCents,
-    });
-  for (const t of state.householdTransactions)
-    records.push({
-      id: t.id,
-      type: t.type,
-      label: t.type === "income" ? "Household income" : "Personal expense",
-      date: t.date,
-      description: t.type === "income" ? t.payer : t.payee,
-      category: t.category,
-      memo: t.memo,
-      reference: t.type === "income" ? t.reference : "",
-      cents: t.cents,
-    });
-  for (const t of state.transfers)
-    records.push({
-      id: t.id,
-      type: "transfer",
-      label: TRANSFER_LABELS[t.type],
-      date: t.date,
-      description: TRANSFER_LABELS[t.type],
-      category: "",
-      memo: t.memo,
-      reference: "",
-      cents: t.cents,
-    });
-  for (const r of state.repayments)
-    records.push({
-      id: r.id,
+      cents: amount(e.value.total),
+    };
+  if (e.type === "interbook-payment")
+    return {
+      id: e.id,
       type: "repayment",
-      label: "Expense repayment",
-      date: r.date,
-      description: purchases.get(r.purchaseId) ?? "Expense repayment",
+      label: "Shared expense repayment",
+      date: e.value.date,
+      description: "Shared expense repayment",
       category: "",
-      memo: "",
-      reference: r.purchaseId,
-      cents: r.cents,
-    });
+      memo: e.value.memo,
+      reference: e.value.expenseId,
+      cents: amount(e.value.amount),
+    };
+  if (e.type === "owner-movement")
+    return {
+      id: e.id,
+      type: "owner",
+      label: "Owner transaction",
+      date: e.value.date,
+      description: `${ownerName(e.value.ownerId)} · ${e.value.kind.replaceAll("-", " ")}`,
+      category: "",
+      memo: e.value.memo,
+      reference: e.value.ownerId,
+      cents: amount(e.value.amount),
+    };
+  if (e.type === "settlement")
+    return {
+      id: e.id,
+      type: "settlement",
+      label: "Marketplace settlement",
+      date: e.value.date,
+      description: e.value.payer,
+      category: e.value.category,
+      memo: e.value.memo,
+      reference: e.value.reference,
+      cents: amount(e.value.gross),
+    };
+  return undefined;
+}
+export function transactionRecords(state: State): TransactionRecord[] {
+  const records: BaseTransactionRecord[] = [];
+  const owners = new Map(portfolioData(state).owners.map((o) => [o.id, o.name]));
+  const ownerName = (ownerId: string) => owners.get(ownerId) ?? ownerId;
+  const purchases = new Map(state.purchases.map((p) => [p.id, p.payee]));
+  const voided = voidedSet(state);
+  for (const p of state.purchases) records.push(mapPurchaseRecord(p));
+  for (const i of state.incomes) records.push(mapIncomeRecord(i));
+  for (const t of state.householdTransactions) records.push(mapHouseholdRecord(t));
+  for (const t of state.transfers) records.push(mapTransferRecord(t));
+  for (const r of state.repayments)
+    records.push(mapRepaymentRecord(r, purchases.get(r.purchaseId)));
   for (const e of state.portfolioEvents) {
     if (!(FINANCIAL_PORTFOLIO_KINDS as readonly string[]).includes(e.type)) continue;
-    if (e.type === "shared-expense")
-      records.push({
-        id: e.id,
-        type: "expense",
-        label: "Shared expense",
-        date: e.value.date,
-        description: e.value.payee,
-        category: [...new Set(e.value.allocations.map((a) => a.category))].join(" · "),
-        categoryAllocations: e.value.allocations.map(({ bookId, category }) => ({
-          bookId,
-          category,
-        })),
-        memo: e.value.memo,
-        reference: "",
-        cents: amount(e.value.total),
-      });
-    if (e.type === "interbook-payment")
-      records.push({
-        id: e.id,
-        type: "repayment",
-        label: "Shared expense repayment",
-        date: e.value.date,
-        description: "Shared expense repayment",
-        category: "",
-        memo: e.value.memo,
-        reference: e.value.expenseId,
-        cents: amount(e.value.amount),
-      });
-    if (e.type === "owner-movement")
-      records.push({
-        id: e.id,
-        type: "owner",
-        label: "Owner transaction",
-        date: e.value.date,
-        description: `${owners.get(e.value.ownerId) ?? e.value.ownerId} · ${e.value.kind.replaceAll("-", " ")}`,
-        category: "",
-        memo: e.value.memo,
-        reference: e.value.ownerId,
-        cents: amount(e.value.amount),
-      });
-    if (e.type === "settlement")
-      records.push({
-        id: e.id,
-        type: "settlement",
-        label: "Marketplace settlement",
-        date: e.value.date,
-        description: e.value.payer,
-        category: e.value.category,
-        memo: e.value.memo,
-        reference: e.value.reference,
-        cents: amount(e.value.gross),
-      });
+    const mapped = mapPortfolioRecord(e, ownerName);
+    if (mapped) records.push(mapped);
   }
   records.push(...financeRecords(state));
   const booksByLink = new Map<string, string[]>();
@@ -233,158 +261,37 @@ export function findTransactionRecord(
   state: State,
   targetId: string,
 ): TransactionRecord | undefined {
-  let base:
-    | (Omit<TransactionRecord, "bookIds" | "accountIds" | "voided" | "saved"> & {
-        bookIds?: string[];
-      })
-    | undefined;
+  let base: BaseTransactionRecord | undefined;
   const p = state.purchases.find((x) => x.id === targetId);
-  if (p) {
-    const categoryAllocations = [
-      ...(BigInt(p.businessCents) > 0n ? [{ bookId: p.bookId, category: p.category }] : []),
-      ...(BigInt(p.personalCents) > 0n
-        ? [{ bookId: "household", category: "Other personal expense" }]
-        : []),
-    ];
-    base = {
-      id: p.id,
-      type: "expense",
-      label: "Business expense",
-      date: p.date,
-      description: p.payee,
-      category: [...new Set(categoryAllocations.map((a) => a.category))].join(" · "),
-      categoryAllocations,
-      memo: p.memo,
-      reference: "",
-      cents: p.totalCents,
-    };
-  }
+  if (p) base = mapPurchaseRecord(p);
   if (!base) {
     const inc = state.incomes.find((x) => x.id === targetId);
-    if (inc)
-      base = {
-        id: inc.id,
-        type: "income",
-        label: "Business income",
-        date: inc.date,
-        description: inc.payer,
-        category: inc.category,
-        memo: inc.memo,
-        reference: inc.reference,
-        cents: inc.grossCents,
-      };
+    if (inc) base = mapIncomeRecord(inc);
   }
   if (!base) {
     const t = state.householdTransactions.find((x) => x.id === targetId);
-    if (t)
-      base = {
-        id: t.id,
-        type: t.type,
-        label: t.type === "income" ? "Household income" : "Personal expense",
-        date: t.date,
-        description: t.type === "income" ? t.payer : t.payee,
-        category: t.category,
-        memo: t.memo,
-        reference: t.type === "income" ? t.reference : "",
-        cents: t.cents,
-      };
+    if (t) base = mapHouseholdRecord(t);
   }
   if (!base) {
     const t = state.transfers.find((x) => x.id === targetId);
-    if (t)
-      base = {
-        id: t.id,
-        type: "transfer",
-        label: TRANSFER_LABELS[t.type],
-        date: t.date,
-        description: TRANSFER_LABELS[t.type],
-        category: "",
-        memo: t.memo,
-        reference: "",
-        cents: t.cents,
-      };
+    if (t) base = mapTransferRecord(t);
   }
   if (!base) {
     const r = state.repayments.find((x) => x.id === targetId);
-    if (r)
-      base = {
-        id: r.id,
-        type: "repayment",
-        label: "Expense repayment",
-        date: r.date,
-        description:
-          state.purchases.find((x) => x.id === r.purchaseId)?.payee ?? "Expense repayment",
-        category: "",
-        memo: "",
-        reference: r.purchaseId,
-        cents: r.cents,
-      };
+    if (r) base = mapRepaymentRecord(r, state.purchases.find((x) => x.id === r.purchaseId)?.payee);
   }
   if (!base && state.portfolioEvents.length) {
     const e = state.portfolioEvents.find(
       (x) => x.id === targetId && (FINANCIAL_PORTFOLIO_KINDS as readonly string[]).includes(x.type),
     );
     if (e) {
-      if (e.type === "shared-expense")
-        base = {
-          id: e.id,
-          type: "expense",
-          label: "Shared expense",
-          date: e.value.date,
-          description: e.value.payee,
-          category: [...new Set(e.value.allocations.map((a) => a.category))].join(" · "),
-          categoryAllocations: e.value.allocations.map(({ bookId, category }) => ({
-            bookId,
-            category,
-          })),
-          memo: e.value.memo,
-          reference: "",
-          cents: amount(e.value.total),
-        };
-      else if (e.type === "interbook-payment")
-        base = {
-          id: e.id,
-          type: "repayment",
-          label: "Shared expense repayment",
-          date: e.value.date,
-          description: "Shared expense repayment",
-          category: "",
-          memo: e.value.memo,
-          reference: e.value.expenseId,
-          cents: amount(e.value.amount),
-        };
-      else if (e.type === "owner-movement") {
-        let ownerName = e.value.ownerId;
+      base = mapPortfolioRecord(e, (ownerId) => {
         for (let i = state.portfolioEvents.length - 1; i >= 0; i--) {
           const ev = state.portfolioEvents[i]!;
-          if (ev.type === "owner" && ev.value.id === e.value.ownerId) {
-            ownerName = ev.value.name;
-            break;
-          }
+          if (ev.type === "owner" && ev.value.id === ownerId) return ev.value.name;
         }
-        base = {
-          id: e.id,
-          type: "owner",
-          label: "Owner transaction",
-          date: e.value.date,
-          description: `${ownerName} · ${e.value.kind.replaceAll("-", " ")}`,
-          category: "",
-          memo: e.value.memo,
-          reference: e.value.ownerId,
-          cents: amount(e.value.amount),
-        };
-      } else if (e.type === "settlement")
-        base = {
-          id: e.id,
-          type: "settlement",
-          label: "Marketplace settlement",
-          date: e.value.date,
-          description: e.value.payer,
-          category: e.value.category,
-          memo: e.value.memo,
-          reference: e.value.reference,
-          cents: amount(e.value.gross),
-        };
+        return ownerId;
+      });
     }
   }
   if (!base && state.financeEvents.length) {
@@ -541,22 +448,8 @@ export function transactionsCsv(
       !scope.book || scope.book === "all" ? "All books" : (books.get(scope.book) ?? scope.book),
     selectedAccount = scope.account ? accounts.get(scope.account) : undefined;
   type Cell = string | { cents: string | bigint };
-  const cell = (value: Cell) => {
-    let s: string;
-    if (typeof value === "string") {
-      if (value.length > 0) {
-        const ch = value.charCodeAt(0);
-        if (ch === 61 || ch === 43 || ch === 64 || ch === 45 || ch === 9 || ch === 10 || ch === 13)
-          s = `'${value}`;
-        else if (ch <= 32 || ch >= 127) s = /^[\s]*[=+@-]/.test(value) ? `'${value}` : value;
-        else s = value;
-      } else s = value;
-    } else {
-      s = decimal(value.cents);
-    }
-    if (s.includes('"')) s = s.replaceAll('"', '""');
-    return `"${s}"`;
-  };
+  const cell = (value: Cell) =>
+    csvCell(typeof value === "string" ? value : { number: decimal(value.cents) });
   return (
     [
       [

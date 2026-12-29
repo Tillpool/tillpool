@@ -1,11 +1,29 @@
-import type { State } from "./domain.js";
-import { revisionTargets, type RevisionTarget } from "./document-transactions.js";
+import type { Entry, State } from "./domain.js";
+import { revisionTarget, revisionTargets, type RevisionTarget } from "./document-transactions.js";
 import { portfolioData, type Paycheck } from "./portfolio.js";
-import { candidateEntries, rowStatus } from "./imports.js";
+import {
+  candidateEntries,
+  importDecisions,
+  importMatchPool,
+  importSourceIndex,
+  rowStatus,
+  type ImportBatch,
+} from "./imports.js";
 import { paymentMovement } from "./accounts.js";
 import { statementEntries, statementStart } from "./reconciliation.js";
 import { decimal, parseMoney, parseSignedMoney } from "./money.js";
-import { canonical, check, id, integer, object, text, validDate } from "./validation.js";
+import {
+  bytesToHex,
+  canonical,
+  check,
+  id,
+  integer,
+  object,
+  text,
+  utf8Bytes,
+  validDate,
+  voidedSet,
+} from "./validation.js";
 import { workspaceData, type IntakeItem, type Employment, type Benefit } from "./workspace.js";
 import { secretaryRecordInScope, type SecretaryRecordScope } from "./secretary-record-scope.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -82,7 +100,7 @@ export type SecretaryBookkeeping =
     };
 
 export function bookkeepingVersion(value: unknown) {
-  return `bookkeeping:${Array.from(sha256(new TextEncoder().encode(canonical(value))), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  return `bookkeeping:${bytesToHex(sha256(utf8Bytes(canonical(value))))}`;
 }
 export interface SecretaryBookkeepingContext {
   correctionTargets: (Omit<RevisionTarget, "expectedRecord"> & { version: string })[];
@@ -125,13 +143,13 @@ export interface SecretaryBookkeepingContext {
 export function statementVersion(state: State, accountId: string) {
   // No private ledger content leaves this digest; any account movement or completed/reopened
   // statement invalidates the proposal, even if a later correction restores the balance.
+  const reconciliations = state.reconciliations.filter((r) => r.accountId === accountId);
+  const reconciliationIds = new Set(reconciliations.map((r) => r.id));
   return bookkeepingVersion({
     account: state.accounts.find((a) => a.id === accountId),
     entries: state.entries.filter((e) => e.postings.some((p) => p.accountId === accountId)),
-    reconciliations: state.reconciliations.filter((r) => r.accountId === accountId),
-    reopens: state.reconciliationReopens.filter((r) =>
-      state.reconciliations.some((s) => s.id === r.reconciliationId && s.accountId === accountId),
-    ),
+    reconciliations,
+    reopens: state.reconciliationReopens.filter((r) => reconciliationIds.has(r.reconciliationId)),
   });
 }
 export function sourceVersion(item: IntakeItem) {
@@ -139,6 +157,47 @@ export function sourceVersion(item: IntakeItem) {
     ...item,
     documents: item.documents.map(({ location: _location, ...doc }) => doc),
   });
+}
+function batchRowResolutions(state: State, batchId: string) {
+  const byRow = new Map<
+    number,
+    { id: string; actions: State["importResolutions"][number]["actions"] }[]
+  >();
+  for (const r of state.importResolutions) {
+    if (r.batchId !== batchId) continue;
+    const grouped = new Map<number, State["importResolutions"][number]["actions"]>();
+    for (const a of r.actions) {
+      const list = grouped.get(a.rowIndex);
+      if (list) list.push(a);
+      else grouped.set(a.rowIndex, [a]);
+    }
+    for (const [rowIndex, actions] of grouped) {
+      const list = byRow.get(rowIndex);
+      if (list) list.push({ id: r.id, actions });
+      else byRow.set(rowIndex, [{ id: r.id, actions }]);
+    }
+  }
+  return byRow;
+}
+function statementRowHasher(batch: ImportBatch, accountVersion: string) {
+  // Matches canonical({ batch, rowIndex, resolutions, status, account }) key order:
+  // account, batch, resolutions, rowIndex, status.
+  return sha256
+    .create()
+    .update(
+      utf8Bytes(
+        `{"account":${canonical(accountVersion)},"batch":${canonical(batch)},"resolutions":`,
+      ),
+    );
+}
+function finishStatementRowVersion(
+  baseHasher: ReturnType<typeof sha256.create>,
+  rowIndex: number,
+  resolutions: { id: string; actions: State["importResolutions"][number]["actions"] }[],
+  status: ReturnType<typeof rowStatus>,
+) {
+  const suffix = `${canonical(resolutions)},"rowIndex":${rowIndex},"status":${canonical(status)}}`;
+  return `bookkeeping:${bytesToHex(baseHasher.clone().update(utf8Bytes(suffix)).digest())}`;
 }
 export function statementRowVersion(state: State, batchId: string, rowIndex: number) {
   const batch = state.imports.find((b) => b.id === batchId),
@@ -167,44 +226,125 @@ export function secretaryBookkeepingContext(
 ): SecretaryBookkeepingContext {
   const data = workspaceData(state),
     portfolio = portfolioData(state);
-  const household = bookIds.includes("household");
-  const targets = revisionTargets(state).filter(
-    (t) =>
-      transactionIds.includes(t.id) &&
-      bookIds.includes(t.bookId) &&
-      state.entries.filter((e) => e.linkId === t.id).every((e) => bookIds.includes(e.bookId)),
-  );
-  const accounts = state.accounts.filter((a) => a.paymentType && bookIds.includes(a.bookId));
+  const bookSet = new Set(bookIds);
+  const txSet = new Set(transactionIds);
+  const inboxSet = new Set(inboxIds);
+  const voided = voidedSet(state);
+  const household = bookSet.has("household");
+  const entriesByLink = new Map<string, Entry[]>();
+  for (const e of state.entries) {
+    const list = entriesByLink.get(e.linkId);
+    if (list) list.push(e);
+    else entriesByLink.set(e.linkId, [e]);
+  }
+  const targets = transactionIds.length
+    ? revisionTargets(state).filter(
+        (t) =>
+          txSet.has(t.id) &&
+          bookSet.has(t.bookId) &&
+          (entriesByLink.get(t.id) ?? []).every((e) => bookSet.has(e.bookId)),
+      )
+    : [];
+  const accounts = state.accounts.filter((a) => a.paymentType && bookSet.has(a.bookId));
+  const accountIds = new Set(accounts.map((a) => a.id));
   const query = matchText.trim().toLocaleLowerCase();
+  const statementVersionByAccount = new Map<string, string>();
+  const statementAccounts = accounts.map((a) => {
+    const start = statementStart(state, a);
+    const version = statementVersion(state, a.id);
+    statementVersionByAccount.set(a.id, version);
+    return {
+      accountId: a.id,
+      from: start.from,
+      startingCents: start.cents,
+      version,
+    };
+  });
+  let statementRows: SecretaryBookkeepingContext["statementRows"] = [];
+  if (!scope?.selection) {
+    const scopedBatches = state.imports.filter((b) => accountIds.has(b.accountId));
+    if (scopedBatches.length) {
+      const decisions = importDecisions(state);
+      const entriesById = new Map(state.entries.map((e) => [e.id, e]));
+      const sourceIndexByAccount = new Map<string, ReturnType<typeof importSourceIndex>>();
+      const matchPoolByAccount = new Map<string, ReturnType<typeof importMatchPool>>();
+      statementRows = scopedBatches.flatMap((b) => {
+        const matchedRows = b.rows.filter(
+          (r) =>
+            (!!r.date || (!scope?.from && !scope?.to)) &&
+            secretaryRecordInScope(scope, "transactions", "", r.date) &&
+            (!query || [b.fileName, r.description].join(" ").toLocaleLowerCase().includes(query)),
+        );
+        if (!matchedRows.length) return [];
+        let sourceIndex = sourceIndexByAccount.get(b.accountId);
+        if (!sourceIndex) {
+          sourceIndex = importSourceIndex(state, b.accountId);
+          sourceIndexByAccount.set(b.accountId, sourceIndex);
+        }
+        let matchPool = matchPoolByAccount.get(b.accountId);
+        if (!matchPool) {
+          matchPool = importMatchPool(state, b, decisions, voided, Infinity, entriesById);
+          matchPoolByAccount.set(b.accountId, matchPool);
+        }
+        const resolutionsByRow = batchRowResolutions(state, b.id);
+        const baseHasher = statementRowHasher(b, statementVersionByAccount.get(b.accountId)!);
+        return matchedRows.map((r) => {
+          const status = rowStatus(state, b, r, decisions, voided, entriesById, sourceIndex);
+          return {
+            batchId: b.id,
+            accountId: b.accountId,
+            rowIndex: r.index,
+            date: r.date,
+            amount: r.error ? "" : r.cents,
+            description: r.description,
+            sourceId: r.sourceId,
+            error: r.error,
+            status: status.kind,
+            candidates: txSet.size
+              ? candidateEntries(state, b, r, decisions, voided, Infinity, entriesById, matchPool)
+                  .filter((e) => e.date <= r.date && txSet.has(e.linkId))
+                  .map((e) => ({ entryId: e.id, transactionId: e.linkId }))
+              : [],
+            version: finishStatementRowVersion(
+              baseHasher,
+              r.index,
+              resolutionsByRow.get(r.index) ?? [],
+              status,
+            ),
+          };
+        });
+      });
+    }
+  }
   return {
     correctionTargets: targets.map(({ expectedRecord, ...t }) => ({
       ...t,
       version: bookkeepingVersion(expectedRecord),
     })),
-    sources: data.inbox
-      .filter(
-        (i) => inboxIds.includes(i.id) && i.status !== "trashed" && bookIds.includes(i.bookId),
-      )
-      .map((i) => ({
-        id: i.id,
-        title: i.title,
-        bookId: i.bookId,
-        personId: i.personId,
-        version: sourceVersion(i),
-        transactionIds: i.transactionIds.filter((id) => transactionIds.includes(id)),
-        documentCount: i.documents.length,
-      })),
+    sources: inboxSet.size
+      ? data.inbox
+          .filter((i) => inboxSet.has(i.id) && i.status !== "trashed" && bookSet.has(i.bookId))
+          .map((i) => ({
+            id: i.id,
+            title: i.title,
+            bookId: i.bookId,
+            personId: i.personId,
+            version: sourceVersion(i),
+            transactionIds: i.transactionIds.filter((tid) => txSet.has(tid)),
+            documentCount: i.documents.length,
+          }))
+      : [],
     employments: household ? data.employments : [],
     benefits: household ? data.benefits : [],
     paychecks: household
       ? portfolio.paychecks
           .filter(
             (p) =>
-              (!scope?.selection || transactionIds.includes(p.transactionId)) &&
+              (!scope?.selection || txSet.has(p.transactionId)) &&
               (!scope?.from || p.date >= scope.from) &&
               (!scope?.to || p.date <= scope.to) &&
               (!query ||
-                transactionIds.includes(p.transactionId) ||
+                txSet.has(p.transactionId) ||
                 data.employments.some(
                   (j) => j.id === p.employmentId && j.employer.toLocaleLowerCase().includes(query),
                 )),
@@ -215,64 +355,196 @@ export function secretaryBookkeepingContext(
             date: p.date,
             net: p.net,
             voided: p.voided,
-            transactionId: transactionIds.includes(p.transactionId) ? p.transactionId : "",
+            transactionId: txSet.has(p.transactionId) ? p.transactionId : "",
           }))
       : [],
-    salaryReceipts: household
-      ? state.householdTransactions.flatMap((t) =>
-          t.type === "income" &&
-          transactionIds.includes(t.id) &&
-          !state.voids.some((v) => v.targetId === t.id)
-            ? [{ id: t.id, date: t.date, personId: t.recipient, amount: decimal(BigInt(t.cents)) }]
-            : [],
+    salaryReceipts:
+      household && txSet.size
+        ? state.householdTransactions.flatMap((t) =>
+            t.type === "income" && txSet.has(t.id) && !voided.has(t.id)
+              ? [
+                  {
+                    id: t.id,
+                    date: t.date,
+                    personId: t.recipient,
+                    amount: decimal(BigInt(t.cents)),
+                  },
+                ]
+              : [],
+          )
+        : [],
+    statementAccounts,
+    statementMovements: txSet.size
+      ? accounts.flatMap((a) =>
+          statementEntries(state, a.id, "9999-12-31")
+            .filter((e) => txSet.has(e.linkId))
+            .map((e) => ({
+              accountId: a.id,
+              entryId: e.id,
+              transactionId: e.linkId,
+              date: e.date,
+              cents: paymentMovement(a, e).toString(),
+            })),
         )
       : [],
-    statementAccounts: accounts.map((a) => ({
-      accountId: a.id,
-      from: statementStart(state, a).from,
-      startingCents: statementStart(state, a).cents,
-      version: statementVersion(state, a.id),
-    })),
-    statementMovements: accounts.flatMap((a) =>
-      statementEntries(state, a.id, "9999-12-31")
-        .filter((e) => transactionIds.includes(e.linkId))
-        .map((e) => ({
-          accountId: a.id,
-          entryId: e.id,
-          transactionId: e.linkId,
-          date: e.date,
-          cents: paymentMovement(a, e).toString(),
-        })),
-    ),
-    statementRows: scope?.selection
-      ? []
-      : state.imports
-          .filter((b) => accounts.some((a) => a.id === b.accountId))
-          .flatMap((b) =>
-            b.rows
-              .filter(
-                (r) =>
-                  (!!r.date || (!scope?.from && !scope?.to)) &&
-                  secretaryRecordInScope(scope, "transactions", "", r.date) &&
-                  (!query ||
-                    [b.fileName, r.description].join(" ").toLocaleLowerCase().includes(query)),
-              )
-              .map((r) => ({
-                batchId: b.id,
-                accountId: b.accountId,
-                rowIndex: r.index,
-                date: r.date,
-                amount: r.error ? "" : r.cents,
-                description: r.description,
-                sourceId: r.sourceId,
-                error: r.error,
-                status: rowStatus(state, b, r).kind,
-                candidates: candidateEntries(state, b, r)
-                  .filter((e) => e.date <= r.date && transactionIds.includes(e.linkId))
-                  .map((e) => ({ entryId: e.id, transactionId: e.linkId })),
-                version: statementRowVersion(state, b.id, r.index),
-              })),
-          ),
+    statementRows,
+  };
+}
+/** Narrow context for validating one pending bookkeeping preparation without scanning unrelated records. */
+export function secretaryBookkeepingContextForPreparation(
+  state: State,
+  bookIds: string[],
+  preparation: SecretaryBookkeeping,
+): SecretaryBookkeepingContext {
+  const empty: SecretaryBookkeepingContext = {
+    correctionTargets: [],
+    sources: [],
+    employments: [],
+    benefits: [],
+    paychecks: [],
+    salaryReceipts: [],
+    statementRows: [],
+    statementAccounts: [],
+    statementMovements: [],
+  };
+  const bookSet = new Set(bookIds);
+  if (preparation.kind === "paycheck") {
+    if (!bookSet.has("household")) return empty;
+    const data = workspaceData(state),
+      portfolio = portfolioData(state),
+      txId = preparation.payload.transactionId,
+      voided = txId ? voidedSet(state) : null;
+    return {
+      ...empty,
+      employments: data.employments,
+      benefits: data.benefits,
+      paychecks: portfolio.paychecks.map((p) => ({
+        id: p.id,
+        employmentId: p.employmentId,
+        date: p.date,
+        net: p.net,
+        voided: p.voided,
+        transactionId: txId && p.transactionId === txId ? p.transactionId : "",
+      })),
+      salaryReceipts: txId
+        ? state.householdTransactions.flatMap((t) =>
+            t.type === "income" && t.id === txId && !voided!.has(t.id)
+              ? [
+                  {
+                    id: t.id,
+                    date: t.date,
+                    personId: t.recipient,
+                    amount: decimal(BigInt(t.cents)),
+                  },
+                ]
+              : [],
+          )
+        : [],
+    };
+  }
+  if (preparation.kind === "receipt-link" || preparation.kind === "correction") {
+    const p = preparation.payload;
+    const target = revisionTarget(state, p.targetId);
+    const correctionTargets =
+      target &&
+      bookSet.has(target.bookId) &&
+      state.entries.filter((e) => e.linkId === target.id).every((e) => bookSet.has(e.bookId))
+        ? [
+            (({ expectedRecord, ...rest }) => ({
+              ...rest,
+              version: bookkeepingVersion(expectedRecord),
+            }))(target),
+          ]
+        : [];
+    const item = workspaceData(state).inbox.find(
+      (i) => i.id === p.itemId && i.status !== "trashed" && bookSet.has(i.bookId),
+    );
+    const sources = item
+      ? [
+          {
+            id: item.id,
+            title: item.title,
+            bookId: item.bookId,
+            personId: item.personId,
+            version: sourceVersion(item),
+            transactionIds: item.transactionIds.filter((tid) => tid === p.targetId),
+            documentCount: item.documents.length,
+          },
+        ]
+      : [];
+    return { ...empty, correctionTargets, sources };
+  }
+  if (preparation.kind === "statement-match" || preparation.kind === "statement-skip") {
+    const p = preparation.payload;
+    const account = state.accounts.find(
+      (a) => a.id === p.accountId && a.paymentType && bookSet.has(a.bookId),
+    );
+    const batch = account
+      ? state.imports.find((b) => b.id === p.batchId && b.accountId === account.id)
+      : undefined;
+    const row = batch?.rows.find((r) => r.index === p.rowIndex);
+    if (!batch || !row) return empty;
+    const decisions = importDecisions(state),
+      voided = voidedSet(state),
+      entriesById = new Map(state.entries.map((e) => [e.id, e]));
+    const targetTxId =
+      preparation.kind === "statement-match"
+        ? entriesById.get(preparation.payload.entryId)?.linkId
+        : undefined;
+    const status = rowStatus(state, batch, row, decisions, voided, entriesById);
+    const candidates =
+      preparation.kind === "statement-match" && targetTxId
+        ? candidateEntries(state, batch, row, decisions, voided, Infinity, entriesById)
+            .filter((e) => e.date <= row.date && e.linkId === targetTxId)
+            .map((e) => ({ entryId: e.id, transactionId: e.linkId }))
+        : [];
+    return {
+      ...empty,
+      statementRows: [
+        {
+          batchId: batch.id,
+          accountId: batch.accountId,
+          rowIndex: row.index,
+          date: row.date,
+          amount: row.error ? "" : row.cents,
+          description: row.description,
+          sourceId: row.sourceId,
+          error: row.error,
+          status: status.kind,
+          candidates,
+          version: statementRowVersion(state, batch.id, row.index),
+        },
+      ],
+    };
+  }
+  // statement-close
+  const p = preparation.payload;
+  const account = state.accounts.find(
+    (a) => a.id === p.accountId && a.paymentType && bookSet.has(a.bookId),
+  );
+  if (!account) return empty;
+  const start = statementStart(state, account);
+  const entryIdSet = new Set(p.entryIds);
+  const txSet = new Set(state.entries.filter((e) => entryIdSet.has(e.id)).map((e) => e.linkId));
+  return {
+    ...empty,
+    statementAccounts: [
+      {
+        accountId: account.id,
+        from: start.from,
+        startingCents: start.cents,
+        version: statementVersion(state, account.id),
+      },
+    ],
+    statementMovements: statementEntries(state, account.id, "9999-12-31")
+      .filter((e) => txSet.has(e.linkId))
+      .map((e) => ({
+        accountId: account.id,
+        entryId: e.id,
+        transactionId: e.linkId,
+        date: e.date,
+        cents: paymentMovement(account, e).toString(),
+      })),
   };
 }
 

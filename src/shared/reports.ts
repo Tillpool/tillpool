@@ -9,11 +9,10 @@ import {
 } from "./domain.js";
 import { paymentType } from "./accounts.js";
 
+import { csvCell } from "./csv-format.js";
 // Neutralize spreadsheet formulas even after a consumer trims leading whitespace.
 function cell(value: string, neutralize: boolean): string {
-  const safe =
-    neutralize && (/^[\s]*[=+@-]/.test(value) || /^[\t\r\n]/.test(value)) ? `'${value}` : value;
-  return `"${safe.replaceAll('"', '""')}"`;
+  return csvCell(neutralize ? value : { number: value });
 }
 /** All income/expense accounts in the selected books, including module postings and reversals. */
 export function financialTotals(state: State, range: DateRange, book: BookId | "all") {

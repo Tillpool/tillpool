@@ -1,13 +1,17 @@
 import { taxWages, taxWageStale } from "./tax-wages.js";
 import type { State } from "./domain.js";
 import {
-  taxRows,
+  buildTaxIndex,
   taxSourceStale,
   taxEvidenceStale,
   taxWorkpaperSummary,
   taxPreparationIssues,
+  TAX_LINES,
+  type TaxActivity,
+  type TaxPayment,
+  type TaxWorkpaper,
+  type TaxYear,
 } from "./tax-finance.js";
-import { TAX_LINES } from "./tax-finance.js";
 import { TAX_REFERENCES, TAX_REFERENCE_REVIEWED } from "./tax-references.js";
 import { workspaceData } from "./workspace.js";
 import { check, integer, object, text } from "./validation.js";
@@ -25,32 +29,41 @@ export function validateTaxReviewScope(value: unknown): TaxReviewScope {
 }
 /** A current preparation view, never a tax calculation or a restorable snapshot. */
 export function taxReviewContext(state: State, scope: TaxReviewScope) {
-  const profile = taxRows(state, "tax-year").find((y) => y.year === scope.year);
-  const activities = taxRows(state, "tax-activity").filter(
+  const index = buildTaxIndex(state);
+  const years = [...(index.latestRows.get("tax-year")?.values() ?? [])] as TaxYear[];
+  const profile = years.find((y) => y.year === scope.year);
+  const allActivities = [
+    ...(index.latestRows.get("tax-activity")?.values() ?? []),
+  ] as TaxActivity[];
+  const activities = allActivities.filter(
     (a) => a.yearId === profile?.id && (!scope.activityId || a.id === scope.activityId),
   );
   check(!scope.activityId || activities.length === 1, "Choose an activity in this tax year.");
   const activityIds = new Set(activities.map((a) => a.id));
-  const workpapers = taxRows(state, "tax-workpaper").filter((w) => activityIds.has(w.activityId));
+  const workpapers = [...(index.latestRows.get("tax-workpaper")?.values() ?? [])].filter((w) =>
+    activityIds.has((w as TaxWorkpaper).activityId),
+  ) as TaxWorkpaper[];
   // Year-wide payments have no property allocation; omit them in a single-activity review.
   const payments = scope.activityId
     ? []
-    : taxRows(state, "tax-payment").filter((p) => p.yearId === profile?.id);
-  const issues = taxPreparationIssues(state, profile?.id ?? "", scope.activityId);
+    : ([...(index.latestRows.get("tax-payment")?.values() ?? [])].filter(
+        (p) => (p as TaxPayment).yearId === profile?.id,
+      ) as TaxPayment[]);
+  const issues = taxPreparationIssues(state, profile?.id ?? "", scope.activityId, index);
   return {
     scope,
     workspaceRevision: state.revision,
     profile: profile
-      ? { ...profile, evidenceChanged: taxEvidenceStale(state, "tax-year", profile) }
+      ? { ...profile, evidenceChanged: taxEvidenceStale(state, "tax-year", profile, index) }
       : null,
     people: workspaceData(state)
       .people.filter((p) => profile?.personIds.includes(p.id))
       .map(({ id, name, archived }) => ({ id, name, archived })),
     activities: activities.map((a) => {
-      const summary = taxWorkpaperSummary(state, a.id);
+      const summary = taxWorkpaperSummary(state, a.id, index);
       return {
         ...a,
-        evidenceChanged: taxEvidenceStale(state, "tax-activity", a),
+        evidenceChanged: taxEvidenceStale(state, "tax-activity", a, index),
         totalsCents: {
           income: summary.income.toString(),
           expense: summary.expense.toString(),
@@ -60,10 +73,10 @@ export function taxReviewContext(state: State, scope: TaxReviewScope) {
         },
       };
     }),
-    workpapers: workpapers.map((w) => ({ ...w, sourceChanged: taxSourceStale(state, w) })),
-    payments: payments.map((p) => ({ ...p, sourceChanged: taxSourceStale(state, p) })),
+    workpapers: workpapers.map((w) => ({ ...w, sourceChanged: taxSourceStale(state, w, index) })),
+    payments: payments.map((p) => ({ ...p, sourceChanged: taxSourceStale(state, p, index) })),
     wages: (scope.activityId ? [] : taxWages(state).filter((w) => w.yearId === profile?.id)).map(
-      (w) => ({ ...w, sourceChanged: taxWageStale(state, w) }),
+      (w) => ({ ...w, sourceChanged: taxWageStale(state, w, index) }),
     ),
     issues,
     categories: TAX_LINES,

@@ -1,8 +1,8 @@
 import type { Account, Entry, Posting, State } from "./domain.js";
 import { paymentAccount } from "./accounts.js";
-import type { FinanceEvent, FinanceModule } from "./finance-types.js";
+import type { FinanceEvent, FinanceModule, FinanceValidationContext } from "./finance-types.js";
 import { parseMoney } from "./money.js";
-import { canonical, check, id, object, text, validDate } from "./validation.js";
+import { canonical, check, exactFields, id, text, validDate } from "./validation.js";
 
 export interface BusinessLoan {
   id: string;
@@ -103,21 +103,34 @@ export function businessLoanOutstanding(state: State, loanId: string, through?: 
   return total;
 }
 function exactKeys(value: Record<string, unknown>, keys: string[]) {
-  check(
-    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key)),
-    "Unexpected or missing business finance fields.",
-  );
+  exactFields(value, keys, "Unexpected or missing business finance fields.");
 }
-function validate(state: State, event: FinanceEvent) {
+function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationContext) {
   check((kinds as readonly string[]).includes(event.type), "Unknown business finance change.");
-  const value = object(event.value),
-    data = businessFinanceData(state);
+  const value = event.value;
   id(event.id);
   id(value.id);
-  check(
-    !state.financeEvents.some((e) => e.type !== event.type && e.value.id === value.id),
-    "Record ID belongs to another finance record type.",
-  );
+  if (ctx) {
+    const existingType = ctx.recordTypes.get(String(value.id));
+    check(
+      existingType === undefined || existingType === event.type,
+      "Record ID belongs to another finance record type.",
+    );
+  } else {
+    check(
+      !state.financeEvents.some((e) => e.type !== event.type && e.value.id === value.id),
+      "Record ID belongs to another finance record type.",
+    );
+  }
+  const loansMap = ctx
+    ? (ctx.latestByKind.get("business-loan") as ReadonlyMap<string, BusinessLoan> | undefined)
+    : undefined;
+  const advancesMap = ctx
+    ? (ctx.latestByKind.get("business-loan-advance") as
+        | ReadonlyMap<string, BusinessLoanAdvance>
+        | undefined)
+    : undefined;
+  const data = ctx ? undefined : businessFinanceData(state);
   if (event.type === "business-loan") {
     exactKeys(value, [
       "id",
@@ -143,17 +156,23 @@ function validate(state: State, event: FinanceEvent) {
       loan.startDate >= state.openingDate,
       "Loan start cannot precede the ledger opening date.",
     );
+    const isBusinessBook = (bookId: string) =>
+      ctx
+        ? ctx.booksById.get(bookId)?.kind === "business"
+        : state.books.some((b) => b.id === bookId && b.kind === "business");
     check(
       loan.lenderBookId !== loan.borrowerBookId &&
-        [loan.lenderBookId, loan.borrowerBookId].every((bookId) =>
-          state.books.some((b) => b.id === bookId && b.kind === "business"),
-        ),
+        isBusinessBook(loan.lenderBookId) &&
+        isBusinessBook(loan.borrowerBookId),
       "Choose two distinct business books.",
     );
     paymentAccount(state, loan.lenderAccountId, loan.lenderBookId, "bank");
     paymentAccount(state, loan.borrowerAccountId, loan.borrowerBookId, "bank");
-    const prior = data.loans.find((l) => l.id === loan.id);
-    if (prior && data.advances.some((a) => a.loanId === loan.id)) {
+    const prior = ctx ? loansMap?.get(loan.id) : data!.loans.find((l) => l.id === loan.id);
+    const hasAdvances = ctx
+      ? [...(advancesMap?.values() ?? [])].some((a) => a.loanId === loan.id)
+      : data!.advances.some((a) => a.loanId === loan.id);
+    if (prior && hasAdvances) {
       const route = (l: BusinessLoan) => [
         l.lenderBookId,
         l.borrowerBookId,
@@ -180,10 +199,17 @@ function validate(state: State, event: FinanceEvent) {
     ...(repayment ? ["advanceId", "interest", "total"] : []),
   ]);
   check(value.id === event.id, "Financial record identity must match its operation.");
-  check(
-    !state.financeEvents.some((e) => e.value.id === value.id),
-    "Financial records are immutable. Void and replace them.",
-  );
+  if (ctx) {
+    check(
+      !ctx.recordTypes.has(String(value.id)),
+      "Financial records are immutable. Void and replace them.",
+    );
+  } else {
+    check(
+      !state.financeEvents.some((e) => e.value.id === value.id),
+      "Financial records are immutable. Void and replace them.",
+    );
+  }
   const movement = value as unknown as BusinessLoanRepayment;
   id(movement.loanId);
   id(movement.lenderAccountId);
@@ -191,7 +217,9 @@ function validate(state: State, event: FinanceEvent) {
   validDate(movement.date);
   text(movement.memo, "Memo", 200, true);
   const principal = parseMoney(text(movement.principal, "Principal", 30));
-  const loan = data.loans.find((l) => l.id === movement.loanId);
+  const loan = ctx
+    ? loansMap?.get(movement.loanId)
+    : data!.loans.find((l) => l.id === movement.loanId);
   check(loan, "Choose an existing business loan.");
   check(movement.date >= loan.startDate, "Movement cannot precede the loan start date.");
   check(
@@ -206,9 +234,14 @@ function validate(state: State, event: FinanceEvent) {
     check(principal > 0n, "Advance principal must be positive.");
   } else {
     id(movement.advanceId);
-    const advance = data.advances.find((a) => a.id === movement.advanceId);
+    const advance = ctx
+      ? advancesMap?.get(movement.advanceId)
+      : data!.advances.find((a) => a.id === movement.advanceId);
+    const advanceActive = ctx
+      ? !!advance && !ctx.voidedTargets.has(advance.id)
+      : !!advance && active(state, advance.id);
     check(
-      advance && advance.loanId === loan.id && active(state, advance.id),
+      advance && advance.loanId === loan.id && advanceActive,
       "Choose an active advance on this loan.",
     );
     check(movement.date >= advance.date, "Repayment cannot precede its advance.");
@@ -218,10 +251,20 @@ function validate(state: State, event: FinanceEvent) {
       total > 0n && principal + interest === total,
       "Repayment total must equal principal plus explicit interest, down to the cent.",
     );
-    check(
-      principal <= advanceOutstanding(state, advance.id, undefined, data),
-      "Repayment exceeds this advance's outstanding principal.",
-    );
+    const outstanding = ctx
+      ? (() => {
+          const repaymentsMap = ctx.latestByKind.get("business-loan-repayment") as
+            | ReadonlyMap<string, BusinessLoanRepayment>
+            | undefined;
+          let paid = 0n;
+          if (repaymentsMap)
+            for (const r of repaymentsMap.values())
+              if (r.advanceId === advance.id && !ctx.voidedTargets.has(r.id))
+                paid += parseMoney(r.principal);
+          return parseMoney(advance.principal) - paid;
+        })()
+      : advanceOutstanding(state, advance.id, undefined, data);
+    check(principal <= outstanding, "Repayment exceeds this advance's outstanding principal.");
   }
 }
 function post(accountId: string, side: Posting["side"], cents: bigint): Posting[] {

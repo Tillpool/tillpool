@@ -1,6 +1,6 @@
 import type { State } from "./domain.js";
 import { parseMoney } from "./money.js";
-import { check, validDate } from "./validation.js";
+import { check, validDate, voidedSet } from "./validation.js";
 import { debtBalance, wealthData } from "./wealth-finance.js";
 
 export const DEBT_PAYOFF_MAX_MONTHS = 1200;
@@ -128,6 +128,7 @@ export function debtPayoffComparison(state: State, asOf: string, extraMonthlyPay
   validDate(asOf);
   check(asOf >= state.openingDate, "Scenario start cannot precede the household opening date.");
   const data = wealthData(state);
+  const voided = voidedSet(state);
   const debts: PayoffDebt[] = [];
   const excluded: string[] = [];
   for (const debt of data.debts) {
@@ -138,13 +139,10 @@ export function debtPayoffComparison(state: State, asOf: string, extraMonthlyPay
       continue;
     }
     check(
-      data.openings.some(
-        (o) =>
-          o.debtId === debt.id && o.date <= asOf && !state.voids.some((v) => v.targetId === o.id),
-      ),
+      data.openings.some((o) => o.debtId === debt.id && o.date <= asOf && !voided.has(o.id)),
       `${debt.name}: record an opening balance before comparing payoff scenarios.`,
     );
-    debts.push({ ...debt, balance: debtBalance(state, debt.id, asOf) });
+    debts.push({ ...debt, balance: debtBalance(state, debt.id, asOf, voided) });
   }
   return {
     principal: debts.reduce((n, d) => n + d.balance, 0n),

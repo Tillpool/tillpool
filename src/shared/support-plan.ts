@@ -195,12 +195,19 @@ export function premiumPeriod(
 }
 /** A copied premium must still have the same source, months, payer and cash amount. */
 export function premiumChanges(state: State, p: SupportPlan, replay = false): Change[] {
+  if (!p.premiums.length) return [];
   const choices = premiumOptions(state, replay);
+  const historyByYear = new Map<number, ReturnType<typeof planHistory>>();
   const seen = new Set<string>();
   return p.premiums.map((link) => {
     shape(link, { key: "", year: 0, policy: "", version: "", day: "" });
     const option = choices.find((o) => o.year === link.year && o.policy === link.policy);
-    const original = planHistory(state, link.year).find((v) => v.version === link.version)?.plan;
+    let history = historyByYear.get(link.year);
+    if (!history) {
+      history = planHistory(state, link.year);
+      historyByYear.set(link.year, history);
+    }
+    const original = history.find((v) => v.version === link.version)?.plan;
     const old = original?.coverage.find((c) => c.key === link.policy);
     check(
       option?.ready &&
@@ -226,11 +233,18 @@ export function premiumChanges(state: State, p: SupportPlan, replay = false): Ch
     };
   });
 }
-export function validateSupport(state: State, p: SupportPlan, replay = false) {
+export function validateSupport(
+  state: State,
+  p: SupportPlan,
+  replay = false,
+  expectedVersion?: string | null,
+): Change[] {
   shape(p, newSupportPlan(""));
   check(p.id === "support-forecast", "Invalid support forecast ID.");
+  const currentVersion =
+    expectedVersion !== undefined ? expectedVersion : (savedSupport(state)?.version ?? null);
   check(
-    p.beforeVersion === (savedSupport(state)?.version ?? null),
+    p.beforeVersion === currentVersion,
     "Support forecast changed. Review the saved version before editing.",
   );
   validWindow(p.asOf, p.months);
@@ -259,7 +273,8 @@ export function validateSupport(state: State, p: SupportPlan, replay = false) {
     check(c.frequency !== "once" || c.end === "", "One-time costs have only one date.");
     positive(c.amount, "amount for each cash change");
   }
-  const allCosts = [...p.changes, ...premiumChanges(state, p, replay)];
+  const linkedPremiums = premiumChanges(state, p, replay);
+  const allCosts = [...p.changes, ...linkedPremiums];
   for (const a of p.awards) {
     shape(a, newAward(""));
     selection(a.program, programs);
@@ -291,6 +306,7 @@ export function validateSupport(state: State, p: SupportPlan, replay = false) {
     );
     positive(f.limit, "monthly savings limit");
   }
+  return linkedPremiums;
 }
 export const module: FinanceModule = {
   kinds: ["support-forecast"],
@@ -300,6 +316,9 @@ export const module: FinanceModule = {
   records: () => [],
   validate(state, event, context) {
     check(event.id !== event.value.id, "Use a separate forecast operation ID.");
-    validateSupport(state, event.value as unknown as SupportPlan, !!context);
+    const expectedVersion = context
+      ? (context.latestVersionByKey.get("support-forecast:support-forecast") ?? null)
+      : undefined;
+    validateSupport(state, event.value as unknown as SupportPlan, !!context, expectedVersion);
   },
 };

@@ -6,14 +6,15 @@ import {
   validateAmountCalculation,
   sourceContainsAmount,
 } from "./agent-evidence.js";
-import type { Command, State } from "./domain.js";
+import type { Command, Income, Purchase, State } from "./domain.js";
+import type { HouseholdTransaction } from "./household.js";
 import type { DocumentProposal } from "./document-review.js";
 import { replyEvidenceMatches } from "./document-review.js";
 import { paymentAccount } from "./accounts.js";
 import { completeSecretaryDraft } from "./secretary.js";
 import { decimal, parseMoney } from "./money.js";
 import { portfolioData } from "./portfolio.js";
-import { canonical, check, id, object, text, timestamp } from "./validation.js";
+import { canonical, check, id, object, text, timestamp, voidedSet } from "./validation.js";
 import { intakeSource, intakeTransactionIds, workspaceData, type IntakeItem } from "./workspace.js";
 
 export type EntryCommand = Extract<
@@ -46,6 +47,48 @@ export interface RevisionTarget {
   memo: string;
   expectedRecord: string;
 }
+function revisionTargetFromPurchase(p: Purchase): RevisionTarget {
+  return {
+    id: p.id,
+    kind: "expense",
+    bookId: p.bookId,
+    personId: "",
+    payee: p.payee,
+    date: p.date,
+    amount: decimal(BigInt(p.totalCents)),
+    category: p.category,
+    memo: p.memo,
+    expectedRecord: canonical(p),
+  };
+}
+function revisionTargetFromIncome(i: Income): RevisionTarget {
+  return {
+    id: i.id,
+    kind: "income",
+    bookId: i.bookId,
+    personId: "",
+    payee: i.payer,
+    date: i.date,
+    amount: decimal(BigInt(i.grossCents)),
+    category: i.category,
+    memo: i.memo,
+    expectedRecord: canonical(i),
+  };
+}
+function revisionTargetFromHousehold(h: HouseholdTransaction): RevisionTarget {
+  return {
+    id: h.id,
+    kind: h.type === "expense" ? "expense" : "income",
+    bookId: "household",
+    personId: h.type === "income" ? h.recipient : "",
+    payee: h.type === "income" ? h.payer : h.payee,
+    date: h.date,
+    amount: decimal(BigInt(h.cents)),
+    category: h.category,
+    memo: h.memo,
+    expectedRecord: canonical(h),
+  };
+}
 export function revisionTarget(
   state: State,
   targetId: string,
@@ -53,27 +96,22 @@ export function revisionTarget(
 ): RevisionTarget | undefined {
   if (!includeVoided && state.voids.some((v) => v.targetId === targetId)) return;
   const p = state.purchases.find((p) => p.id === targetId);
+  if (p) return revisionTargetFromPurchase(p);
   const i = state.incomes.find((i) => i.id === targetId);
+  if (i) return revisionTargetFromIncome(i);
   const h = state.householdTransactions.find((h) => h.id === targetId);
-  const record = p ?? i ?? h;
-  if (!record) return;
-  return {
-    id: targetId,
-    kind: p || h?.type === "expense" ? "expense" : "income",
-    bookId: p?.bookId ?? i?.bookId ?? "household",
-    personId: h?.type === "income" ? h.recipient : "",
-    payee: p?.payee ?? i?.payer ?? (h?.type === "income" ? h.payer : h!.payee),
-    date: record.date,
-    amount: decimal(BigInt(p?.totalCents ?? i?.grossCents ?? h!.cents)),
-    category: record.category,
-    memo: record.memo,
-    expectedRecord: canonical(record),
-  };
+  if (h) return revisionTargetFromHousehold(h);
+  return undefined;
 }
 export function revisionTargets(state: State, includeVoided = false): RevisionTarget[] {
-  return [...state.purchases, ...state.incomes, ...state.householdTransactions]
-    .flatMap((r) => revisionTarget(state, r.id, includeVoided) ?? [])
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const voided = includeVoided ? null : voidedSet(state);
+  const targets: RevisionTarget[] = [];
+  for (const p of state.purchases)
+    if (!voided?.has(p.id)) targets.push(revisionTargetFromPurchase(p));
+  for (const i of state.incomes) if (!voided?.has(i.id)) targets.push(revisionTargetFromIncome(i));
+  for (const h of state.householdTransactions)
+    if (!voided?.has(h.id)) targets.push(revisionTargetFromHousehold(h));
+  return targets.sort((a, b) => b.date.localeCompare(a.date));
 }
 export function documentDrafts(item: IntakeItem): NonNullable<IntakeItem["drafts"]> {
   return item.drafts ?? [];
@@ -214,18 +252,46 @@ export function secretaryNewEntry(
     parseMoney(proposal.amount),
     ...(proposal.net !== undefined ? [parseMoney(proposal.net)] : []),
   ];
+  const voided = voidedSet(state);
+  let duplicate = false;
+  if (proposal.kind === "expense") {
+    if (proposal.bookId === "household") {
+      duplicate = state.householdTransactions.some(
+        (h) =>
+          h.type === "expense" &&
+          !voided.has(h.id) &&
+          h.date === proposal.date &&
+          incomingAmounts.includes(BigInt(h.cents)),
+      );
+    } else {
+      duplicate = state.purchases.some(
+        (p) =>
+          !voided.has(p.id) &&
+          p.bookId === proposal.bookId &&
+          p.date === proposal.date &&
+          incomingAmounts.includes(BigInt(p.totalCents)),
+      );
+    }
+  } else if (proposal.bookId === "household") {
+    duplicate = state.householdTransactions.some(
+      (h) =>
+        h.type === "income" &&
+        !voided.has(h.id) &&
+        h.date === proposal.date &&
+        incomingAmounts.includes(BigInt(h.cents)),
+    );
+  } else {
+    duplicate = state.incomes.some(
+      (i) =>
+        !voided.has(i.id) &&
+        i.bookId === proposal.bookId &&
+        i.date === proposal.date &&
+        (incomingAmounts.includes(BigInt(i.grossCents)) ||
+          incomingAmounts.includes(BigInt(i.netCents))),
+    );
+  }
   check(
-    !revisionTargets(state).some(
-      (t) =>
-        t.kind === proposal.kind &&
-        t.bookId === proposal.bookId &&
-        t.date === proposal.date &&
-        (incomingAmounts.includes(parseMoney(t.amount)) ||
-          (proposal.kind === "income" &&
-            state.incomes.some(
-              (income) => income.id === t.id && incomingAmounts.includes(BigInt(income.netCents)),
-            ))),
-    ),
+    !duplicate,
     "A recorded transaction of this type has the same date and amount. Review this possible duplicate manually.",
   );
   if (inboxNeedsApproval(item, proposal.kind)) {
@@ -342,12 +408,11 @@ export function applyDocumentEntry(
     "Inbox source or instructions changed. Reopen the current item before saving.",
   );
   check(raw.actor === "user" || raw.actor === "secretary", "Choose a document entry actor.");
-  const drafts = documentDrafts(item).map((d) => structuredClone(d));
-  const existing = drafts.find((d) => d.id === draftId);
+  const existing = documentDrafts(item).find((d) => d.id === draftId);
   check(!existing?.transactionId, "This transaction draft has already been saved.");
   const proposal = raw.proposal as DocumentProposal | undefined;
   check(proposal, "Review a source-linked transaction proposal before saving.");
-  const revision = proposal?.revision;
+  const revision = proposal.revision;
   // The caller has already handled retries of a completed parent. A new parent
   // must create its own children, even if an independent operation would match.
   check(
@@ -356,14 +421,12 @@ export function applyDocumentEntry(
     ),
     "Document entry child operation ID already used.",
   );
-  if (proposal) {
-    check(
-      proposal.sourceItemId === item.id &&
-        proposal.originalNotes === item.text &&
-        canonical(proposal.documentIds) === canonical(item.documents.map((d) => d.id)),
-      "Keep the transaction's original source links.",
-    );
-  }
+  check(
+    proposal.sourceItemId === item.id &&
+      proposal.originalNotes === item.text &&
+      canonical(proposal.documentIds) === canonical(item.documents.map((d) => d.id)),
+    "Keep the transaction's original source links.",
+  );
   if (raw.actor === "secretary") {
     check(
       item.status === "new" &&
@@ -498,11 +561,12 @@ export function documentEntryItem(
       : {}),
     reviewedCandidates: proposal.reviewedCandidates.filter((candidate) => {
       if (proposal.fees !== undefined && ["fees", "net"].includes(candidate.field)) {
-        const income = state.incomes.find((i) => i.id === transactionId);
         return (
-          !!income &&
+          !!postedIncome &&
           candidate.value ===
-            decimal(BigInt(candidate.field === "fees" ? income.feesCents : income.netCents))
+            decimal(
+              BigInt(candidate.field === "fees" ? postedIncome.feesCents : postedIncome.netCents),
+            )
         );
       }
       const field =

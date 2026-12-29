@@ -1,4 +1,4 @@
-import { check, integer, object, text, validDate } from "./validation.js";
+import { check, integer, object, text, validDate, withinUtf8Bytes } from "./validation.js";
 import { parseSignedMoney } from "./money.js";
 export const MAX_CSV_BYTES = 1024 * 1024;
 export const MAX_CSV_ROWS = 500;
@@ -23,25 +23,9 @@ export interface CsvRow {
   cents: string;
   error: string;
 }
-function withinCsvBytes(source: string): boolean {
-  if (source.length > MAX_CSV_BYTES) return false;
-  if (source.length * 3 <= MAX_CSV_BYTES) return true;
-  let bytes = 0;
-  for (let i = 0; i < source.length; i++) {
-    const code = source.charCodeAt(i);
-    if (code < 0x80) bytes += 1;
-    else if (code < 0x800) bytes += 2;
-    else if (code >= 0xd800 && code <= 0xdbff) {
-      bytes += 4;
-      i++;
-    } else bytes += 3;
-    if (bytes > MAX_CSV_BYTES) return false;
-  }
-  return true;
-}
 export function parseCsv(source: string, delimiter: CsvMapping["delimiter"]): string[][] {
   check(
-    typeof source === "string" && withinCsvBytes(source) && !source.includes("\0"),
+    typeof source === "string" && withinUtf8Bytes(source, MAX_CSV_BYTES) && !source.includes("\0"),
     "Choose a UTF-8 CSV no larger than 1 MB.",
   );
   check([",", ";", "\t"].includes(delimiter), "Choose a supported delimiter.");

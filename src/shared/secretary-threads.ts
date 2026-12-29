@@ -1,6 +1,10 @@
 import type { State } from "./domain.js";
 import type { SecretaryMessage } from "./secretary-messages.js";
-import { secretaryMessageReplyState } from "./secretary-attention.js";
+import {
+  buildSecretaryReplyIndex,
+  secretaryMessageReplyState,
+  type SecretaryReplyIndex,
+} from "./secretary-attention.js";
 import { secretaryPreparationResult } from "./secretary-preparations.js";
 import { workspaceData } from "./workspace.js";
 
@@ -18,8 +22,10 @@ export interface SecretaryThread {
  * Agent context still follows only the explicitly selected reply ancestry. */
 export function secretaryThreads(state: State): SecretaryThread[] {
   const data = workspaceData(state),
-    messages = data.secretaryMessages,
-    byId = new Map(messages.map((message, index) => [message.id, index])),
+    messages = data.secretaryMessages;
+  if (!messages.length) return [];
+  const replyIndex = buildSecretaryReplyIndex(state, data),
+    byId = replyIndex.messageIndexById,
     parents = messages.map((_, index) => index),
     sources = new Map<string, number>();
   function root(index: number): number {
@@ -46,10 +52,12 @@ export function secretaryThreads(state: State): SecretaryThread[] {
   const groups = new Map<number, SecretaryMessage[]>();
   messages.forEach((message, index) => {
     const key = root(index);
-    groups.set(key, [...(groups.get(key) ?? []), message]);
+    const list = groups.get(key);
+    if (list) list.push(message);
+    else groups.set(key, [message]);
   });
   return [...groups.values()]
-    .map((members) => secretaryThread(state, members, data))
+    .map((members) => secretaryThread(state, members, data, replyIndex))
     .sort((a, b) => byId.get(b.latest.id)! - byId.get(a.latest.id)!);
 }
 
@@ -57,11 +65,13 @@ export function secretaryThread(
   state: State,
   messages: SecretaryMessage[],
   data = workspaceData(state),
+  replyIndex?: SecretaryReplyIndex,
 ): SecretaryThread {
   const latest = messages.at(-1)!;
-  const questions = messages.filter(
-    (m) => secretaryMessageReplyState(state, m, data) === "needs-reply",
+  const replyStates = new Map(
+    messages.map((m) => [m.id, secretaryMessageReplyState(state, m, data, replyIndex)]),
   );
+  const questions = messages.filter((m) => replyStates.get(m.id) === "needs-reply");
   const pendingForms = messages.flatMap((message) =>
     message.status === "done"
       ? []
@@ -73,19 +83,14 @@ export function secretaryThread(
             : [],
         ),
   );
-  const done =
-    !questions.length &&
-    !pendingForms.length &&
-    secretaryMessageReplyState(state, latest, data) === "done";
+  const done = !questions.length && !pendingForms.length && replyStates.get(latest.id) === "done";
   return {
     id: messages[0]!.id,
     messages,
     latest,
     unread: done
       ? 0
-      : messages.filter(
-          (m) => m.status === "unread" && secretaryMessageReplyState(state, m, data) !== "done",
-        ).length,
+      : messages.filter((m) => m.status === "unread" && replyStates.get(m.id) !== "done").length,
     questions,
     pendingForms,
     done,

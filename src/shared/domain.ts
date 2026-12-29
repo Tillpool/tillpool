@@ -29,6 +29,7 @@ import {
   sameImport,
   validateImports,
   importDecisions,
+  importSourceIndex,
   validateDecision,
   reviewRow,
   postingEntry,
@@ -58,6 +59,8 @@ import {
   canonical,
   validDate,
   timestamp,
+  voidedSet,
+  withinUtf8Bytes,
 } from "./validation.js";
 import { parseMoney, parseSignedMoney } from "./money.js";
 import {
@@ -833,7 +836,7 @@ function apply(
   } else if (raw.type === "workspace-change") {
     const kind = payload.kind as WorkspaceChange["type"];
     validateWorkspaceValue(state, kind, payload.value);
-    const value = structuredClone(payload.value) as WorkspaceChange["value"];
+    const value = payload.value as WorkspaceChange["value"];
     if (kind === "book") {
       const b = value as import("./workspace.js").NewBook;
       state.books.push({ ...b, kind: "business" });
@@ -890,13 +893,18 @@ function apply(
       recordedAt: timestamp(payload.recordedAt),
     };
     const decisions = importDecisions(state);
+    const canceled = voidedSet(state);
+    const entriesById = new Map(state.entries.map((e) => [e.id, e]));
+    const sourceIndex = importSourceIndex(state, batch.accountId);
+    const rowsByIndex = new Map(batch.rows.map((r) => [r.index, r]));
     for (const a of actions) {
-      const row = batch.rows.find((r) => r.index === a.rowIndex);
+      const row = rowsByIndex.get(a.rowIndex);
       check(row, "Missing imported row.");
-      reviewRow(state, batch, row, a, decisions);
+      reviewRow(state, batch, row, a, decisions, canceled, entriesById, sourceIndex);
       if (a.action === "post") {
         const recordId = importPostingId(review.id, row.index);
         check(!state.operations.some((o) => o.id === recordId), "Import posting ID already used.");
+        const prevEntryCount = state.entries.length;
         state = apply(
           state,
           { ...a.posting, id: recordId, expectedRevision: state.revision },
@@ -904,6 +912,10 @@ function apply(
           undefined,
           "none",
         );
+        for (let i = prevEntryCount; i < state.entries.length; i++) {
+          const entry = state.entries[i]!;
+          entriesById.set(entry.id, entry);
+        }
         review.actions.push({ ...a, entryId: postingEntry(state, batch, row, recordId).id });
       } else review.actions.push(a);
       decisions.set(rowKey(batch, row), review.actions.at(-1)!);
@@ -1156,21 +1168,7 @@ function openingEntriesEqual(want: Entry, actual: Entry): boolean {
   return postingsEqual(wp, ap);
 }
 function withinMaxStateBytes(serialized: string): boolean {
-  if (serialized.length > MAX_STATE_BYTES) return false;
-  // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes.
-  if (serialized.length * 3 <= MAX_STATE_BYTES) return true;
-  let bytes = 0;
-  for (let i = 0; i < serialized.length; i++) {
-    const code = serialized.charCodeAt(i);
-    if (code < 0x80) bytes += 1;
-    else if (code < 0x800) bytes += 2;
-    else if (code >= 0xd800 && code <= 0xdbff) {
-      bytes += 4;
-      i++;
-    } else bytes += 3;
-    if (bytes > MAX_STATE_BYTES) return false;
-  }
-  return true;
+  return withinUtf8Bytes(serialized, MAX_STATE_BYTES);
 }
 function paymentAccountFromMap(
   accountsById: Map<string, Account>,
@@ -1540,13 +1538,7 @@ function validateStateInternal(value: unknown): { state: State; serialized: stri
     id(v.id);
     id(v.targetId);
     text(v.reason, "Correction reason", 500);
-    text(v.recordedAt, "Correction timestamp", 24);
-    check(
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v.recordedAt) &&
-        Number.isFinite(Date.parse(v.recordedAt)) &&
-        new Date(v.recordedAt).toISOString() === v.recordedAt,
-      "Invalid correction timestamp.",
-    );
+    timestamp(v.recordedAt);
     const originals = expectedByLink.get(v.targetId) ?? [];
     check(
       (zeroEntryVoidableIds.has(v.targetId) ||

@@ -1,5 +1,5 @@
 import type { State } from "./domain.js";
-import type { FinanceModule } from "./finance-types.js";
+import type { FinanceModule, FinanceValidationContext } from "./finance-types.js";
 import { parseMoney, parseSignedMoney, money } from "./money.js";
 import { check, id, object, text } from "./validation.js";
 import { workspaceData } from "./workspace.js";
@@ -159,15 +159,20 @@ function rows(values: unknown) {
     used.add(key);
   }
 }
-export function supportSources(state: State, year: number) {
+export function supportSources(
+  state: State,
+  year: number,
+  records?: Iterable<ReturnType<typeof transactionRecords>[number]>,
+) {
   const accounts = new Set(
     state.accounts
       .filter((a) => a.bookId === "household" && (a.kind === "expense" || a.kind === "income"))
       .map((a) => a.id),
   );
   const amounts = new Map<string, bigint>();
+  const prefix = `${year}-`;
   for (const e of state.entries) {
-    if (e.bookId !== "household" || e.kind === "void" || !e.date.startsWith(year + "-")) continue;
+    if (e.bookId !== "household" || e.kind === "void" || !e.date.startsWith(prefix)) continue;
     for (const p of e.postings)
       if (accounts.has(p.accountId))
         amounts.set(
@@ -176,7 +181,7 @@ export function supportSources(state: State, year: number) {
         );
   }
   const result = new Map<string, { date: string; description: string; amount: bigint }>();
-  for (const r of transactionRecords(state)) {
+  for (const r of records ?? transactionRecords(state)) {
     const amount = amounts.get(r.id);
     if (amount && !r.voided && (r.type === "expense" || r.type === "income"))
       result.set(r.id, { date: r.date, description: r.description, amount });
@@ -193,14 +198,17 @@ export function availableSupport(p: HouseholdPlan, sources: SupportSources) {
     }
   return left;
 }
-export function validatePlan(state: State, p: HouseholdPlan) {
+export function validatePlan(state: State, p: HouseholdPlan, ctx?: FinanceValidationContext) {
   shape(p, blankPlan(2026));
   check(
     getRules(p.year) && p.id === "household-plan." + p.year,
     "Unsupported household plan year.",
   );
+  const expectedVersion = ctx
+    ? (ctx.latestVersionByKey.get(`household-plan:${p.id}`) ?? null)
+    : (currentPlan(state, p.year)?.version ?? null);
   check(
-    p.beforeVersion === (currentPlan(state, p.year)?.version ?? null),
+    p.beforeVersion === expectedVersion,
     "The annual plan changed. Reload the saved plan before editing.",
   );
   check(
@@ -222,12 +230,18 @@ export function validatePlan(state: State, p: HouseholdPlan) {
     text(s.label, "Income label", 64, true);
     for (const v of [s.actual, s.remaining]) if (v !== "") parseSignedMoney(v);
   }
-  const members = workspaceData(state).people;
-  const filers = taxRows(state, "tax-year").find((y) => y.year === p.year)?.personIds ?? [];
+  const members = (ctx ? ctx.getWorkspaceData() : workspaceData(state)).people;
+  const taxYears = ctx
+    ? ([...(ctx.latestByKind.get("tax-year")?.values() ?? [])] as {
+        year: number;
+        personIds: string[];
+      }[])
+    : taxRows(state, "tax-year");
+  const filers = taxYears.find((y) => y.year === p.year)?.personIds ?? [];
   const links = new Set<string>(),
     names = new Set<string>();
   const sources = p.people.some((d) => Array.isArray(d.costs) && d.costs.length)
-    ? supportSources(state, p.year)
+    ? supportSources(state, p.year, ctx?.getTransactionRecords().values())
     : new Map<string, { date: string; description: string; amount: bigint }>();
 
   for (const d of p.people) {
@@ -314,9 +328,9 @@ export const module: FinanceModule = {
   accounts: () => [],
   entries: () => [],
   records: () => [],
-  validate(state, event) {
+  validate(state, event, ctx) {
     check(event.id !== event.value.id, "Use a separate plan operation ID.");
-    validatePlan(state, event.value as unknown as HouseholdPlan);
+    validatePlan(state, event.value as unknown as HouseholdPlan, ctx);
   },
 };
 

@@ -1,8 +1,17 @@
 import type { State } from "./domain.js";
-import type { FinanceEvent, FinanceModule } from "./finance-types.js";
+import type { FinanceEvent, FinanceModule, FinanceValidationContext } from "./finance-types.js";
 import { parseMoney } from "./money.js";
 import { transactionRecords, type TransactionRecord } from "./transactions.js";
-import { check, cents, id, integer, object, text, validDate } from "./validation.js";
+import {
+  check,
+  cents,
+  dayNumber,
+  exactFields,
+  id,
+  integer,
+  text,
+  validDate,
+} from "./validation.js";
 import { wealthData, type DebtDefinition } from "./wealth-finance.js";
 import { nextOccurrence, workspaceData, type RecurringPayment } from "./workspace.js";
 
@@ -68,12 +77,7 @@ const KINDS: PlanningKind[] = [
   "recurring-link",
 ];
 function fields(value: unknown, keys: string[]) {
-  const v = object(value);
-  check(
-    Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k)),
-    "Invalid planning fields.",
-  );
-  return v;
+  return exactFields(value, keys, "Invalid planning fields.");
 }
 function bool(v: unknown): boolean {
   check(typeof v === "boolean", "Use an explicit archive status.");
@@ -199,7 +203,7 @@ export function planningRows<K extends PlanningKind>(
   const rows = new Map<string, PlanningValues[K]>();
   for (const e of state.financeEvents)
     if (e.type === kind) {
-      const v = parse(kind, e.value);
+      const v = e.value as unknown as PlanningValues[K];
       rows.set(v.id, v);
     }
   return [...rows.values()];
@@ -487,19 +491,18 @@ function compatible(
   state: State,
   record: TransactionRecord,
   template: RecurringPayment,
-  dueDate: string,
+  dueDay: number,
+  targetPayee: string,
   debtPayments: ReadonlySet<string>,
 ) {
-  const days =
-    Math.abs(Date.parse(`${record.date}T00:00:00Z`) - Date.parse(`${dueDate}T00:00:00Z`)) /
-    86400000;
+  const days = Math.abs(dayNumber(record.date) - dueDay);
   return (
     !record.voided &&
     ((record.type === "repayment" && debtPayments.has(record.id)) ||
       ((template.kind === "income"
         ? record.type === "income" || record.type === "settlement"
         : record.type === "expense") &&
-        normalized(record.description) === normalized(template.payee))) &&
+        normalized(record.description) === targetPayee)) &&
     record.bookIds.includes(template.bookId) &&
     record.accountIds.includes(template.accountId) &&
     days <= 14 &&
@@ -507,10 +510,14 @@ function compatible(
     paymentImpact(state, record, template) > 0n
   );
 }
-export function recurringMatches(state: State) {
-  const links = planningRows(state, "recurring-link");
+export function recurringMatches(
+  state: State,
+  recordsById?: ReadonlyMap<string, TransactionRecord>,
+  linksInput?: readonly RecurringLink[],
+) {
+  const links = linksInput ?? planningRows(state, "recurring-link");
   if (!links.length) return [];
-  const records = new Map(transactionRecords(state).map((r) => [r.id, r]));
+  const records = recordsById ?? new Map(transactionRecords(state).map((r) => [r.id, r]));
   return links.map((link) => {
     const record = records.get(link.transactionId);
     // Template edits do not rewrite an explicitly confirmed historical match.
@@ -565,10 +572,14 @@ export function recurringCandidates(
   template: RecurringPayment,
   dueDate: string,
   occurrenceId = "",
+  recordsById?: ReadonlyMap<string, TransactionRecord>,
+  linksInput?: readonly RecurringLink[],
 ) {
   validDate(dueDate);
+  const allRecords = recordsById ? [...recordsById.values()] : transactionRecords(state);
+  const byId = recordsById ?? new Map(allRecords.map((r) => [r.id, r]));
   const used = new Set(
-    recurringMatches(state)
+    recurringMatches(state, byId, linksInput)
       .filter((m) => m.id !== occurrenceId && m.source)
       .map((m) => m.transactionId),
   );
@@ -580,13 +591,15 @@ export function recurringCandidates(
       if (eligible.has(payment.debtId) && payment.accountId === template.accountId)
         debtPayments.add(payment.id);
   }
-  return transactionRecords(state)
-    .filter((r) => !used.has(r.id) && compatible(state, r, template, dueDate, debtPayments))
-    .sort(
-      (a, b) =>
-        Math.abs(Date.parse(a.date) - Date.parse(dueDate)) -
-          Math.abs(Date.parse(b.date) - Date.parse(dueDate)) || a.id.localeCompare(b.id),
-    );
+  const dueDay = dayNumber(dueDate);
+  const targetPayee = normalized(template.payee);
+  return allRecords
+    .filter(
+      (r) => !used.has(r.id) && compatible(state, r, template, dueDay, targetPayee, debtPayments),
+    )
+    .map((record) => ({ record, dist: Math.abs(dayNumber(record.date) - dueDay) }))
+    .sort((a, b) => a.dist - b.dist || a.record.id.localeCompare(b.record.id))
+    .map((entry) => entry.record);
 }
 /** Bounded generation for an explicit window; old saved occurrence dates remain inspectable. */
 export function recurringDueDates(
@@ -609,19 +622,24 @@ export function recurringDueDates(
   }
   return dates;
 }
-function validate(state: State, event: FinanceEvent) {
+function validate(state: State, event: FinanceEvent, ctx?: FinanceValidationContext) {
   check(KINDS.includes(event.type as PlanningKind), "Unknown planning change.");
   const kind = event.type as PlanningKind,
     value = parse(kind, event.value);
   if ("bookId" in value)
     check(
-      state.books.some((b) => b.id === value.bookId),
+      ctx ? ctx.booksById.has(value.bookId) : state.books.some((b) => b.id === value.bookId),
       "Choose an existing book.",
     );
+  const rowsOf = <K extends PlanningKind>(k: K): PlanningValues[K][] => {
+    const map = ctx?.latestByKind.get(k);
+    if (ctx) return map ? ([...map.values()] as unknown as PlanningValues[K][]) : [];
+    return planningRows(state, k);
+  };
   if (kind === "category-budget") {
     const v = value as CategoryBudget;
     check(
-      !planningRows(state, kind).some(
+      !rowsOf(kind).some(
         (b) =>
           b.id !== v.id &&
           !b.archived &&
@@ -635,7 +653,7 @@ function validate(state: State, event: FinanceEvent) {
   if (kind === "income-smoothing") {
     const v = value as IncomeSmoothing;
     check(
-      !planningRows(state, kind).some(
+      !rowsOf(kind).some(
         (p) => p.id !== v.id && !p.archived && !v.archived && p.bookId === v.bookId,
       ),
       "An active smoothing target already exists for this book.",
@@ -643,13 +661,19 @@ function validate(state: State, event: FinanceEvent) {
   }
   if (kind === "recurring-metadata")
     check(
-      workspaceData(state).recurring.some((r) => r.id === value.id),
+      (ctx ? ctx.getWorkspaceData() : workspaceData(state)).recurring.some(
+        (r) => r.id === value.id,
+      ),
       "Recurring template no longer exists.",
     );
   if (kind !== "recurring-link") return;
   const link = value as RecurringLink;
-  const links = planningRows(state, "recurring-link"),
-    previous = links.find((l) => l.id === link.id);
+  const links = rowsOf("recurring-link"),
+    previous = ctx
+      ? (ctx.latestByKind.get("recurring-link")?.get(link.id) as unknown as
+          | RecurringLink
+          | undefined)
+      : links.find((l) => l.id === link.id);
   check(
     !links.some(
       (l) => l.id !== link.id && l.templateId === link.templateId && l.dueDate === link.dueDate,
@@ -663,7 +687,9 @@ function validate(state: State, event: FinanceEvent) {
         previous.expectedCents === link.expectedCents,
       "Keep the original occurrence and expected amount when unlinking or relinking.",
     );
-  const template = workspaceData(state).recurring.find((r) => r.id === link.templateId);
+  const template = (ctx ? ctx.getWorkspaceData() : workspaceData(state)).recurring.find(
+    (r) => r.id === link.templateId,
+  );
   check(template, "Choose an existing recurring template.");
   if (!previous) {
     check(template.status === "active", "Only active templates can create occurrences.");
@@ -671,17 +697,28 @@ function validate(state: State, event: FinanceEvent) {
       recurringDueDates(template, link.dueDate, link.dueDate).includes(link.dueDate),
       "Due date is not on this recurring schedule.",
     );
+    const metaMap = ctx
+      ? (ctx.latestByKind.get("recurring-metadata") as
+          | ReadonlyMap<string, RecurringMetadata>
+          | undefined)
+      : undefined;
     check(
-      link.expectedCents === recurringExpected(state, template),
+      link.expectedCents ===
+        recurringExpected(state, template, metaMap ? new Map(metaMap) : undefined),
       "Expected amount changed. Review this occurrence again.",
     );
     check(link.transactionId, "Choose a saved transaction before creating a match.");
   }
   if (!link.transactionId) return;
   check(
-    recurringCandidates(state, template, link.dueDate, link.id).some(
-      (r) => r.id === link.transactionId,
-    ),
+    recurringCandidates(
+      state,
+      template,
+      link.dueDate,
+      link.id,
+      ctx?.getTransactionRecords(),
+      links,
+    ).some((r) => r.id === link.transactionId),
     "Choose an unallocated, active transaction with matching book, type, payee, account and a date within fourteen days.",
   );
 }

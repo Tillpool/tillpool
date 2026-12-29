@@ -21,7 +21,19 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { transactionRecords } from "./transactions.js";
 import type { State } from "./domain.js";
 import type { FinanceModule, FinanceValidationContext } from "./finance-types.js";
-import { canonical, cents, check, id, object, signedCents, text, timestamp } from "./validation.js";
+import {
+  bytesToHex,
+  canonical,
+  cents,
+  check,
+  exactFields,
+  id,
+  object,
+  signedCents,
+  text,
+  timestamp,
+  utf8Bytes,
+} from "./validation.js";
 import {
   taxLine,
   taxPreparationSnapshot,
@@ -80,9 +92,10 @@ export function projectionHousehold(
   year: TaxYear,
   activities: TaxActivity[] = taxRows(state, "tax-activity").filter((a) => a.yearId === year.id),
   plan: HouseholdPlan | undefined = currentPlan(state, year.year)?.plan,
+  precomputedSources?: ReturnType<typeof supportSources>,
 ) {
   const sources = plan?.people.some((d) => !d.archived && d.costs.length)
-    ? supportSources(state, year.year)
+    ? (precomputedSources ?? supportSources(state, year.year))
     : new Map();
   const rows = claimRows(plan, sources);
   const claims = rows.filter((r) => r.person.claim === "yes");
@@ -201,6 +214,7 @@ export function projectionContext(
   yearId: string,
   precomputedSnapshot?: ReturnType<typeof taxPreparationSnapshot>,
   ctx?: FinanceValidationContext,
+  precomputedRecords?: Iterable<ReturnType<typeof transactionRecords>[number]>,
 ) {
   let snapshot: Record<string, unknown>;
   let yearNum: number;
@@ -219,9 +233,12 @@ export function projectionContext(
     snapshot = rest;
     yearNum = precomputedSnapshot.year.year;
     const prefix = `${yearNum}-`;
-    annualLedger = (
-      ctx ? [...ctx.getTransactionRecords().values()] : transactionRecords(state)
-    ).filter((r) => r.date.startsWith(prefix));
+    const records = precomputedRecords
+      ? [...precomputedRecords]
+      : ctx
+        ? [...ctx.getTransactionRecords().values()]
+        : transactionRecords(state);
+    annualLedger = records.filter((r) => r.date.startsWith(prefix));
   } else {
     const { core, index } = taxProjectionInputs(state, yearId, ctx);
     snapshot = core;
@@ -231,9 +248,9 @@ export function projectionContext(
     for (const r of index.records.values()) if (r.date.startsWith(prefix)) annualLedger.push(r);
   }
   const planVersion = currentPlan(state, yearNum)?.version;
-  return [
-    ...sha256(
-      new TextEncoder().encode(
+  return bytesToHex(
+    sha256(
+      utf8Bytes(
         canonical({
           snapshot,
           ...(planVersion ? { planVersion } : {}),
@@ -241,17 +258,10 @@ export function projectionContext(
         }),
       ),
     ),
-  ]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  );
 }
 function fields(value: unknown, names: string[], label: string) {
-  const v = object(value);
-  check(
-    Object.keys(v).length === names.length && names.every((n) => Object.hasOwn(v, n)),
-    `Invalid ${label} fields.`,
-  );
-  return v;
+  return exactFields(value, names, `Invalid ${label} fields.`);
 }
 export const module: FinanceModule = {
   kinds: ["tax-projection-review"],
@@ -402,13 +412,15 @@ export function taxProjection(
   yearId: string,
   createdAt: string,
   precomputedSnapshot?: ReturnType<typeof taxPreparationSnapshot>,
+  precomputedRecords?: Iterable<ReturnType<typeof transactionRecords>[number]>,
+  precomputedHousehold?: ReturnType<typeof projectionHousehold>,
 ) {
   timestamp(createdAt);
   const snapshot = precomputedSnapshot ?? taxPreparationSnapshot(state, yearId, createdAt);
   const year = snapshot.year;
   const review = projectionReviews(state).find((r) => r.yearId === yearId) ?? null;
-  const context = projectionContext(state, yearId, snapshot);
-  const household = projectionHousehold(state, year, snapshot.activities);
+  const context = projectionContext(state, yearId, snapshot, undefined, precomputedRecords);
+  const household = precomputedHousehold ?? projectionHousehold(state, year, snapshot.activities);
   const { showEicReview, status, issues, ...amounts } = projectionAmounts(
     snapshot,
     review,
@@ -840,6 +852,8 @@ export function projectionAmounts(
         ),
       0n,
     );
+  const federalPaid = paid("federal"),
+    missouriPaid = paid("missouri");
   const totals = {
     agiCents: agi.toString(),
     standardDeductionCents: standard.toString(),
@@ -860,8 +874,8 @@ export function projectionAmounts(
     refundableCreditsCents: refundable.toString(),
     federalIncomeTaxCents: federalIncomeTax.toString(),
     federalTaxCents: totalTax.toString(),
-    federalPaidCents: paid("federal").toString(),
-    federalBalanceCents: (totalTax - refundable - paid("federal")).toString(),
+    federalPaidCents: federalPaid.toString(),
+    federalBalanceCents: (totalTax - refundable - federalPaid).toString(),
     missouriAgiCents: moAgi.toString(),
     missouriBusinessSubtractionCents: sum((m) => m.moBusinessSubtraction).toString(),
     missouriFederalDeductionCents: federalDeduction.toString(),
@@ -871,8 +885,8 @@ export function projectionAmounts(
     missouriTaxBeforeCreditsCents: moBefore.toString(),
     workingFamilyCreditCents: (workingFamily ?? 0n).toString(),
     missouriTaxCents: moTax.toString(),
-    missouriPaidCents: paid("missouri").toString(),
-    missouriBalanceCents: (moTax - paid("missouri")).toString(),
+    missouriPaidCents: missouriPaid.toString(),
+    missouriBalanceCents: (moTax - missouriPaid).toString(),
   };
   return {
     // Rental treatment is decided in the form. Keep the EIC questions

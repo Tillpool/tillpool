@@ -2,9 +2,15 @@ import type { State } from "./domain.js";
 import { paymentAccounts } from "./accounts.js";
 import { parseMoney } from "./money.js";
 import { forecastHorizon, invoiceBalances, portfolioData } from "./portfolio.js";
-import { workspaceData } from "./workspace.js";
+import { workspaceData, type WorkspaceData } from "./workspace.js";
 import { validDate } from "./validation.js";
 import { followingOccurrence, recurringSchedule } from "./planning-finance.js";
+
+export interface ForecastSharedData {
+  workspace?: WorkspaceData;
+  schedule?: ReturnType<typeof recurringSchedule>;
+  startingByBank?: Map<string, bigint>;
+}
 
 export type Scenario = "base" | "optimistic" | "conservative";
 export interface ForecastOptions {
@@ -27,7 +33,7 @@ export const addDays = (date: string, days: number) => {
   d.setUTCDate(d.getUTCDate() + days);
   return validDate(d.toISOString().slice(0, 10));
 };
-export function forecast(state: State, options: ForecastOptions) {
+export function forecast(state: State, options: ForecastOptions, shared?: ForecastSharedData) {
   validDate(options.asOf);
   const end = addDays(options.asOf, forecastHorizon(options.days));
   const data = portfolioData(state),
@@ -82,8 +88,9 @@ export function forecast(state: State, options: ForecastOptions) {
       cents: parseMoney(event.amount) * (event.direction === "in" ? 1n : -1n),
     });
   }
-  const schedule = recurringSchedule(state);
-  for (const template of workspaceData(state).recurring.filter((r) => r.status === "active")) {
+  const schedule = shared?.schedule ?? recurringSchedule(state);
+  const wsData = shared?.workspace ?? workspaceData(state);
+  for (const template of wsData.recurring.filter((r) => r.status === "active")) {
     if (!banks.some((a) => a.id === template.accountId && a.bookId === template.bookId)) continue;
     let date = schedule.firstUnmatched(template);
     if (!date) continue;
@@ -211,13 +218,17 @@ export function accountForecast(
   state: State,
   options: ForecastOptions,
   precomputedBase?: ReturnType<typeof forecast>,
+  shared?: ForecastSharedData,
 ) {
-  const base = precomputedBase ?? forecast(state, options);
   const banks = paymentAccounts(state, undefined, "bank");
   const bankIds = new Set(banks.map((a) => a.id));
-  const recurring = new Map(
-    workspaceData(state).recurring.map((r) => [`recurring:${r.id}`, r.accountId]),
-  );
+  const wsData = shared?.workspace ?? workspaceData(state);
+  const startingByBank =
+    shared?.startingByBank ?? bankBalancesThrough(state, bankIds, options.asOf);
+  const base =
+    precomputedBase ??
+    forecast(state, options, { workspace: wsData, schedule: shared?.schedule, startingByBank });
+  const recurring = new Map(wsData.recurring.map((r) => [`recurring:${r.id}`, r.accountId]));
   const assign = (event: CashEvent): AccountCashEvent => ({
     ...event,
     accountId: event.source === "recurring" ? (recurring.get(event.id) ?? null) : null,
@@ -236,7 +247,6 @@ export function accountForecast(
         cents: BigInt(posting.cents) * (posting.side === "debit" ? 1n : -1n),
       });
   events.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  const startingByBank = bankBalancesThrough(state, bankIds, options.asOf);
   const eventsByAccount = new Map<string, AccountCashEvent[]>();
   for (const event of events) {
     if (!event.accountId) continue;

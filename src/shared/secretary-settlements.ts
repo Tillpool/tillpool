@@ -4,7 +4,17 @@ import { portfolioData, sharedOutstanding, invoiceBalances, type Invoice } from 
 import { refunds, refundPayments, refundOwed, returnSources } from "./returns-finance.js";
 import { invoiceReceipts } from "./receivables.js";
 import { parseMoney, decimal } from "./money.js";
-import { canonical, check, id, object, text, validDate } from "./validation.js";
+import {
+  bytesToHex,
+  canonical,
+  check,
+  id,
+  object,
+  text,
+  utf8Bytes,
+  validDate,
+  voidedSet,
+} from "./validation.js";
 
 export type SecretarySettlement =
   | {
@@ -76,9 +86,10 @@ function financialVersions(state: State) {
     if (e.type === "interbook-payment") link(e.id, e.value.expenseId);
   }
   const returns = refunds(state);
+  const returnsById = new Map(returns.map((r) => [r.id, r]));
   for (const r of returns) link(r.id, r.targetId);
   for (const p of refundPayments(state)) {
-    const r = returns.find((r) => r.id === p.refundId);
+    const r = returnsById.get(p.refundId);
     if (r) link(p.id, r.id, r.targetId);
   }
   for (const v of state.voids)
@@ -90,12 +101,12 @@ function financialVersions(state: State) {
   const history = new Map<string, string[]>();
   for (const o of state.operations)
     for (const target of roots.get(o.id) ?? [o.id]) {
-      const entries = history.get(target) ?? [];
-      entries.push(o.id);
-      history.set(target, entries);
+      const entries = history.get(target);
+      if (entries) entries.push(o.id);
+      else history.set(target, [o.id]);
     }
   return (targetId: string) =>
-    `prepared-version:${Array.from(sha256(new TextEncoder().encode(canonical(history.get(targetId) ?? []))), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+    `prepared-version:${bytesToHex(sha256(utf8Bytes(canonical(history.get(targetId) ?? []))))}`;
 }
 /** All three reimbursement routes use their existing accounting balance calculations. */
 export function secretarySettlementContext(
@@ -106,94 +117,109 @@ export function secretarySettlementContext(
 ): SecretarySettlementContext {
   const data = portfolioData(state),
     version = financialVersions(state),
-    query = invoiceMatch.trim().toLocaleLowerCase();
-  const sources = returnSources(state).filter(
-    (s) =>
-      transactionIds.includes(s.id) &&
-      !voidFor(state, s.id) &&
-      bookIds.includes(s.payerBookId) &&
-      s.shares.every((p) => bookIds.includes(p.bookId)),
-  );
+    query = invoiceMatch.trim().toLocaleLowerCase(),
+    bookSet = new Set(bookIds),
+    permitted = new Set(transactionIds),
+    voided = voidedSet(state);
+  const sources = permitted.size
+    ? returnSources(state).filter(
+        (s) =>
+          permitted.has(s.id) &&
+          !voided.has(s.id) &&
+          bookSet.has(s.payerBookId) &&
+          s.shares.every((p) => bookSet.has(p.bookId)),
+      )
+    : [];
   const reimbursements: SecretarySettlementContext["reimbursements"] = [];
-  for (const source of sources) {
-    const books = [...new Set([source.payerBookId, ...source.shares.map((p) => p.bookId)])];
-    const purchase = state.purchases.find((p) => p.id === source.id);
-    if (purchase && source.payerBookId === "household") {
-      const remaining = purchaseOutstanding(state, purchase);
-      if (remaining > 0n)
-        reimbursements.push({
-          type: "purchase",
-          targetId: purchase.id,
-          originalId: purchase.id,
-          bookId: purchase.bookId,
-          fromBookId: purchase.bookId,
-          toBookId: "household",
-          bookIds: books,
-          date: purchase.date,
-          label: purchase.payee,
-          remaining: decimal(remaining),
-          version: version(purchase.id),
-        });
+  if (sources.length) {
+    const purchasesById = new Map(state.purchases.map((p) => [p.id, p]));
+    const expensesById = new Map(data.expenses.map((e) => [e.id, e]));
+    const refundsByTarget = new Map<string, ReturnType<typeof refunds>>();
+    for (const r of refunds(state)) {
+      if (!permitted.has(r.id) || voided.has(r.id)) continue;
+      const list = refundsByTarget.get(r.targetId);
+      if (list) list.push(r);
+      else refundsByTarget.set(r.targetId, [r]);
     }
-    const shared = data.expenses.find((e) => e.id === source.id);
-    for (const share of shared?.allocations ?? []) {
-      const remaining = sharedOutstanding(state, source.id, share.bookId);
-      if (remaining > 0n)
-        reimbursements.push({
-          type: "shared",
-          targetId: source.id,
-          originalId: source.id,
-          bookId: share.bookId,
-          fromBookId: share.bookId,
-          toBookId: source.payerBookId,
-          bookIds: books,
-          date: source.date,
-          label: source.label,
-          remaining: decimal(remaining),
-          version: version(source.id),
-        });
-    }
-    for (const refund of refunds(state).filter(
-      (r) => r.targetId === source.id && transactionIds.includes(r.id) && !voidFor(state, r.id),
-    )) {
-      for (const share of source.shares) {
-        const remaining = refundOwed(state, refund.id, share.bookId);
+    for (const source of sources) {
+      const books = [...new Set([source.payerBookId, ...source.shares.map((p) => p.bookId)])];
+      const purchase = purchasesById.get(source.id);
+      if (purchase && source.payerBookId === "household") {
+        const remaining = purchaseOutstanding(state, purchase);
         if (remaining > 0n)
           reimbursements.push({
-            type: "refund-share",
-            targetId: refund.id,
+            type: "purchase",
+            targetId: purchase.id,
+            originalId: purchase.id,
+            bookId: purchase.bookId,
+            fromBookId: purchase.bookId,
+            toBookId: "household",
+            bookIds: books,
+            date: purchase.date,
+            label: purchase.payee,
+            remaining: decimal(remaining),
+            version: version(purchase.id),
+          });
+      }
+      const shared = expensesById.get(source.id);
+      for (const share of shared?.allocations ?? []) {
+        const remaining = sharedOutstanding(state, source.id, share.bookId, undefined, data);
+        if (remaining > 0n)
+          reimbursements.push({
+            type: "shared",
+            targetId: source.id,
             originalId: source.id,
             bookId: share.bookId,
-            fromBookId: source.payerBookId,
-            toBookId: share.bookId,
+            fromBookId: share.bookId,
+            toBookId: source.payerBookId,
             bookIds: books,
-            date: refund.date,
-            label: `${source.label} · returned share`,
+            date: source.date,
+            label: source.label,
             remaining: decimal(remaining),
             version: version(source.id),
           });
       }
+      for (const refund of refundsByTarget.get(source.id) ?? []) {
+        for (const share of source.shares) {
+          const remaining = refundOwed(state, refund.id, share.bookId);
+          if (remaining > 0n)
+            reimbursements.push({
+              type: "refund-share",
+              targetId: refund.id,
+              originalId: source.id,
+              bookId: share.bookId,
+              fromBookId: source.payerBookId,
+              toBookId: share.bookId,
+              bookIds: books,
+              date: refund.date,
+              label: `${source.label} · returned share`,
+              remaining: decimal(remaining),
+              version: version(source.id),
+            });
+        }
+      }
     }
   }
   const balances = invoiceBalances(state, data);
-  const permitted = new Set(transactionIds);
-  const receipts = invoiceReceipts(state, data, balances)
-    .filter((r) => r.active && permitted.has(r.id) && bookIds.includes(r.bookId))
-    .map(({ id, bookId, date, label, kind, available }) => ({
-      id,
-      bookId,
-      date,
-      label,
-      kind,
-      available: decimal(available),
-      version: version(id),
-    }));
+  const receipts = permitted.size
+    ? invoiceReceipts(state, data, balances)
+        .filter((r) => r.active && permitted.has(r.id) && bookSet.has(r.bookId))
+        .map(({ id, bookId, date, label, kind, available }) => ({
+          id,
+          bookId,
+          date,
+          label,
+          kind,
+          available: decimal(available),
+          version: version(id),
+        }))
+    : [];
   return {
     reimbursements,
     invoices: data.invoices
       .filter(
         (i) =>
-          bookIds.includes(i.bookId) &&
+          bookSet.has(i.bookId) &&
           (!query ||
             [i.id, i.reference, i.payer, i.notes].join(" ").toLocaleLowerCase().includes(query)),
       )

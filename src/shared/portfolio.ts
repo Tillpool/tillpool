@@ -307,9 +307,9 @@ export function sharedOutstanding(
   expenseId: string,
   bookId: string,
   through?: string,
+  data: ReturnType<typeof portfolioData> = portfolioData(state),
 ): bigint {
-  const data = portfolioData(state),
-    e = data.expenses.find((e) => e.id === expenseId);
+  const e = data.expenses.find((e) => e.id === expenseId);
   if (!e || !active(state, e.id) || (through && e.date > through)) return 0n;
   const share = e.allocations.find((s) => s.bookId === bookId);
   if (!share || state.accounts.find((a) => a.id === e.fundingAccountId)?.bookId === bookId)
@@ -1173,7 +1173,7 @@ export function applyPortfolio(
   const event = {
     id: operationId,
     type: kind,
-    value: structuredClone(payload.value),
+    value: payload.value,
   } as PortfolioEvent;
   state.portfolioEvents.push(event);
   for (const a of portfolioAccounts(state))

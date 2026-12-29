@@ -595,6 +595,8 @@ export const module: FinanceModule = {
     for (const r of allRefunds) sourceIds.set(r.id, r.targetId);
     for (const p of allPayments) refundIds.set(p.id, p.refundId);
     const histories = new Map<string, Map<string, bigint>>(),
+      lastDateByKey = new Map<string, string>(),
+      unsortedKeys = new Set<string>(),
       entries = new Map<string, Entry[]>();
     for (const e of state.entries) {
       const rows = entries.get(e.linkId) ?? [];
@@ -614,6 +616,11 @@ export const module: FinanceModule = {
           check(sourceId, "Missing source for a return or repayment obligation.");
           const key = `${sourceId}/${account.id}`,
             dates = histories.get(key) ?? new Map<string, bigint>();
+          if (!dates.has(e.date)) {
+            const prev = lastDateByKey.get(key);
+            if (prev !== undefined && e.date < prev) unsortedKeys.add(key);
+            else lastDateByKey.set(key, e.date);
+          }
           dates.set(
             e.date,
             (dates.get(e.date) ?? 0n) +
@@ -625,8 +632,12 @@ export const module: FinanceModule = {
           touched.add(key);
         }
       for (const key of touched) {
+        const dates = histories.get(key)!;
+        const ordered = unsortedKeys.has(key)
+          ? [...dates].sort(([a], [b]) => a.localeCompare(b))
+          : dates;
         let n = 0n;
-        for (const [, amount] of [...histories.get(key)!].sort(([a], [b]) => a.localeCompare(b))) {
+        for (const [, amount] of ordered) {
           n += amount;
           check(
             n >= 0n,

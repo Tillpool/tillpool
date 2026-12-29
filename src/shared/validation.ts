@@ -151,3 +151,42 @@ export function signedCents(value: unknown): string {
   check(/^(0|-?[1-9]\d{0,13})$/.test(result), "Invalid exact amount.");
   return result;
 }
+export function exactFields(
+  value: unknown,
+  keys: readonly string[],
+  message: string,
+): Record<string, unknown> {
+  const v = object(value);
+  check(Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k)), message);
+  return v;
+}
+const UTF8_ENCODER = new TextEncoder();
+export function utf8Bytes(value: string): Uint8Array {
+  return UTF8_ENCODER.encode(value);
+}
+export function bytesToHex(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) out += bytes[i]!.toString(16).padStart(2, "0");
+  return out;
+}
+export function withinUtf8Bytes(textValue: string, maxBytes: number): boolean {
+  if (textValue.length * 3 <= maxBytes) return true;
+  if (textValue.length > maxBytes) return false;
+  let bytes = 0;
+  for (let i = 0; i < textValue.length; i++) {
+    const code = textValue.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+    if (bytes > maxBytes) return false;
+  }
+  return true;
+}
+export function voidedSet(state: { readonly voids: readonly { targetId: string }[] }): Set<string> {
+  const set = new Set<string>();
+  for (const v of state.voids) set.add(v.targetId);
+  return set;
+}

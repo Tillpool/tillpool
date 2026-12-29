@@ -1,5 +1,5 @@
 import type { State } from "./domain.js";
-import { amount, yearEndAge } from "./household-plan.js";
+import { amount, currentPlan, supportSources, yearEndAge } from "./household-plan.js";
 import { decimal } from "./money.js";
 import { validCreditChoices } from "./projection-credits.js";
 import {
@@ -8,6 +8,7 @@ import {
   projectionHousehold,
   taxProjection,
 } from "./tax-projection.js";
+import { buildTaxIndex, taxPreparationSnapshot } from "./tax-finance.js";
 
 type Projection = ReturnType<typeof taxProjection>;
 type Household = ReturnType<typeof projectionHousehold>;
@@ -81,7 +82,14 @@ export function compareProjection(
   at: string,
   draft: ProjectionTrial,
 ) {
-  const base = taxProjection(state, yearId, at);
+  const index = buildTaxIndex(state);
+  const snapshot = taxPreparationSnapshot(state, yearId, at, index);
+  const plan0 = currentPlan(state, snapshot.year.year)?.plan;
+  const sources = plan0?.people.some((d) => !d.archived && d.costs.length)
+    ? supportSources(state, snapshot.year.year, index.records.values())
+    : new Map();
+  const original = projectionHousehold(state, snapshot.year, snapshot.activities, plan0, sources);
+  const base = taxProjection(state, yearId, at, snapshot, index.records.values(), original);
   const { review, inputs } = base;
   if (
     !base.totals ||
@@ -93,7 +101,6 @@ export function compareProjection(
     return blocked(
       "The annual projection needs a fresh review. Reopen the comparison after reviewing the saved estimate.",
     );
-  const original = projectionHousehold(state, inputs.year, inputs.activities);
   const start = newProjectionTrial(base, original);
   const profits = new Map<string, bigint>();
   if (draft.profits.length !== start.profits.length || draft.claims.length !== start.claims.length)
@@ -125,7 +132,7 @@ export function compareProjection(
     ...original.plan,
     people: original.plan.people.map((p) => ({ ...p, claim: claims.get(p.key) ?? p.claim })),
   };
-  const household = projectionHousehold(state, inputs.year, inputs.activities, plan);
+  const household = projectionHousehold(state, inputs.year, inputs.activities, plan, sources);
   const problems = household.rows.flatMap((r) =>
     r.problems.map((p) => "Dependent " + r.position + " · " + p),
   );

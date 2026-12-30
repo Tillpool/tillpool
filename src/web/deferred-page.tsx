@@ -1,7 +1,11 @@
 import { createElement, useEffect, useState, type ComponentType } from "react";
 
 /** Share module loads while keeping failures and retries local to an unopened page. */
-export function deferredPage<P extends object>(load: () => Promise<ComponentType<P>>) {
+export function deferredPage<P extends object>(
+  load: () => Promise<ComponentType<P>>,
+  /** Sections sit inside a page or form that is already usable. */
+  kind: "page" | "section" = "page",
+) {
   let component: ComponentType<P> | undefined;
   let pending: Promise<ComponentType<P>> | undefined;
   function read() {
@@ -38,19 +42,24 @@ export function deferredPage<P extends object>(load: () => Promise<ComponentType
       };
     }, [attempt]);
     if (view.component) return createElement(view.component, props);
+    if (kind === "section" && !view.failed) return null;
     return (
-      <section className="panel" aria-label="Opening page">
+      <section
+        className={kind === "page" ? "panel" : undefined}
+        aria-label={kind === "page" ? "Opening page" : "Loading section"}
+      >
         {view.failed ? (
           <>
-            <p role="alert">Could not open this page. Check your connection and try again.</p>
+            <p role="alert">Could not open this {kind}. Check your connection and try again.</p>
             <button
+              type="button"
               className="secondary"
               onClick={() => {
                 setView({ component: undefined, failed: false });
                 setAttempt((value) => value + 1);
               }}
             >
-              Try opening page again
+              Try opening {kind} again
             </button>
           </>
         ) : (

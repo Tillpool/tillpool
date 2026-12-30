@@ -61,7 +61,6 @@
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
   border: 1px solid var(--line);
-  border-top: 2px solid #bdcad8;
   border-radius: 14px;
   overflow: hidden;
   margin-bottom: 28px;

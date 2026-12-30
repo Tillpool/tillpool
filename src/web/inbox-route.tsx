@@ -8,8 +8,9 @@ const SecretaryMessages = deferredPage(() =>
 const SecretaryPanel = deferredPage(() =>
   import("./secretary.js").then((module) => module.SecretaryPanel),
 );
-const SecretaryInstructions = deferredPage(() =>
-  import("./secretary-instructions.js").then((module) => module.SecretaryInstructions),
+const SecretaryInstructions = deferredPage(
+  () => import("./secretary-instructions.js").then((module) => module.SecretaryInstructions),
+  "section",
 );
 
 export function InboxRoutePage(

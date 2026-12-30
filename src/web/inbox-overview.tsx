@@ -1,14 +1,16 @@
-import { Suspense, lazy, useMemo, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { State } from "../shared/domain.js";
 import { workspaceData } from "../shared/workspace.js";
 import { documentDrafts } from "../shared/document-transactions.js";
 import { RouteLink } from "./route-link.js";
 import { Icon } from "./ui.js";
 import { useSecretary } from "./secretary-context.js";
+import { deferredPage } from "./deferred-page.js";
 import "./inbox-overview.css";
 
-const InboxOverviewSecretary = lazy(() =>
-  import("./secretary-controls.js").then((module) => ({ default: module.InboxOverviewSecretary })),
+const InboxOverviewSecretary = deferredPage(
+  () => import("./secretary-controls.js").then((module) => module.InboxOverviewSecretary),
+  "section",
 );
 
 export function InboxOverview({
@@ -64,11 +66,7 @@ export function InboxOverview({
         </RouteLink>
       )}
       {children}
-      {enabled && (
-        <Suspense fallback={null}>
-          <InboxOverviewSecretary />
-        </Suspense>
-      )}
+      {enabled && <InboxOverviewSecretary />}
     </section>
   );
 }

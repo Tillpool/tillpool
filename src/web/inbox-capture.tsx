@@ -1,13 +1,4 @@
-import {
-  Suspense,
-  lazy,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-  type SetStateAction,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from "react";
 import type { State } from "../shared/domain.js";
 import { MAX_DOCUMENT_BYTES, workspaceData, type IntakeItem } from "../shared/workspace.js";
 import { DocumentStorage, fileSize } from "./documents.js";
@@ -18,12 +9,12 @@ import { useSecretary } from "./secretary-context.js";
 import { Field, Icon, type Submission } from "./ui.js";
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
+import { deferredPage } from "./deferred-page.js";
 import "./inbox-capture.css";
 
-const SecretaryInstructions = lazy(() =>
-  import("./secretary-instructions.js").then((module) => ({
-    default: module.SecretaryInstructions,
-  })),
+const SecretaryInstructions = deferredPage(
+  () => import("./secretary-instructions.js").then((module) => module.SecretaryInstructions),
+  "section",
 );
 
 export function InboxCapture({
@@ -135,16 +126,14 @@ export function InboxCapture({
     [state],
   );
   const secretaryInstructions = secretaryEnabled ? (
-    <Suspense fallback={null}>
-      <SecretaryInstructions
-        state={state}
-        bookId={bookId}
-        personId={personId}
-        value={instructions}
-        disabled={disabled}
-        onChange={setInstructions}
-      />
-    </Suspense>
+    <SecretaryInstructions
+      state={state}
+      bookId={bookId}
+      personId={personId}
+      value={instructions}
+      disabled={disabled}
+      onChange={setInstructions}
+    />
   ) : null;
   return (
     <form

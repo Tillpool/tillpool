@@ -36,19 +36,29 @@ import {
 
 export const PROJECTION_CHECKS = [
   {
-    id: "income-scope",
+    id: "annual-coverage",
     label:
-      "My tax workpapers and W-2 wage records include all 2026 income; no capital gains, interest, dividends, retirement distributions, Social Security, passive/K-1 income, or other taxable income applies.",
+      "These are complete full-year amounts for every employer, business, rental and payment. I reviewed overlap with manual summaries, unrecorded activity and any remaining-year expectations; the app does not annualize partial-year records.",
   },
   {
-    id: "deduction-scope",
+    id: "ordinary-wages",
     label:
-      "I expect to use the standard deduction and am not claiming non-business credits, HSA/IRA/retirement adjustments, itemized deductions, AMT, or extra Medicare tax.",
+      "Wages are ordinary W-2 earnings subject to normal Social Security/Medicare, with one Missouri row. No statutory employee, railroad, unreported tips, special benefits or wage-tax corrections need separate treatment.",
   },
   {
-    id: "qbi-scope",
+    id: "standard-deduction",
     label:
-      "Each business and allowed rental qualifies for QBI treatment, is not an SSTB, has no carryover QBI losses, and remains below the taxable-income phase-in threshold.",
+      "Each filer is age 25–64, not blind and not another person's dependent. We use the standard deduction, with no adjustments or deductions beyond those modeled here (including no IRA/SEP, tips, overtime, car interest or cash charity deductions).",
+  },
+  {
+    id: "ordinary-tax",
+    label:
+      "All dependents and potential earned income credit children are listed in the annual plan, or there are none. I marked potential earned income credit children as children even when unclaimed. All Marketplace policies and potential self-employed health deductions are recorded. No other credits, care benefits, investments outside these activities, other income, AMT preferences, foreign exclusions or taxes, recapture, carryforwards or special taxes apply.",
+  },
+  {
+    id: "business-scope",
+    label:
+      "Business amounts are domestic, individually owned Schedule C profits after reviewed deductions and depreciation; no optional SE method, basis/at-risk limits, inventory adjustments or additional QBI adjustments apply. Each activity's material participation and rental treatment below have been reviewed. Rentals are ordinary long-term rentals with no substantial services or personal use; allowed income/loss and rental QBI come from a separate documented review.",
   },
   {
     id: "missouri-scope",

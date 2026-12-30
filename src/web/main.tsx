@@ -14,7 +14,7 @@ import {
   type RecurringPayment,
   type IntakeItem,
 } from "../shared/workspace.js";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { type BookId, type Command, type Purchase, type Workspace } from "../shared/domain.js";
 import { canonical } from "../shared/validation.js";
@@ -135,6 +135,12 @@ const local = !desktop && import.meta.env.MODE !== "service";
 const edition = desktop ? "desktop" : local ? "browser" : "service";
 const preferencesKey = preferenceKey(local);
 const preferenceStore = () => window.localStorage;
+/** Defer a section until it is opened, then keep its unsaved input while it is hidden. */
+function VisitedSection({ active, children }: { active: boolean; children: ReactNode }) {
+  const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  return visited ? <div hidden={!active}>{children}</div> : null;
+}
 function App({
   storage,
   documents,
@@ -588,21 +594,19 @@ function App({
                         Open workspace settings
                       </button>
                     </section>
-                    {route.settingsSection === "storage" && (
-                      <div>
-                        <section className="panel">
-                          <h2>Storage & media</h2>
-                          <p>
-                            View document usage, optimize copies and review originals awaiting
-                            deletion.
-                          </p>
-                          <button className="secondary" onClick={() => openPage("media")}>
-                            Manage storage & media
-                          </button>
-                        </section>
-                        <DocumentStoragePanel documents={documents} busy={busy} run={run} />
-                      </div>
-                    )}
+                    <VisitedSection active={route.settingsSection === "storage"}>
+                      <section className="panel">
+                        <h2>Storage & media</h2>
+                        <p>
+                          View document usage, optimize copies and review originals awaiting
+                          deletion.
+                        </p>
+                        <button className="secondary" onClick={() => openPage("media")}>
+                          Manage storage & media
+                        </button>
+                      </section>
+                      <DocumentStoragePanel documents={documents} busy={busy} run={run} />
+                    </VisitedSection>
                   </>
                 )}
               </>

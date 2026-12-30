@@ -151,6 +151,32 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
           await page.reload();
         }
         await page.goto(`${root}?page=media`);
+        if (!local) {
+          // Status polling stops in a hidden tab and resumes as soon as it is visible.
+          let polls = 0;
+          page.on("request", (request) => {
+            if (new URL(request.url()).pathname === "/api/media/status") polls++;
+          });
+          const visibility = (value) =>
+            page.evaluate((state) => {
+              Object.defineProperty(document, "visibilityState", {
+                configurable: true,
+                get: () => state,
+              });
+              document.dispatchEvent(new Event("visibilitychange"));
+            }, value);
+          await page.waitForResponse((r) => r.url().includes("/api/media/status"));
+          await visibility("hidden");
+          await page.waitForTimeout(300);
+          polls = 0;
+          await page.waitForTimeout(3500);
+          assert.equal(polls, 0);
+          const resumed = page.waitForResponse((r) => r.url().includes("/api/media/status"), {
+            timeout: 2000,
+          });
+          await visibility("visible");
+          await resumed;
+        }
         const panel = page.locator(".media-review");
         const text = panel.getByLabel("Corrected text", { exact: true });
         const ack = panel.getByRole("checkbox", {

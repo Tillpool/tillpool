@@ -10,6 +10,7 @@ import {
 import { taxPreparationSnapshot, type TaxActivity } from "../src/shared/tax-finance.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { applyCommand, createState, validateState, type State } from "../src/shared/domain.js";
 import {
   PROJECTION_RULES,
@@ -270,6 +271,26 @@ test("rental allowed income is reviewed separately; no automatic rental SE or Mi
   assert.equal(result.totals?.selfEmploymentTaxCents, "0");
   assert.equal(result.totals?.missouriBusinessSubtractionCents, "0");
   assert.equal(result.inputs.lines[0]?.amountCents, "1200000"); // before-limit entered rent is not treated as allowed income
+});
+test("saved scope confirmations keep the exact wording a household agreed to", () => {
+  // Saved reviews store these IDs. Changing an ID rejects existing ledgers, and changing
+  // wording changes what was confirmed. Publish a new rule version for either.
+  assert.equal(PROJECTION_RULES.id, "US-MO-2026.6");
+  assert.deepEqual(
+    PROJECTION_CHECKS.map((c) => c.id),
+    [
+      "annual-coverage",
+      "ordinary-wages",
+      "standard-deduction",
+      "ordinary-tax",
+      "business-scope",
+      "missouri-scope",
+    ],
+  );
+  assert.equal(
+    createHash("sha256").update(JSON.stringify(PROJECTION_CHECKS)).digest("hex"),
+    "4b61cb7b54331e8eeceef622a2cc1eca0c801a75e1e8f11c7a1738dfc8847947",
+  );
 });
 test("every unsupported/unreviewed scope withholds all monetary results", () => {
   const base = wage(fixture(), "6000000");

@@ -222,6 +222,19 @@ try {
             await choose(page, label);
             await opened(page);
           }
+          if (mode === "service") {
+            // Settings opens from the loop above. An unsaved path survives a section change.
+            const sections = page.getByRole("navigation", { name: "Settings sections" });
+            const path = page.getByLabel("Server document directory", { exact: true });
+            assert.equal(await path.count(), 0);
+            await sections.getByRole("link", { name: "Storage & backups", exact: true }).click();
+            await path.fill("/synthetic/unsaved-documents");
+            await sections.getByRole("link", { name: "General", exact: true }).click();
+            await path.waitFor({ state: "hidden" });
+            await sections.getByRole("link", { name: "Storage & backups", exact: true }).click();
+            await path.waitFor();
+            assert.equal(await path.inputValue(), "/synthetic/unsaved-documents");
+          }
           for (const width of [1280, 320]) {
             await page.setViewportSize({ width, height: 900 });
             assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -251,6 +264,30 @@ try {
         } finally {
           await context.close();
         }
+      }
+      const stale = await browser.newContext({ serviceWorkers: "block" });
+      try {
+        // An update can remove old chunks while a form is open. Saving must not need them.
+        const page = await stale.newPage();
+        await page.goto(`${base}/local/`);
+        await seedBrowser(page, original.state);
+        await page.goto(`${base}/local/?page=expense&book=household`);
+        await page.getByLabel("Total amount (USD)", { exact: true }).fill("12.34");
+        await page.getByLabel("Payee", { exact: true }).fill("Synthetic stale tab");
+        await page.getByLabel("Category", { exact: true }).selectOption({ index: 1 });
+        await page.route(/\/assets\/[^/]+\.js$/, (route) => route.abort());
+        await page.getByRole("button", { name: "Save expense", exact: true }).click();
+        await page
+          .getByRole("button", { name: "Save expense", exact: true })
+          .waitFor({ state: "hidden" });
+        const { state } = await page.evaluate(localWorkspace);
+        assert.deepEqual(
+          state.householdTransactions.map((t) => [t.payee, t.cents]),
+          [["Synthetic stale tab", "1234"]],
+        );
+        console.log(`${engine} browser: saving works after an update removes old chunks`);
+      } finally {
+        await stale.close();
       }
       const offline = await browser.newContext();
       try {

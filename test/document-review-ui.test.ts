@@ -2719,6 +2719,29 @@ test("failed deferred pages show recovery and retry without reloading the worksp
   assert.equal(calls, 2);
 });
 
+test("deferred sections stay quiet while loading and retry without submitting their form", async () => {
+  const { deferredPage } = await import(await uiModule("deferred-page.tsx"));
+  const Section = (props: Props): Element => ({ type: "article", props });
+  let calls = 0;
+  const Deferred = deferredPage(async () => {
+    if (++calls === 1) throw Error("Synthetic unavailable chunk");
+    return Section;
+  }, "section");
+  const r = new Render(Deferred, {});
+  assert.equal(r.tree, null);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  r.refresh();
+  assert.match(text(r.tree), /Could not open this section/);
+  const retry = button(r, "Try opening section again");
+  assert.equal(retry.props.type, "button");
+  retry.props.onClick();
+  r.refresh();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  r.refresh();
+  one(r.tree, (e) => e.type === Section);
+  assert.equal(calls, 2);
+});
+
 test("forecast controls reject unsupported horizons while retaining a usable preview", async () => {
   const { ForecastPage } = await import(await uiModule("portfolio.tsx"));
   const { PortfolioInput } = await import(await uiModule("portfolio-forms.tsx"));

@@ -1,1 +1,4 @@
-{ "plugins": ["typescript", "react", "oxc"], "rules": { "no-console": "off" } }
+{
+  "plugins": ["typescript", "react", "oxc"],
+  "rules": { "no-console": "off", "react/rules-of-hooks": "error" }
+}

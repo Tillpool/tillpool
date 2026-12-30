@@ -21,7 +21,7 @@ import { secretaryCorrespondence } from "../shared/secretary-conversations.js";
 import { SecretaryFilingPermissions, emptyInstructions } from "./secretary-instructions.js";
 import type { SecretaryMessage } from "../shared/secretary-messages.js";
 import { workspaceData } from "../shared/workspace.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import type {
   SecretaryTaskRequest,
@@ -65,27 +65,40 @@ function needsPermissions(report: SecretaryTaskReport) {
     ["requested", "denied", "limit"].includes(report.permissions.followUp.status)
   );
 }
-function reportMessage(report: SecretaryTaskReport, state: State) {
-  return report.messageId
-    ? workspaceData(state).secretaryMessages.find((m) => m.id === report.messageId)
-    : undefined;
+function reportMessage(
+  report: SecretaryTaskReport,
+  messagesById: ReadonlyMap<string, SecretaryMessage>,
+) {
+  return report.messageId ? messagesById.get(report.messageId) : undefined;
 }
-function pendingReply(report: SecretaryTaskReport, state: State) {
-  const message = reportMessage(report, state);
+function pendingReply(
+  report: SecretaryTaskReport,
+  state: State,
+  messagesById: ReadonlyMap<string, SecretaryMessage>,
+) {
+  const message = reportMessage(report, messagesById);
   return message
     ? secretaryMessageReplyState(state, message) === "needs-reply"
     : report.message?.needsReply;
 }
-function pendingPreparedForms(report: SecretaryTaskReport, state: State) {
-  const message = reportMessage(report, state);
+function pendingPreparedForms(
+  report: SecretaryTaskReport,
+  state: State,
+  messagesById: ReadonlyMap<string, SecretaryMessage>,
+) {
+  const message = reportMessage(report, messagesById);
   if (message) return secretaryMessageHasPendingForms(state, message);
   const preparations = report.message?.preparations ?? [];
   return preparations.length > 0;
 }
-function needsAttention(report: SecretaryTaskReport, state: State) {
+function needsAttention(
+  report: SecretaryTaskReport,
+  state: State,
+  messagesById: ReadonlyMap<string, SecretaryMessage>,
+) {
   if (report.outcome === "running") return false;
   return (
-    pendingReply(report, state) ||
+    pendingReply(report, state, messagesById) ||
     !!report.feedbackError ||
     report.outcome === "failed" ||
     report.outcome === "interrupted" ||
@@ -93,15 +106,19 @@ function needsAttention(report: SecretaryTaskReport, state: State) {
     report.previousActions?.some((action) => action.result === "applying") ||
     report.findings?.some((finding) => finding.priority !== "observation") ||
     needsPermissions(report) ||
-    pendingPreparedForms(report, state)
+    pendingPreparedForms(report, state, messagesById)
   );
 }
-function outcomeLabel(report: SecretaryTaskReport, state: State) {
+function outcomeLabel(
+  report: SecretaryTaskReport,
+  state: State,
+  messagesById: ReadonlyMap<string, SecretaryMessage>,
+) {
   if (report.outcome === "running") return "Working";
   if (report.outcome === "interrupted") return "Interrupted";
   if (report.outcome === "failed") return "Needs attention";
   if (
-    pendingReply(report, state) ||
+    pendingReply(report, state, messagesById) ||
     !!report.feedbackError ||
     report.actions.some((a) => a.result === "blocked" || a.result === "applying") ||
     report.previousActions?.some((a) => a.result === "applying") ||
@@ -109,7 +126,7 @@ function outcomeLabel(report: SecretaryTaskReport, state: State) {
     needsPermissions(report)
   )
     return "Needs review";
-  return pendingPreparedForms(report, state)
+  return pendingPreparedForms(report, state, messagesById)
     ? "Forms to review"
     : report.actions.some((a) => a.result === "proposed")
       ? "Proposals to review"
@@ -276,8 +293,15 @@ export function SecretaryTasks({
   const reportPanel = useRef<HTMLElement>(null);
   const awaitingReport = useRef<Set<string> | undefined>(undefined);
   const reports = status?.instructionReports ?? emptyReports;
-  const visibleReports =
-    reportFilter === "attention" ? reports.filter((r) => needsAttention(r, state)) : reports;
+  const messagesById = useMemo(
+    () => new Map(workspaceData(state).secretaryMessages.map((m) => [m.id, m])),
+    [state],
+  );
+  const attentionReports = useMemo(
+    () => reports.filter((r) => needsAttention(r, state, messagesById)),
+    [reports, state, messagesById],
+  );
+  const visibleReports = reportFilter === "attention" ? attentionReports : reports;
   useEffect(() => {
     const previous = awaitingReport.current;
     const newest = previous && reports.find((report) => !previous.has(report.id));
@@ -928,9 +952,7 @@ export function SecretaryTasks({
           <Field label="Show task reports">
             <select value={reportFilter} onChange={(e) => setReportFilter(e.target.value)}>
               <option value="all">All reports ({reports.length})</option>
-              <option value="attention">
-                Needs attention ({reports.filter((r) => needsAttention(r, state)).length})
-              </option>
+              <option value="attention">Needs attention ({attentionReports.length})</option>
             </select>
           </Field>
           <p className="quiet" role="status">
@@ -952,7 +974,7 @@ export function SecretaryTasks({
                 <strong className="secretary-task-report-title">{r.request.instructions}</strong>
                 <span>
                   {r.request.taxReview ? `Tax review · ${r.request.taxReview.year} · ` : ""}
-                  {outcomeLabel(r, state)} · {new Date(r.startedAt).toLocaleString()}
+                  {outcomeLabel(r, state, messagesById)} · {new Date(r.startedAt).toLocaleString()}
                 </span>
                 <small>
                   {r.request.entries ? (

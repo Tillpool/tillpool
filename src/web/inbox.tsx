@@ -187,7 +187,10 @@ export function InboxPage({
       setStatusChange(undefined);
     }
   }
-  const items = inboxItems(data.inbox, view, bookFilter, search);
+  const items = useMemo(
+    () => inboxItems(data.inbox, view, bookFilter, search),
+    [data.inbox, view, bookFilter, search],
+  );
   const scopeKey = JSON.stringify([view, bookFilter, search]);
   useReviewPosition(
     workspaceKey,
@@ -195,9 +198,17 @@ export function InboxPage({
     // An explicit message link takes priority over the list's remembered scroll position.
     !messagesView || !messageId,
   );
-  const scopedItems = inboxItems(data.inbox, "all", bookFilter, search);
+  const scopedItems = useMemo(
+    () => inboxItems(data.inbox, "all", bookFilter, search),
+    [data.inbox, bookFilter, search],
+  );
+  const viewCounts = useMemo(
+    () =>
+      new Map(INBOX_VIEWS.map((v) => [v.id, inboxItems(data.inbox, v.id, bookFilter, "").length])),
+    [data.inbox, bookFilter],
+  );
   // Status is the explicit review outcome; a saved transaction may still need follow-up.
-  const queue = scopedItems.filter((item) => item.status === "new");
+  const queue = useMemo(() => scopedItems.filter((item) => item.status === "new"), [scopedItems]);
   const progress = `${scopedItems.length - queue.length} of ${scopedItems.length} reviewed or archived · ${queue.length} left`;
   const sourceRoute = (id: string): Route => ({
     page: "inbox",
@@ -508,7 +519,7 @@ export function InboxPage({
                 onClick={() => onViewChange(v.id, bookFilter)}
               >
                 {v.label}
-                <span>{inboxItems(data.inbox, v.id, bookFilter, "").length}</span>
+                <span>{viewCounts.get(v.id) ?? 0}</span>
               </button>
             ))}
           </div>
@@ -812,10 +823,17 @@ function InboxItem({
         });
     }
   };
-  const transactions = revisionTargets(state, true).map((t) => ({
-    id: t.id,
-    label: `${t.date} · ${t.payee} · $${t.amount}${voidFor(state, t.id) ? " · Voided / revised" : ""}`,
-  }));
+  const linkedIds = intakeTransactionIds(item);
+  const { transactions, transactionLabels } = useMemo(() => {
+    const list = revisionTargets(state, true).map((t) => ({
+      id: t.id,
+      label: `${t.date} · ${t.payee} · $${t.amount}${voidFor(state, t.id) ? " · Voided / revised" : ""}`,
+    }));
+    return {
+      transactions: list,
+      transactionLabels: new Map(list.map((t) => [t.id, t.label])),
+    };
+  }, [state]);
   return (
     <article
       ref={panel}
@@ -833,7 +851,7 @@ function InboxItem({
             ["work", "To do", pendingDrafts.length],
             ["source", "Source", item.documents.length],
             ["instructions", "Instructions", 0],
-            ["history", "History", intakeTransactionIds(item).length],
+            ["history", "History", linkedIds.length],
           ] as const
         )
           .filter(([value]) => !local || value !== "instructions")
@@ -866,7 +884,7 @@ function InboxItem({
               setEditBaseline(canonical(item));
               setNote(item.text);
               setTitle(item.title);
-              setLinks(intakeTransactionIds(item));
+              setLinks(linkedIds);
               setInstructions(item.instructions ?? emptyInstructions());
               setEditing(!editing);
             }}
@@ -884,7 +902,7 @@ function InboxItem({
                   text: note,
                   transactionIds: links,
                   ...(!local && { instructions }),
-                  ...(links.length && !intakeTransactionIds(item).length && item.status === "new"
+                  ...(links.length && !linkedIds.length && item.status === "new"
                     ? { status: "reviewed" }
                     : {}),
                 });
@@ -957,7 +975,7 @@ function InboxItem({
                   <ul className="instruction-targets">
                     {links.map((id) => (
                       <li key={id}>
-                        <span>{transactions.find((t) => t.id === id)?.label ?? id}</span>
+                        <span>{transactionLabels.get(id) ?? id}</span>
                         <button
                           type="button"
                           className="text-button"
@@ -983,49 +1001,47 @@ function InboxItem({
           )}
           {!!item.documents.length && (
             <ul className="attachment-list">
-              {item.documents.map((doc) => (
-                <li key={doc.id}>
-                  <span>
-                    {doc.name}
-                    {mediaRecord(state, doc.id).permanent && (
-                      <span className="pill">Permanent</span>
+              {item.documents.map((doc) => {
+                const media = mediaRecord(state, doc.id);
+                return (
+                  <li key={doc.id}>
+                    <span>
+                      {doc.name}
+                      {media.permanent && <span className="pill">Permanent</span>}
+                      {media.deletedAt && <span className="pill">Original deleted</span>}
+                      <small>
+                        {fileSize(doc.size)} ·{" "}
+                        {doc.location === "server"
+                          ? "Server"
+                          : doc.location === "directory"
+                            ? "Local folder"
+                            : "Browser"}
+                      </small>
+                    </span>
+                    {media.deletedAt && !media.replacement ? (
+                      <RouteLink
+                        className="secondary"
+                        route={{ page: "media" }}
+                        navigate={navigate}
+                      >
+                        View retained text / history
+                      </RouteLink>
+                    ) : (
+                      <button
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(() =>
+                            documents.download(media.deletedAt ? media.replacement! : doc),
+                          )
+                        }
+                      >
+                        {media.deletedAt ? "Download replacement" : "Download"}
+                      </button>
                     )}
-                    {mediaRecord(state, doc.id).deletedAt && (
-                      <span className="pill">Original deleted</span>
-                    )}
-                    <small>
-                      {fileSize(doc.size)} ·{" "}
-                      {doc.location === "server"
-                        ? "Server"
-                        : doc.location === "directory"
-                          ? "Local folder"
-                          : "Browser"}
-                    </small>
-                  </span>
-                  {mediaRecord(state, doc.id).deletedAt &&
-                  !mediaRecord(state, doc.id).replacement ? (
-                    <RouteLink className="secondary" route={{ page: "media" }} navigate={navigate}>
-                      View retained text / history
-                    </RouteLink>
-                  ) : (
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(() =>
-                          documents.download(
-                            mediaRecord(state, doc.id).deletedAt
-                              ? mediaRecord(state, doc.id).replacement!
-                              : doc,
-                          ),
-                        )
-                      }
-                    >
-                      {mediaRecord(state, doc.id).deletedAt ? "Download replacement" : "Download"}
-                    </button>
-                  )}
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -1044,7 +1060,7 @@ function InboxItem({
                 setEditBaseline(canonical(item));
                 setNote(item.text);
                 setTitle(item.title);
-                setLinks(intakeTransactionIds(item));
+                setLinks(linkedIds);
                 setInstructions(item.instructions ?? emptyInstructions());
                 setEditing(true);
                 onDetailChange?.("source");
@@ -1088,7 +1104,7 @@ function InboxItem({
           ) : (
             !pendingDrafts.length && (
               <p className="quiet">
-                {intakeTransactionIds(item).length
+                {linkedIds.length
                   ? "All prepared transactions are saved. Open History to see them."
                   : local
                     ? "Review the source to prepare an entry."
@@ -1147,7 +1163,7 @@ function InboxItem({
                   )}
                   <small>
                     {d.proposal.revision
-                      ? `Revision to ${transactions.find((t) => t.id === d.proposal.revision!.targetId)?.label ?? d.proposal.revision.targetId}`
+                      ? `Revision to ${transactionLabels.get(d.proposal.revision.targetId) ?? d.proposal.revision.targetId}`
                       : state.books.find((b) => b.id === d.proposal.bookId)?.name}{" "}
                     · {d.transactionId ? "Saved" : "Draft"}
                   </small>
@@ -1193,17 +1209,17 @@ function InboxItem({
         )}
         <div hidden={tab !== "history"}>
           <h3 className="inbox-section-title">Saved records & reply history</h3>
-          {!!intakeTransactionIds(item).length && (
+          {!!linkedIds.length && (
             <div className="inbox-linked-records">
-              <strong>Linked transactions ({intakeTransactionIds(item).length})</strong>
+              <strong>Linked transactions ({linkedIds.length})</strong>
               <ul>
-                {intakeTransactionIds(item).map((id) => (
+                {linkedIds.map((id) => (
                   <li key={id}>
                     <RouteLink
                       route={{ page: "transactions", record: id, activity: "all" }}
                       navigate={navigate}
                     >
-                      {transactions.find((t) => t.id === id)?.label ?? id}
+                      {transactionLabels.get(id) ?? id}
                     </RouteLink>
                   </li>
                 ))}
@@ -1211,7 +1227,7 @@ function InboxItem({
             </div>
           )}
 
-          {!intakeTransactionIds(item).length && !item.replies?.length && !item.review && (
+          {!linkedIds.length && !item.replies?.length && !item.review && (
             <p className="quiet">No saved records or replies yet.</p>
           )}
         </div>
@@ -1227,7 +1243,7 @@ function InboxItem({
           <div className="inbox-actions">
             {secretaryEnabled &&
               !documents.local &&
-              (item.draftControl?.owner === "user" || intakeTransactionIds(item).length > 0) &&
+              (item.draftControl?.owner === "user" || linkedIds.length > 0) &&
               item.status === "new" &&
               secretaryCanProcess(item) && (
                 <button
@@ -1240,7 +1256,7 @@ function InboxItem({
                     )
                   }
                 >
-                  {intakeTransactionIds(item).length && !item.instructions?.targetIds.length
+                  {linkedIds.length && !item.instructions?.targetIds.length
                     ? "Continue remaining drafts"
                     : "Ask Secretary to rework drafts"}
                 </button>
@@ -1304,7 +1320,7 @@ function InboxItem({
                 Review suggestions
               </button>
             )}
-            {!intakeTransactionIds(item).length &&
+            {!linkedIds.length &&
               !documentDrafts(item).length &&
               onRecord &&
               !onReview &&

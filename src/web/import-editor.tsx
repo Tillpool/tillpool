@@ -68,20 +68,22 @@ export function ImportEditor({
       ? (state.books.find((b) => b.kind === "business")?.id ?? "")
       : account.bookId,
   );
-  const [category, setCategory] = useState<string>(categoryNames(state, "business-expense")[0]!),
+  const [category, setCategory] = useState<string>(
+      () => categoryNames(state, "business-expense")[0]!,
+    ),
     [incomeCategory, setIncomeCategory] = useState<string>(
-      categoryNames(state, "business-income")[0]!,
+      () => categoryNames(state, "business-income")[0]!,
     ),
     [householdCategory, setHouseholdCategory] = useState<HouseholdIncomeCategory>(
-      categoryNames(state, "household-income")[0]!,
+      () => categoryNames(state, "household-income")[0]!,
     ),
     [personalCategory, setPersonalCategory] = useState<PersonalExpenseCategory>(
-      categoryNames(state, "personal-expense")[0]!,
+      () => categoryNames(state, "personal-expense")[0]!,
     );
   const [recipient, setRecipient] = useState<BookId | "">(""),
     [percent, setPercent] = useState("100"),
     [fees, setFees] = useState("0.00"),
-    [channel, setChannel] = useState<string>(categoryNames(state, "channel")[0]!),
+    [channel, setChannel] = useState<string>(() => categoryNames(state, "channel")[0]!),
     [memo, setMemo] = useState(""),
     [otherAccount, setOtherAccount] = useState(""),
     [purchaseId, setPurchaseId] = useState("");

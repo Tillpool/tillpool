@@ -14,7 +14,7 @@ import {
   type RecurringPayment,
   type IntakeItem,
 } from "../shared/workspace.js";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type BookId, type Command, type Purchase, type Workspace } from "../shared/domain.js";
 import { canonical } from "../shared/validation.js";
@@ -434,15 +434,24 @@ function App({
       next === "income" || next === "expense" ? preferences.defaultBusiness : undefined,
     );
   }
+  const browseRoute = useCallback(
+    (value: Route) => {
+      setEntryContext({});
+      setRepayment(null);
+      setCorrection(null);
+      changeRoute(value);
+    },
+    [changeRoute, setEntryContext, setRepayment, setCorrection],
+  );
+  const entrySourceTemplate = useMemo(
+    () =>
+      workspace && (page === "income" || page === "expense") && (route.replaceEntry || route.repeat)
+        ? entryTemplate(workspace.state, route.replaceEntry ?? route.repeat!)
+        : undefined,
+    [workspace, page, route.replaceEntry, route.repeat],
+  );
   const content = (
-    <RouteNavigationProvider
-      navigate={(value) => {
-        setEntryContext({});
-        setRepayment(null);
-        setCorrection(null);
-        changeRoute(value);
-      }}
-    >
+    <RouteNavigationProvider navigate={browseRoute}>
       <div className={`app-shell table-spacing-${preferences.tableSpacing}`}>
         <Navigation
           page={page}
@@ -450,12 +459,7 @@ function App({
           local={local}
           navigate={navigate}
           state={workspace?.state}
-          browse={(value) => {
-            setEntryContext({});
-            setRepayment(null);
-            setCorrection(null);
-            changeRoute(value);
-          }}
+          browse={browseRoute}
         />
         <main id="main-content" tabIndex={-1}>
           <header className="topbar">
@@ -848,18 +852,10 @@ function App({
               />
             ) : (page === "income" || page === "expense") &&
               (route.repeat || route.replaceEntry) &&
-              (() => {
-                const template = entryTemplate(
-                  workspace.state,
-                  route.replaceEntry ?? route.repeat!,
-                );
-                return (
-                  !template ||
-                  template.kind !== page ||
-                  (route.replaceEntry && !template.voided) ||
-                  (!!route.book && route.book !== template.bookId)
-                );
-              })() ? (
+              (!entrySourceTemplate ||
+                entrySourceTemplate.kind !== page ||
+                (route.replaceEntry && !entrySourceTemplate.voided) ||
+                (!!route.book && route.book !== entrySourceTemplate.bookId)) ? (
               <section className="panel">
                 <h2>Entry source unavailable</h2>
                 <p role="alert">
@@ -880,11 +876,7 @@ function App({
                     ? entryDraftScope(edition, workspace.slotId)
                     : undefined
                 }
-                repeat={
-                  route.replaceEntry || route.repeat
-                    ? entryTemplate(workspace.state, route.replaceEntry ?? route.repeat!)
-                    : undefined
-                }
+                repeat={entrySourceTemplate}
                 correction={!!route.replaceEntry}
                 browse={(value) => changeRoute(value)}
                 key={`${visit}-${entryContext.recurring?.id ?? entryContext.intake?.id ?? "new"}`}

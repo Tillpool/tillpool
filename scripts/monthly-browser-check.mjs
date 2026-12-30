@@ -279,6 +279,12 @@ async function monthlyFlow(page, context, mode, engine) {
     .waitFor({ state: "hidden" });
   assert.equal((await snapshot()).state.transfers.length, 1);
 
+  // A link to an unavailable account must still let the user choose another one.
+  await go("page=reconcile&account=synthetic-missing.bank&through=2026-10-31");
+  await page.getByText("The account in this link is unavailable.", { exact: false }).waitFor();
+  await page.getByLabel("Account", { exact: true }).selectOption("business-a.bank");
+  await page.getByRole("button", { name: "Mark all cleared", exact: true }).waitFor();
+
   for (const [account, balance] of [
     ["business-a.bank", "1790"],
     ["business-a.card", "0"],

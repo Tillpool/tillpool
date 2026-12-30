@@ -74,7 +74,13 @@ export function ReconciliationPage({
     () => (validAccount ? activeReconciliations(state, accountId) : []),
     [state, validAccount, accountId],
   );
-  if (!validAccount)
+  const a = useMemo(
+    () => (validAccount ? paymentAccount(state, accountId) : null),
+    [state, validAccount, accountId],
+  );
+  const start = useMemo(() => (a ? statementStart(state, a) : null), [state, a]);
+  // A refresh can add or remove this account while mounted, so hooks stay above this return.
+  if (!a || !start)
     return (
       <>
         <div className="page-heading">
@@ -103,14 +109,17 @@ export function ReconciliationPage({
         </Field>
       </>
     );
-  const a = paymentAccount(state, accountId),
-    start = statementStart(state, a);
   const { entries, bookBalance } = statementData;
-  const chosen = entries.filter((e) => selected.has(e.id)),
-    cleared = BigInt(start.cents) + chosen.reduce((sum, e) => sum + paymentMovement(a, e), 0n);
-  const uncleared = entries
-    .filter((e) => !selected.has(e.id))
-    .reduce((sum, e) => sum + paymentMovement(a, e), 0n);
+  const chosen: typeof entries = [];
+  let cleared = BigInt(start.cents),
+    uncleared = 0n;
+  for (const e of entries) {
+    const movement = paymentMovement(a, e);
+    if (selected.has(e.id)) {
+      chosen.push(e);
+      cleared += movement;
+    } else uncleared += movement;
+  }
   let statementEnding: bigint | null = null;
   try {
     statementEnding = parseSignedMoney(ending);
@@ -182,7 +191,7 @@ export function ReconciliationPage({
                   reset();
                 }}
               >
-                {paymentAccounts(state).map((a) => (
+                {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {accountLabel(state, a.id)}
                   </option>

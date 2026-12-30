@@ -149,8 +149,11 @@ function ReviewDraft({
   }, [item.id]);
   const [review, setReview] = useState<DocumentReview>(() => seed.review);
   // Findings are cached, but duplicate evidence follows the current ledger and inbox.
-  const duplicates = findDocumentDuplicates(state, item, review);
-  const duplicateKey = canonical(duplicates);
+  const duplicates = useMemo(
+    () => findDocumentDuplicates(state, item, review),
+    [state, item, review],
+  );
+  const duplicateKey = useMemo(() => canonical(duplicates), [duplicates]);
   const [loading, setLoading] = useState(false);
   const [readingStage, setReadingStage] = useState("");
   const [agent, setAgent] = useState<AgentFindings | undefined>(() => seed.agent);
@@ -236,7 +239,7 @@ function ReviewDraft({
       )
     : [];
   const disabled = busy || loading;
-  const data = workspaceData(state);
+  const data = useMemo(() => workspaceData(state), [state]);
   const scope =
     draft.kind === "expense"
       ? draft.bookId === "household"
@@ -245,7 +248,7 @@ function ReviewDraft({
       : draft.bookId === "household"
         ? "household-income"
         : "business-income";
-  const categories = categoryNames(state, scope);
+  const categories = useMemo(() => categoryNames(state, scope), [state, scope]);
   function loadDraft(next: (typeof availableDrafts)[number]) {
     setActiveDraftId(next.id);
     setLoadedProposal(next.proposal);

@@ -56,11 +56,14 @@ export function ExpenseForm({
   submit: (cmd: Submission) => Promise<boolean>;
   done: () => void;
 }) {
-  const prepared = reviewed ?? (source ? intakeDraft(source, state) : undefined);
-  const entryDraft = useEntryDraft(
-    draftScope,
-    `entry-expense${repeat ? `:${repeat.id}:${correction ? "correct" : "repeat"}` : ""}`,
-    {
+  const prepared = useMemo(
+    () => reviewed ?? (source ? intakeDraft(source, state) : undefined),
+    [reviewed, source, state],
+  );
+  // Discarding a form left open past midnight should restore the new date.
+  const currentDate = today();
+  const initialDraft = useMemo(
+    () => ({
       bookId: initialBook,
       payee: prepared?.payee ?? preset?.payee ?? "",
       total: prepared?.amount ?? preset?.amount ?? "",
@@ -76,8 +79,15 @@ export function ExpenseForm({
         preset?.accountId ?? paymentAccounts(state, initialBook, "bank")[0]?.id ?? "household.bank",
       memo: prepared?.memo ?? preset?.notes.slice(0, 500) ?? source?.text.slice(0, 500) ?? "",
       ...(repeat?.fields ?? {}),
-      date: correction && repeat ? repeat.date : (prepared?.date ?? preset?.nextDate ?? today()),
-    },
+      date:
+        correction && repeat ? repeat.date : (prepared?.date ?? preset?.nextDate ?? currentDate),
+    }),
+    [initialBook, prepared, preset, state, source, repeat, correction, currentDate],
+  );
+  const entryDraft = useEntryDraft(
+    draftScope,
+    `entry-expense${repeat ? `:${repeat.id}:${correction ? "correct" : "repeat"}` : ""}`,
+    initialDraft,
   );
   const draft = entryDraft.fields;
   const [file, setFile] = useState<File | null>(null),
@@ -169,6 +179,15 @@ export function ExpenseForm({
     }
   }
   const payees = useMemo(() => knownPayees(state), [state]);
+  const fundingAccounts = useMemo(
+    () =>
+      paymentAccounts(state).filter((a) => a.bookId === "household" || a.bookId === draft.bookId),
+    [state, draft.bookId],
+  );
+  const categories = useMemo(
+    () => categoryNames(state, household ? "personal-expense" : "business-expense"),
+    [state, household],
+  );
   const suggestion = useMemo(
     () => merchantSuggestion(state, "expense", draft.bookId, draft.payee),
     [state, draft.bookId, draft.payee],
@@ -322,15 +341,11 @@ export function ExpenseForm({
                   value={draft.fundingAccountId}
                   onChange={(e) => change("fundingAccountId", e.target.value)}
                 >
-                  {paymentAccounts(state)
-                    .filter((a) => a.bookId === "household" || a.bookId === draft.bookId)
-                    .map((a) => {
-                      return (
-                        <option key={a.id} value={a.id}>
-                          {accountLabel(state, a.id)}
-                        </option>
-                      );
-                    })}
+                  {fundingAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {accountLabel(state, a.id)}
+                    </option>
+                  ))}
                 </select>
               </Field>
               {suggestion && (
@@ -384,11 +399,9 @@ export function ExpenseForm({
                   onChange={(e) => change("category", e.target.value)}
                 >
                   <option value="">Choose a category</option>
-                  {categoryNames(state, household ? "personal-expense" : "business-expense").map(
-                    (c) => (
-                      <option key={c}>{c}</option>
-                    ),
-                  )}
+                  {categories.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
                 </select>
               </Field>
               {!household && (

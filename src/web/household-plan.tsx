@@ -33,7 +33,7 @@ import {
   type SupportSources,
 } from "../shared/household-plan.js";
 import { money, decimal } from "../shared/money.js";
-import { taxRows, taxWorkpaperSummary } from "../shared/tax-finance.js";
+import { buildTaxIndex, taxRows, taxWorkpaperSummary } from "../shared/tax-finance.js";
 import { taxWages, taxWageStale } from "../shared/tax-wages.js";
 import { workspaceData } from "../shared/workspace.js";
 import { useWorkspaceFormDraft } from "./workspace-form-drafts.js";
@@ -101,40 +101,78 @@ function renew(plan: HouseholdPlan) {
     }));
 }
 function Evidence({ state, p }: { state: State; p: HouseholdPlan }) {
-  const year = taxRows(state, "tax-year").find((y) => y.year === p.year);
-  const people = workspaceData(state).people;
+  const { year, peopleById, wages, activities } = useMemo(() => {
+    const foundYear = taxRows(state, "tax-year").find((y) => y.year === p.year);
+    const peopleById = new Map(workspaceData(state).people.map((m) => [m.id, m.name]));
+    if (!foundYear)
+      return {
+        year: undefined,
+        peopleById,
+        wages: [] as {
+          id: string;
+          employer: string;
+          personId: string;
+          federalWagesCents: bigint | null;
+          review: boolean;
+        }[],
+        activities: [] as {
+          id: string;
+          name: string;
+          kind: string;
+          archived: boolean;
+          net: bigint;
+          needsReview: boolean;
+        }[],
+      };
+    const index = buildTaxIndex(state);
+    const wages = taxWages(state)
+      .filter((w) => w.yearId === foundYear.id && w.status !== "excluded")
+      .map((w) => ({
+        id: w.id,
+        employer: w.employer,
+        personId: w.personId,
+        federalWagesCents: w.federalWagesCents,
+        review: w.status !== "reviewed" || taxWageStale(state, w),
+      }));
+    const activities = taxRows(state, "tax-activity")
+      .filter((a) => a.yearId === foundYear.id)
+      .map((a) => {
+        const report = taxWorkpaperSummary(state, a.id, index);
+        return {
+          id: a.id,
+          name: a.name,
+          kind: a.kind,
+          archived: a.archived,
+          net: report.net,
+          needsReview: report.needsReview,
+        };
+      });
+    return { year: foundYear, peopleById, wages, activities };
+  }, [state, p.year]);
   return (
     <section className="panel hp-evidence">
       <h2>Check against tax preparation</h2>
       {year ? (
         <>
           <p>Compare by source. These figures stay separate from your estimate.</p>
-          {taxWages(state)
-            .filter((w) => w.yearId === year.id && w.status !== "excluded")
-            .map((w) => (
-              <div key={w.id} className="hp-line">
-                <span>
-                  {w.employer} · {people.find((m) => m.id === w.personId)?.name} · Box 1
-                  {w.status !== "reviewed" || taxWageStale(state, w) ? " · Review" : ""}
-                </span>
-                <b>{w.federalWagesCents === null ? "—" : money(w.federalWagesCents)}</b>
-              </div>
-            ))}
-          {taxRows(state, "tax-activity")
-            .filter((a) => a.yearId === year.id)
-            .map((a) => {
-              const report = taxWorkpaperSummary(state, a.id);
-              return (
-                <div key={a.id} className="hp-line">
-                  <span>
-                    {a.name} · {a.kind === "rental" ? "Before loss limits" : "Workpaper net"}
-                    {report.needsReview ? " · Review" : ""}
-                    {a.archived ? " · Archived" : ""}
-                  </span>
-                  <b>{money(report.net)}</b>
-                </div>
-              );
-            })}
+          {wages.map((w) => (
+            <div key={w.id} className="hp-line">
+              <span>
+                {w.employer} · {peopleById.get(w.personId)} · Box 1{w.review ? " · Review" : ""}
+              </span>
+              <b>{w.federalWagesCents === null ? "—" : money(w.federalWagesCents)}</b>
+            </div>
+          ))}
+          {activities.map((a) => (
+            <div key={a.id} className="hp-line">
+              <span>
+                {a.name} · {a.kind === "rental" ? "Before loss limits" : "Workpaper net"}
+                {a.needsReview ? " · Review" : ""}
+                {a.archived ? " · Archived" : ""}
+              </span>
+              <b>{money(a.net)}</b>
+            </div>
+          ))}
           {p.filers && year.personIds.length !== Number(p.filers) && (
             <p className="hp-warn">Your filer count differs from the tax profile.</p>
           )}
@@ -1010,6 +1048,15 @@ function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) 
     </section>
   );
 }
+function SavedVersionDetail({ label, value }: { label: string; value: unknown }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="hp-detail" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{label}</summary>
+      {open && <pre>{JSON.stringify(value, null, 2)}</pre>}
+    </details>
+  );
+}
 function Review({
   p,
   sources,
@@ -1019,67 +1066,75 @@ function Review({
   sources: SupportSources;
   state: State;
 }) {
-  const est = householdEstimate(p),
-    totals = reconciliation(p);
-  const body = [
-    "Household planning estimates · " + p.year + " · Review before filing",
-    "Filer AGI " +
-      usd(est.agi) +
-      " · Marketplace income " +
-      usd(est.magi) +
-      " · Tax family " +
-      (est.size ?? "—"),
-    ...p.people
-      .filter((d) => !d.archived)
-      .flatMap((d, i) => {
-        const s = supportEstimate(d, sources);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const body = useMemo(() => {
+    if (!summaryOpen) return "";
+    const est = householdEstimate(p),
+      totals = reconciliation(p);
+    return [
+      "Household planning estimates · " + p.year + " · Review before filing",
+      "Filer AGI " +
+        usd(est.agi) +
+        " · Marketplace income " +
+        usd(est.magi) +
+        " · Tax family " +
+        (est.size ?? "—"),
+      ...p.people
+        .filter((d) => !d.archived)
+        .flatMap((d, i) => {
+          const s = supportEstimate(d, sources);
+          return [
+            "Person " +
+              (i + 1) +
+              " · Claim " +
+              answer[d.claim] +
+              " · Your support " +
+              usd(s.household) +
+              " of " +
+              usd(s.total) +
+              " · Net cost " +
+              usd(s.net),
+            ...dependentReview(p.year, d, sources).map((t) => "  • " + t),
+          ];
+        }),
+      ...p.coverage.map((c, i) => {
+        const r = coverageEstimate(c, p);
         return [
-          "Person " +
-            (i + 1) +
-            " · Claim " +
-            answer[d.claim] +
-            " · Your support " +
-            usd(s.household) +
-            " of " +
-            usd(s.total) +
-            " · Net cost " +
-            usd(s.net),
-          ...dependentReview(p.year, d, sources).map((t) => "  • " + t),
-        ];
+          "Coverage " + (i + 1),
+          plans[c.kind],
+          enrollment[c.status],
+          months[c.from] + "–" + months[c.through],
+          "Paid " + usd(r.paid),
+          ...(c.kind === "employer" ? ["Self " + r.self, "Family " + r.family] : []),
+          ...(retainedMarketplaceAmounts(c)
+            ? ["Review coverage type and retained Marketplace amounts"]
+            : []),
+        ].join(" · ");
       }),
-    ...p.coverage.map((c, i) => {
-      const r = coverageEstimate(c, p);
-      return [
-        "Coverage " + (i + 1),
-        plans[c.kind],
-        enrollment[c.status],
-        months[c.from] + "–" + months[c.through],
-        "Paid " + usd(r.paid),
-        ...(c.kind === "employer" ? ["Self " + r.self, "Family " + r.family] : []),
-        ...(retainedMarketplaceAmounts(c)
-          ? ["Review coverage type and retained Marketplace amounts"]
-          : []),
-      ].join(" · ");
-    }),
-    ...(totals.count ? ["Advance less reviewed allowed credit " + usd(totals.excess)] : []),
-    "Dashes indicate missing information or a separate review. These scenarios do not determine eligibility.",
-  ].join("\n");
-  const history = planHistory(state, p.year);
+      ...(totals.count ? ["Advance less reviewed allowed credit " + usd(totals.excess)] : []),
+      "Dashes indicate missing information or a separate review. These scenarios do not determine eligibility.",
+    ].join("\n");
+  }, [summaryOpen, p, sources]);
+  const history = useMemo(() => [...planHistory(state, p.year)].reverse(), [state, p.year]);
   return (
     <>
-      <details className="panel hp-detail">
+      <details className="panel hp-detail" onToggle={(e) => setSummaryOpen(e.currentTarget.open)}>
         <summary>Preview a summary without names</summary>
-        <p>
-          Includes sensitive financial figures and review topics from the current plan, including
-          unsaved changes. Check the preview before sharing.
-        </p>
-        <pre>{body}</pre>
-        <button
-          className="secondary"
-          onClick={() => download(body, "planning-review-" + p.year + ".txt", "text/plain")}
-        >
-          Download this summary
-        </button>
+        {summaryOpen && (
+          <>
+            <p>
+              Includes sensitive financial figures and review topics from the current plan,
+              including unsaved changes. Check the preview before sharing.
+            </p>
+            <pre>{body}</pre>
+            <button
+              className="secondary"
+              onClick={() => download(body, "planning-review-" + p.year + ".txt", "text/plain")}
+            >
+              Download this summary
+            </button>
+          </>
+        )}
       </details>
       {history.length > 0 && (
         <details className="panel hp-detail">
@@ -1088,14 +1143,12 @@ function Review({
             Each save keeps a snapshot in the shared household history. These include private
             details and original transaction references.
           </p>
-          {history.reverse().map(({ version, plan }, i) => (
-            <details className="hp-detail" key={version}>
-              <summary>
-                Version {history.length - i} · {usd(householdEstimate(plan).agi)} AGI ·{" "}
-                {plan.people.length} people
-              </summary>
-              <pre>{JSON.stringify(plan, null, 2)}</pre>
-            </details>
+          {history.map(({ version, plan }, i) => (
+            <SavedVersionDetail
+              key={version}
+              label={`Version ${history.length - i} · ${usd(householdEstimate(plan).agi)} AGI · ${plan.people.length} people`}
+              value={plan}
+            />
           ))}
         </details>
       )}
@@ -1112,7 +1165,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
   const requested = Number(route.year ?? today().slice(0, 4));
   const year: PlanYear = requested === 2027 ? 2027 : 2026;
   const [error, setError] = useState("");
-  const saved = currentPlan(state, year);
+  const saved = useMemo(() => currentPlan(state, year), [state, year]);
   const { draft, setDraft, save, message } = usePlanDraft("household-plan", state, submit, saved);
   // Pin the plan being split even if this is the first edit. A refresh must
   // never apply an in-progress correction to someone else's newer version.

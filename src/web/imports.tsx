@@ -353,24 +353,31 @@ function ImportUpload({
       setProblem(e instanceof Error ? e.message : "Unable to parse CSV.");
     }
   }
-  let preview: ReturnType<typeof normalizeCsv> | null = null,
-    error = problem;
-  try {
-    if (mapping && source) preview = normalizeCsv(source, mapping);
-  } catch (e) {
-    error = e instanceof Error ? e.message : "Check the mapping.";
-  }
+  const { preview, error } = useMemo(() => {
+    let preview: ReturnType<typeof normalizeCsv> | null = null,
+      error = problem;
+    try {
+      if (mapping && source) preview = normalizeCsv(source, mapping);
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Check the mapping.";
+    }
+    return { preview, error };
+  }, [problem, mapping, source]);
   const account = state.accounts.find((a) => a.id === accountId)!;
-  const headers = (() => {
+  const headers = useMemo(() => {
     try {
       return mapping ? (parseCsv(source, mapping.delimiter)[0] ?? []) : [];
     } catch {
       return [];
     }
-  })();
-  const presets = mapping
-    ? reusableImportMappings(state, accountId, headers, mapping.delimiter, "compatible")
-    : [];
+  }, [source, mapping]);
+  const presets = useMemo(
+    () =>
+      mapping
+        ? reusableImportMappings(state, accountId, headers, mapping.delimiter, "compatible")
+        : [],
+    [state, accountId, headers, mapping],
+  );
   const accountPresets = presets.filter((file) => file.accountId === accountId);
   const otherPresets = presets.filter((file) => file.accountId !== accountId);
   const selectedPreset = presets.find((file) => file.id === presetId);

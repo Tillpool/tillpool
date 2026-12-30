@@ -137,8 +137,11 @@ function Review({
   book: string;
   month: string;
 }) {
-  const saved = monthReview(state, book, month),
-    closed = periodClosures(state).get(`${book}/${month}`)?.action === "close";
+  const saved = useMemo(() => monthReview(state, book, month), [state, book, month]),
+    closed = useMemo(
+      () => periodClosures(state).get(`${book}/${month}`)?.action === "close",
+      [state, book, month],
+    );
   const [base, setBase] = useState(saved?.id),
     [checks, setChecks] = useState(saved?.checks ?? []),
     [note, setNote] = useState(saved?.note ?? ""),

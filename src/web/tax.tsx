@@ -641,7 +641,7 @@ function TaxEditor({
             <div className="field tax-wide" key={s.key}>
               <span>{s.label}</span>
               <div className="quick-choices" role="group" aria-label={s.label}>
-                {workspaceData(state).people.map((p) => (
+                {ws.people.map((p) => (
                   <label className="tax-person" key={p.id}>
                     <input
                       type="checkbox"
@@ -836,7 +836,7 @@ function TaxEditor({
             onChange={(e) => change("sourceItemId", e.target.value)}
           >
             <option value="">No inbox item</option>
-            {workspaceData(state).inbox.map((i) => (
+            {ws.inbox.map((i) => (
               <option key={i.id} value={i.id}>
                 {i.title} · {i.id.slice(0, 8)}
                 {i.status === "trashed" ? " (in trash)" : ""}
@@ -955,10 +955,9 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
     ? activities.find((a) => a.id === route.item)
     : (activities.find((a) => !a.archived) ?? activities[0]);
   const unavailableActivity = !!route.item && !activity;
-  const activePeople = useMemo(
-    () => workspaceData(state).people.filter((p) => !p.archived),
-    [state],
-  );
+  const people = useMemo(() => workspaceData(state).people, [state]);
+  const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
+  const activePeople = useMemo(() => people.filter((p) => !p.archived), [people]);
   const [wageEditing, setWageEditing] = useState(false);
   const [projectionEditing, setProjectionEditing] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null),
@@ -1587,7 +1586,7 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
                   <h2>{activity.name}</h2>
                   <p>
                     {activity.location || "Location not yet recorded"} ·{" "}
-                    {workspaceData(state).people.find((p) => p.id === activity.personId)?.name}
+                    {peopleById.get(activity.personId)}
                   </p>
                 </div>
                 <div className="planning-actions">
@@ -1611,10 +1610,7 @@ function TaxWorkspace({ state, busy, submit, navigate, route }: Props) {
               </div>
               {activity.trust && (
                 <p className="planning-note">
-                  {trustSummary(
-                    activity.trust,
-                    (id) => workspaceData(state).people.find((p) => p.id === id)?.name ?? id,
-                  )}
+                  {trustSummary(activity.trust, (id) => peopleById.get(id) ?? id)}
                   {activity.trust.method === "beneficiary" &&
                     " · Report the beneficiary amount only."}
                 </p>

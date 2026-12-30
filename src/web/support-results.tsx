@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { money } from "../shared/money.js";
 import { changeTypes } from "../shared/support-plan.js";
 import {
@@ -16,17 +16,18 @@ export function monthLabel(month: string) {
     timeZone: "UTC",
   });
 }
+const compactUsd = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 2,
+});
 const axisMoney = (n: bigint) =>
   Number(n) === 0
     ? "$0"
     : Math.abs(Number(n)) < 100000
       ? money(n)
-      : new Intl.NumberFormat("en-US", {
-          notation: "compact",
-          style: "currency",
-          currency: "USD",
-          maximumFractionDigits: 2,
-        }).format(Number(n) / 100);
+      : compactUsd.format(Number(n) / 100);
 
 type Results = {
   result: SupportProjection;
@@ -62,23 +63,28 @@ export function CashChart({
   people,
 }: Results & { people: Record<string, string> }) {
   const [selected, select] = useState<number | null>(null);
-  const points = [{ month: r.asOf, baseAvailable: r.opening, available: r.opening }, ...r.months];
-  const count = points.length - 1,
-    pos = Math.min(selected ?? count, count);
-  const now = points[pos]!,
-    alt = comparison ? [comparison.opening, ...comparison.months.map((m) => m.available)] : [];
-  const current = points.map((m) => m.available),
-    original = points.map((m) => m.baseAvailable);
-  const values = [...current, ...original, ...alt];
-  const low = values.reduce((a, b) => (a < b ? a : b)),
-    high = values.reduce((a, b) => (a > b ? a : b));
-  const spacing = (high - low) / 8n + 100n;
-  const bottom = low - spacing,
-    top = high + spacing;
-  const x = (n: number) => (n * 800) / count;
-  const y = (v: bigint) => Number(((top - v) * 16000n) / (top - bottom)) / 100;
-  const path = (series: bigint[]) =>
-    series.map((v, i) => (i ? "L" : "M") + x(i) + "," + y(v)).join(" ");
+  const { points, count, alt, current, original, bottom, top, x, y, path } = useMemo(() => {
+    const points = [{ month: r.asOf, baseAvailable: r.opening, available: r.opening }, ...r.months];
+    const count = points.length - 1;
+    const alt = comparison
+      ? [comparison.opening, ...comparison.months.map((m) => m.available)]
+      : [];
+    const current = points.map((m) => m.available),
+      original = points.map((m) => m.baseAvailable);
+    const values = [...current, ...original, ...alt];
+    const low = values.reduce((a, b) => (a < b ? a : b)),
+      high = values.reduce((a, b) => (a > b ? a : b));
+    const spacing = (high - low) / 8n + 100n;
+    const bottom = low - spacing,
+      top = high + spacing;
+    const x = (n: number) => (n * 800) / count;
+    const y = (v: bigint) => Number(((top - v) * 16000n) / (top - bottom)) / 100;
+    const path = (series: bigint[]) =>
+      series.map((v, i) => (i ? "L" : "M") + x(i) + "," + y(v)).join(" ");
+    return { points, count, alt, current, original, bottom, top, x, y, path };
+  }, [r, comparison]);
+  const pos = Math.min(selected ?? count, count);
+  const now = points[pos]!;
   const label = pos ? monthLabel(now.month) : r.asOf;
   return (
     <section className="panel sf-chart" aria-label="Available cash forecast">

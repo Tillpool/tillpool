@@ -784,14 +784,27 @@ function WhatIf({
   );
 }
 
+function SavedForecastVersion({ label, plan }: { label: string; plan: SupportPlan }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="hp-detail" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{label}</summary>
+      {open && <pre>{JSON.stringify(plan, null, 2)}</pre>}
+    </details>
+  );
+}
+
 export function SupportForecastPage({ state, route, submit, navigate, busy }: Props) {
   const today = useToday();
   const history = useMemo(() => supportHistory(state), [state]);
   const saved = history.at(-1);
   const [trial, setTrial] = useState(defaultTrial);
   const { draft, setDraft, save, message } = usePlanDraft("support-forecast", state, submit, saved);
-  const p =
-    draft ?? (saved ? { ...saved.plan, beforeVersion: saved.version } : newSupportPlan(today));
+  const p = useMemo(
+    () =>
+      draft ?? (saved ? { ...saved.plan, beforeVersion: saved.version } : newSupportPlan(today)),
+    [draft, saved, today],
+  );
   const edit = (patch: Partial<SupportPlan>) => setDraft({ ...p, ...patch });
   const first = baselineStart(p.asOf);
   const people = useMemo(
@@ -812,20 +825,30 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
     [state, p.asOf, p.months, p.scenario],
   );
   const base = baseline.value;
-  const result = base
-    ? attempt(() => projectSupport(state, p, defaultTrial, base))
-    : { value: null, error: baseline.error };
+  const result = useMemo(
+    () =>
+      base
+        ? attempt(() => projectSupport(state, p, defaultTrial, base))
+        : { value: null, error: baseline.error },
+    [state, p, base, baseline.error],
+  );
   const projection = result.value;
-  const outside = projection ? [...projection.schedules.values()].filter((s) => !s.count) : [];
+  const outside = useMemo(
+    () => (projection ? [...projection.schedules.values()].filter((s) => !s.count) : []),
+    [projection],
+  );
   const active =
     trial.excluded.length ||
     trial.benefits !== "approved" ||
     trial.withoutSavings ||
     trial.extraCost !== "0";
-  const alt =
-    base && projection && active
-      ? attempt(() => projectSupport(state, p, trial, base))
-      : { value: null, error: "" };
+  const alt = useMemo(
+    () =>
+      base && projection && active
+        ? attempt(() => projectSupport(state, p, trial, base))
+        : { value: null, error: "" },
+    [state, p, trial, base, projection, active],
+  );
   const comparison = alt.value;
   const editor = { p, edit, people, options, first, projection };
   const stale = p.beforeVersion !== (saved?.version ?? null);
@@ -976,12 +999,11 @@ export function SupportForecastPage({ state, route, submit, navigate, busy }: Pr
               .slice()
               .reverse()
               .map(({ version, plan }, i) => (
-                <details className="hp-detail" key={version}>
-                  <summary>
-                    Version {history.length - i} · Balances through {plan.asOf}
-                  </summary>
-                  <pre>{JSON.stringify(plan, null, 2)}</pre>
-                </details>
+                <SavedForecastVersion
+                  key={version}
+                  label={`Version ${history.length - i} · Balances through ${plan.asOf}`}
+                  plan={plan}
+                />
               ))}
           </details>
         )}

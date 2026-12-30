@@ -282,6 +282,7 @@ Rerun the relevant browser checks after changes to these workflows.
 | Monthly import links preserve book and dates, exclude the following month's row, and carry the month end into reconciliation | Pass | Pass | Pass | Pass |
 | Equal-date/equal-value distinct purchases; explicit duplicate/conflict/non-USD review | Pass | Pass | Pass | Pass |
 | Existing income/expense matches; bank and card link one payment | Pass | Pass | Pass | Pass |
+| An unavailable account link offers a choice and opens the chosen account for reconciliation | Pass | Pass | Pass | Pass |
 | Bank/card residuals block completion; corrected exact balances reconcile | Pass | Pass | Pass | Pass |
 | Keyboard checklist, close/reopen, reload and closed-period command rejection | Pass | Pass | Pass | Pass |
 | Accountant archive retains transactions and import source IDs | Pass | Pass | Pass | Pass |

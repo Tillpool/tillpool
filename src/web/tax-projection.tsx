@@ -143,9 +143,15 @@ export function TaxProjectionPanel({
   const [openedAt] = useState(() => new Date().toISOString());
   const result = useMemo(() => taxProjection(state, year.id, openedAt), [state, year.id, openedAt]);
   const household = useMemo(() => projectionHousehold(state, year), [state, year]);
-  const review = projectionReviews(state).find((r) => r.yearId === year.id);
-  const activities = taxRows(state, "tax-activity").filter((a) => a.yearId === year.id);
-  const people = workspaceData(state).people;
+  const review = useMemo(
+    () => projectionReviews(state).find((r) => r.yearId === year.id),
+    [state, year.id],
+  );
+  const activities = useMemo(
+    () => taxRows(state, "tax-activity").filter((a) => a.yearId === year.id),
+    [state, year.id],
+  );
+  const people = useMemo(() => workspaceData(state).people, [state]);
   const editing = !!draft;
   useEffect(() => {
     if (editing) returningFocus.current = true;
@@ -161,8 +167,12 @@ export function TaxProjectionPanel({
   useEffect(() => {
     if (editing) heading.current?.focus();
   }, [editing]);
-  const changedRecord =
-    !!draft && draft.value.beforeVersion !== projectionVersion(state, draft.value.id);
+  const draftId = draft?.value.id;
+  const currentDraftVersion = useMemo(
+    () => (draftId ? projectionVersion(state, draftId) : null),
+    [state, draftId],
+  );
+  const changedRecord = !!draft && draft.value.beforeVersion !== currentDraftVersion;
   const changedContext = !!draft && draft.value.contextVersion !== result.contextFingerprint;
   function edit() {
     // A corrected K-1 or a change in reporting method can change the basis

@@ -59,11 +59,15 @@ export function IncomeForm({
   submit: (command: Submission) => Promise<boolean>;
   done: () => void;
 }) {
-  const prepared = reviewed ?? (source ? intakeDraft(source, state) : undefined);
-  const entryDraft = useEntryDraft(
-    draftScope,
-    `entry-income${repeat ? `:${repeat.id}:${correction ? "correct" : "repeat"}` : ""}`,
-    {
+  const prepared = useMemo(
+    () => reviewed ?? (source ? intakeDraft(source, state) : undefined),
+    [reviewed, source, state],
+  );
+  const channels = useMemo(() => categoryNames(state, "channel"), [state]);
+  // Discarding a form left open past midnight should restore the new date.
+  const currentDate = today();
+  const initialDraft = useMemo(
+    () => ({
       bookId: initialBook,
       payer: prepared?.payee ?? preset?.payee ?? "",
       category:
@@ -73,10 +77,7 @@ export function IncomeForm({
           state,
           initialBook === "household" ? "household-income" : "business-income",
         )[0]!,
-      channel:
-        prepared?.fees !== undefined && categoryNames(state, "channel").includes("Other")
-          ? "Other"
-          : categoryNames(state, "channel")[0]!,
+      channel: prepared?.fees !== undefined && channels.includes("Other") ? "Other" : channels[0]!,
       reference: "",
       memo: prepared?.memo ?? preset?.notes.slice(0, 500) ?? source?.text.slice(0, 500) ?? "",
       gross: prepared?.amount ?? preset?.amount ?? "",
@@ -84,8 +85,15 @@ export function IncomeForm({
       destinationAccountId: preset?.accountId ?? `${initialBook}.bank`,
       recipient: prepared?.personId ?? preset?.personId ?? source?.personId ?? "",
       ...(repeat?.fields ?? {}),
-      date: correction && repeat ? repeat.date : (prepared?.date ?? preset?.nextDate ?? today()),
-    },
+      date:
+        correction && repeat ? repeat.date : (prepared?.date ?? preset?.nextDate ?? currentDate),
+    }),
+    [initialBook, prepared, preset, state, channels, source, repeat, correction, currentDate],
+  );
+  const entryDraft = useEntryDraft(
+    draftScope,
+    `entry-income${repeat ? `:${repeat.id}:${correction ? "correct" : "repeat"}` : ""}`,
+    initialDraft,
   );
   const draft = entryDraft.fields;
   const [file, setFile] = useState<File | null>(null),
@@ -184,6 +192,15 @@ export function IncomeForm({
     }
   }
   const payees = useMemo(() => knownPayees(state), [state]);
+  const bankAccounts = useMemo(
+    () => paymentAccounts(state, draft.bookId, "bank"),
+    [state, draft.bookId],
+  );
+  const categories = useMemo(
+    () => categoryNames(state, household ? "household-income" : "business-income"),
+    [state, household],
+  );
+  const people = useMemo(() => workspaceData(state).people, [state]);
   const suggestion = useMemo(
     () => merchantSuggestion(state, "income", draft.bookId, draft.payer),
     [state, draft.bookId, draft.payer],
@@ -357,7 +374,7 @@ export function IncomeForm({
                   value={draft.destinationAccountId}
                   onChange={(e) => change("destinationAccountId", e.target.value)}
                 >
-                  {paymentAccounts(state, draft.bookId, "bank").map((a) => (
+                  {bankAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {accountLabel(state, a.id)}
                     </option>
@@ -419,11 +436,9 @@ export function IncomeForm({
                   onChange={(e) => change("category", e.target.value)}
                 >
                   <option value="">Choose a category</option>
-                  {categoryNames(state, household ? "household-income" : "business-income").map(
-                    (c) => (
-                      <option key={c}>{c}</option>
-                    ),
-                  )}
+                  {categories.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
                 </select>
               </Field>
               {household ? (
@@ -437,8 +452,8 @@ export function IncomeForm({
                     {draft.category !== "Take-home pay" && (
                       <option value="household">Household</option>
                     )}
-                    {workspaceData(state)
-                      .people.filter((p) => !p.archived || p.id === draft.recipient)
+                    {people
+                      .filter((p) => !p.archived || p.id === draft.recipient)
                       .map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
@@ -450,13 +465,11 @@ export function IncomeForm({
                 <Field label="Channel">
                   <select
                     required
-                    value={
-                      categoryNames(state, "channel").includes(draft.channel) ? draft.channel : ""
-                    }
+                    value={channels.includes(draft.channel) ? draft.channel : ""}
                     onChange={(e) => change("channel", e.target.value)}
                   >
                     <option value="">Choose an active income channel</option>
-                    {categoryNames(state, "channel").map((c) => (
+                    {channels.map((c) => (
                       <option key={c}>{c}</option>
                     ))}
                   </select>

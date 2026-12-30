@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { money, parseMoney, type State } from "../shared/domain.js";
 import { portfolioData, type Paycheck, type PortfolioCommand } from "../shared/portfolio.js";
 import { workspaceData } from "../shared/workspace.js";
@@ -24,9 +24,12 @@ export function PaychecksPanel({
   busy: boolean;
   submit: (c: Submission) => Promise<boolean>;
 }) {
-  const data = workspaceData(state),
-    portfolio = portfolioData(state),
-    jobs = data.employments.filter((j) => j.personId === personId);
+  const data = useMemo(() => workspaceData(state), [state]);
+  const portfolio = useMemo(() => portfolioData(state), [state]);
+  const jobs = useMemo(
+    () => data.employments.filter((j) => j.personId === personId),
+    [data.employments, personId],
+  );
   const empty = (): Paycheck => {
     const date = today().startsWith(String(year)) ? today() : `${year}-01-01`;
     const job =

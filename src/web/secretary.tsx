@@ -1,9 +1,9 @@
 import { RouteLink } from "./route-link.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { secretaryCanProcess, type SecretaryReport } from "../shared/secretary.js";
 import { workspaceData } from "../shared/workspace.js";
 import type { State } from "../shared/domain.js";
-import { Field, Icon } from "./ui.js";
+import { Field, Icon, download } from "./ui.js";
 import "./secretary.css";
 import { secretaryApi, useSecretary } from "./secretary-context.js";
 import {
@@ -17,16 +17,8 @@ import {
   SecretaryFeedback,
 } from "./secretary-controls.js";
 export { queueSecretaryItem } from "./secretary-context.js";
-function downloadJson(value: unknown, name: string) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const downloadJson = (value: unknown, name: string) =>
+  download(JSON.stringify(value, null, 2), name, "application/json");
 const outcomes = {
   running: "Processing",
   prepared: "Draft prepared",
@@ -61,6 +53,15 @@ export function SecretaryPanel({
   const [view, setView] = useState<SecretaryView>("inbox");
   const reportPanel = useRef<HTMLElement>(null);
   const reportTrigger = useRef<HTMLButtonElement>(null);
+  const retryableInboxIds = useMemo(
+    () =>
+      new Set(
+        workspaceData(state)
+          .inbox.filter((i) => i.status === "new" && secretaryCanProcess(i))
+          .map((i) => i.id),
+      ),
+    [state],
+  );
   useEffect(() => {
     if (report) {
       reportPanel.current?.scrollIntoView({ block: "start" });
@@ -218,25 +219,21 @@ export function SecretaryPanel({
                           <button className="text-button" onClick={() => onOpen(r.itemId)}>
                             Open item
                           </button>
-                          {r.outcome !== "running" &&
-                            workspaceData(state).inbox.some(
-                              (i) =>
-                                i.id === r.itemId && i.status === "new" && secretaryCanProcess(i),
-                            ) && (
-                              <button
-                                className="text-button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void action(
-                                    "retry",
-                                    { itemId: r.itemId },
-                                    "Item queued for the next enabled session.",
-                                  )
-                                }
-                              >
-                                Queue again
-                              </button>
-                            )}
+                          {r.outcome !== "running" && retryableInboxIds.has(r.itemId) && (
+                            <button
+                              className="text-button"
+                              disabled={busy}
+                              onClick={() =>
+                                void action(
+                                  "retry",
+                                  { itemId: r.itemId },
+                                  "Item queued for the next enabled session.",
+                                )
+                              }
+                            >
+                              Queue again
+                            </button>
+                          )}
                         </div>
                       </article>
                     ))}

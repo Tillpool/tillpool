@@ -55,17 +55,18 @@ export function Navigation({
   });
   if (expansion.page !== page) setExpansion({ page, group: currentGroup });
   const expandedGroup = expansion.page === page ? expansion.group : currentGroup;
-  const results = PAGES.map((p) =>
-    p.id === "settings" && !local
-      ? { ...p, description: "Preferences, storage, app updates, OCR and AI Secretary models" }
-      : p,
-  ).filter(
-    (p) =>
-      (!group || p.group === group) &&
-      `${p.label} ${p.description} ${p.group}`
-        .toLocaleLowerCase()
-        .includes(query.trim().toLocaleLowerCase()),
-  );
+  const results = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase();
+    return PAGES.map((p) =>
+      p.id === "settings" && !local
+        ? { ...p, description: "Preferences, storage, app updates, OCR and AI Secretary models" }
+        : p,
+    ).filter(
+      (p) =>
+        (!group || p.group === group) &&
+        `${p.label} ${p.description} ${p.group}`.toLocaleLowerCase().includes(q),
+    );
+  }, [local, group, query]);
   const recordsEnabled = !!state && !!browse;
   const searching = finding && recordsEnabled && !!query.trim();
   const search = useMemo(

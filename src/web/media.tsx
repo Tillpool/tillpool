@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Workspace } from "../shared/domain.js";
 import {
   mediaEntries,
@@ -61,7 +61,12 @@ export function MediaPage({
   refresh: () => Promise<void>;
 }) {
   const { state, slotId } = workspace;
-  const [status, setStatus] = useState<MediaStatus>();
+  const [statusState, setStatusState] = useState<{ status: MediaStatus; key: string }>();
+  const status = statusState?.status;
+  const applyStatus = (result: MediaStatus) => {
+    const key = JSON.stringify(result);
+    setStatusState((previous) => (previous?.key === key ? previous : { status: result, key }));
+  };
   const [error, setError] = useState("");
   const [reviewError, setReviewError] = useState("");
   const [connectionError, setConnectionError] = useState("");
@@ -116,8 +121,14 @@ export function MediaPage({
   useEffect(() => {
     if (documents.local) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (controller.signal.aborted || document.visibilityState === "hidden") return;
+      timer = setTimeout(() => void poll(), 3000);
+    };
     async function poll() {
+      if (document.visibilityState === "hidden") return;
       try {
         const result = await mediaApi<MediaStatus>("status", undefined, controller.signal);
         if (controller.signal.aborted) return;
@@ -125,61 +136,99 @@ export function MediaPage({
           await current.current.refresh();
           return;
         }
-        setStatus(result);
+        applyStatus(result);
         setConnectionError("");
         if (result.workspaceRevision !== current.current.revision) await current.current.refresh();
       } catch (e) {
         if (!controller.signal.aborted) setConnectionError((e as Error).message);
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 3000);
+        schedule();
       }
     }
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        clearTimeout(timer);
+        timer = undefined;
+      } else {
+        void poll();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     void poll();
     return () => {
       controller.abort();
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [slotId, documents.local]);
-  const entries =
+  const entries = useMemo(
+    () =>
       status && status.workspaceRevision >= state.revision ? status.entries : mediaEntries(state),
-    policy = status?.policy ?? mediaPolicy(state);
+    [status, state],
+  );
+  const policy = useMemo(() => status?.policy ?? mediaPolicy(state), [status, state]);
   const days =
     retentionDraft?.base === policy.autoDeleteDays
       ? retentionDraft.value
       : String(policy.autoDeleteDays);
   const setDays = (value: string) => setRetentionDraft({ base: policy.autoDeleteDays, value });
   const [filterTime] = useState(() => Date.now());
-  const rows = entries
-    .filter(
-      (e) =>
-        (view === "trash"
-          ? !!e.record.retiredAt && !e.record.deletedAt
-          : view === "deleted"
-            ? !!e.record.deletedAt
-            : !e.record.retiredAt && !e.record.deletedAt) &&
-        (!query ||
-          [e.document.name, ...e.titles, e.record.reason]
-            .join(" ")
-            .toLowerCase()
-            .includes(query.toLowerCase())) &&
-        (!book || e.bookIds.includes(book)) &&
-        (!kind || e.document.type.startsWith(kind)) &&
-        (!age || Date.parse(e.recordedAt) < filterTime - Number(age) * 86400000) &&
-        (filter === "all" ||
-          (filter === "permanent" && e.record.permanent) ||
-          (filter === "unprotected" && !e.record.permanent) ||
-          (filter === "replacement" && !!e.record.replacement) ||
-          (filter === "ocr" && !!e.record.ocr && !e.record.reviewedAt) ||
-          (filter === "reviewed" && !!e.record.reviewedAt)),
-    )
-    .sort((a, b) =>
-      sort === "name"
-        ? a.document.name.localeCompare(b.document.name)
-        : sort === "oldest"
-          ? a.recordedAt.localeCompare(b.recordedAt)
-          : b.document.size - a.document.size,
-    );
-  const chosen = rows.filter((e) => selected.includes(e.document.id));
+  const rows = useMemo(() => {
+    const q = query.toLowerCase();
+    const cutoff = age ? filterTime - Number(age) * 86400000 : 0;
+    return entries
+      .filter(
+        (e) =>
+          (view === "trash"
+            ? !!e.record.retiredAt && !e.record.deletedAt
+            : view === "deleted"
+              ? !!e.record.deletedAt
+              : !e.record.retiredAt && !e.record.deletedAt) &&
+          (!q ||
+            [e.document.name, ...e.titles, e.record.reason].join(" ").toLowerCase().includes(q)) &&
+          (!book || e.bookIds.includes(book)) &&
+          (!kind || e.document.type.startsWith(kind)) &&
+          (!age || Date.parse(e.recordedAt) < cutoff) &&
+          (filter === "all" ||
+            (filter === "permanent" && e.record.permanent) ||
+            (filter === "unprotected" && !e.record.permanent) ||
+            (filter === "replacement" && !!e.record.replacement) ||
+            (filter === "ocr" && !!e.record.ocr && !e.record.reviewedAt) ||
+            (filter === "reviewed" && !!e.record.reviewedAt)),
+      )
+      .sort((a, b) =>
+        sort === "name"
+          ? a.document.name.localeCompare(b.document.name)
+          : sort === "oldest"
+            ? a.recordedAt.localeCompare(b.recordedAt)
+            : b.document.size - a.document.size,
+      );
+  }, [entries, view, query, book, kind, age, filterTime, filter, sort]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const chosen = useMemo(
+    () => rows.filter((e) => selectedSet.has(e.document.id)),
+    [rows, selectedSet],
+  );
+  const entryStats = useMemo(() => {
+    let originalBytes = 0,
+      replacementCount = 0,
+      replacementBytes = 0,
+      trashBytes = 0,
+      physicalBytes = 0;
+    for (const e of entries) {
+      if (!e.record.deletedAt) {
+        originalBytes += e.document.size;
+        physicalBytes += e.document.size;
+        if (e.record.retiredAt) trashBytes += e.document.size;
+      }
+      if (e.record.replacement) {
+        replacementCount++;
+        replacementBytes += e.record.replacement.size;
+        physicalBytes += e.record.replacement.size;
+      }
+    }
+    return { originalBytes, replacementCount, replacementBytes, trashBytes, physicalBytes };
+  }, [entries]);
   const running = status?.jobs.find((j) => j.status === "queued" || j.status === "running");
   const blocked = busy || !!running;
   const reviewId = review?.document.id ?? "";
@@ -281,7 +330,7 @@ export function MediaPage({
           reviewVersion: operation === "review" ? review?.version : undefined,
         });
         let latest = await mediaApi<MediaStatus>("status");
-        setStatus(latest);
+        applyStatus(latest);
         if (operation === "review") {
           for (let attempt = 0; ; attempt++) {
             if (!mounted.current) return;
@@ -303,7 +352,7 @@ export function MediaPage({
               );
             await new Promise((resolve) => setTimeout(resolve, 250));
             latest = await mediaApi<MediaStatus>("status");
-            if (mounted.current) setStatus(latest);
+            if (mounted.current) applyStatus(latest);
           }
           setNotice("Reviewed text saved.");
         } else setNotice("Media job started. Results appear in Activity below.");
@@ -343,7 +392,7 @@ export function MediaPage({
             void (async () => {
               setError("");
               try {
-                if (!documents.local) setStatus(await mediaApi<MediaStatus>("status"));
+                if (!documents.local) applyStatus(await mediaApi<MediaStatus>("status"));
                 await refresh();
               } catch (e) {
                 setError((e as Error).message);
@@ -369,53 +418,23 @@ export function MediaPage({
         <div>
           <small>Original documents</small>
           <strong>{entries.length}</strong>
-          <span>
-            {fileSize(
-              usage?.originalBytes ??
-                entries.filter((e) => !e.record.deletedAt).reduce((n, e) => n + e.document.size, 0),
-            )}{" "}
-            retained
-          </span>
+          <span>{fileSize(usage?.originalBytes ?? entryStats.originalBytes)} retained</span>
         </div>
         <div>
           <small>Optimized replacements</small>
-          <strong>{entries.filter((e) => e.record.replacement).length}</strong>
-          <span>
-            {fileSize(
-              usage?.replacementBytes ??
-                entries.reduce((n, e) => n + (e.record.replacement?.size ?? 0), 0),
-            )}{" "}
-            retained
-          </span>
+          <strong>{entryStats.replacementCount}</strong>
+          <span>{fileSize(usage?.replacementBytes ?? entryStats.replacementBytes)} retained</span>
         </div>
         <div>
           <small>Awaiting deletion</small>
-          <strong>
-            {fileSize(
-              usage?.trashBytes ??
-                entries
-                  .filter((e) => e.record.retiredAt && !e.record.deletedAt)
-                  .reduce((n, e) => n + e.document.size, 0),
-            )}
-          </strong>
+          <strong>{fileSize(usage?.trashBytes ?? entryStats.trashBytes)}</strong>
           <span>Still stored in Media trash</span>
         </div>
         <div>
           <small>
             {documents.local || !usage ? "Catalogued document bytes" : "Measured managed storage"}
           </small>
-          <strong>
-            {fileSize(
-              usage?.physicalBytes ??
-                entries.reduce(
-                  (n, e) =>
-                    n +
-                    (e.record.deletedAt ? 0 : e.document.size) +
-                    (e.record.replacement?.size ?? 0),
-                  0,
-                ),
-            )}
-          </strong>
+          <strong>{fileSize(usage?.physicalBytes ?? entryStats.physicalBytes)}</strong>
           <span>
             {usage?.availableBytes !== undefined
               ? `${fileSize(usage.availableBytes)} available on volume`
@@ -481,7 +500,7 @@ export function MediaPage({
             void (async () => {
               setBusy(true);
               try {
-                setStatus(
+                applyStatus(
                   await mediaApi<MediaStatus>("policy", {
                     slotId,
                     expectedRevision: requestRevision,
@@ -880,9 +899,9 @@ export function MediaPage({
                 <input
                   type="checkbox"
                   aria-label={`Select ${entry.document.name}`}
-                  checked={chosen.some((e) => e.document.id === entry.document.id)}
+                  checked={selectedSet.has(entry.document.id)}
                   disabled={
-                    blocked || (chosen.length >= 100 && !selected.includes(entry.document.id))
+                    blocked || (chosen.length >= 100 && !selectedSet.has(entry.document.id))
                   }
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) =>

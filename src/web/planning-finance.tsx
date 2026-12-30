@@ -234,16 +234,22 @@ export function DefinitionEditor({
       : { ...target, bufferCents: parseMoney(value.bufferCents!).toString() };
   }
   const budgetBook = state.books.find((b) => b.id === value.bookId);
-  const categories = [
-    ...new Set([
-      ...categoryNames(
-        state,
-        budgetBook?.kind === "business" ? "business-expense" : "personal-expense",
-        true,
-      ),
-      ...transactionRecords(state).flatMap((r) => transactionCategories(r, value.bookId)),
-    ]),
-  ];
+  const categories = useMemo(
+    () =>
+      editor.kind !== "category-budget"
+        ? []
+        : [
+            ...new Set([
+              ...categoryNames(
+                state,
+                budgetBook?.kind === "business" ? "business-expense" : "personal-expense",
+                true,
+              ),
+              ...transactionRecords(state).flatMap((r) => transactionCategories(r, value.bookId)),
+            ]),
+          ],
+    [editor.kind, state, budgetBook?.kind, value.bookId],
+  );
   let allocation: { total: bigint; difference: bigint } | null = null;
   if (editor.kind === "annual-funding") {
     try {

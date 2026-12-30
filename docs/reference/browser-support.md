@@ -34,11 +34,13 @@ in Chromium and Firefox in both editions at desktop and 320px widths, including
 history navigation to source transactions, in-memory draft recovery, save
 and reload, with a failed-save retry in service mode.
 The same script exercises [Support forecast](support-forecast.md) through the
-planner link. It checks linked premium dates, renewal navigation, changes
-outside the forecast window, cost reductions, savings, delayed
-approval, keyboard chart controls, downloaded CSV contents, neutral review
-navigation and lost save responses across pages. Service checks cover refresh, retry
-without a duplicate revision and changes made before the refresh.
+planner link. It checks linked premium dates, renewal navigation, manual
+duplicates, coverage corrections and recipient changes, invalid cost links,
+out-of-period deposits and bills, competing benefits, protected savings,
+delayed approval, monthly payment splits, keyboard chart controls, downloaded
+CSV contents, neutral review navigation and lost save responses across pages.
+Service checks cover refresh, retry without a duplicate revision and changes
+made before the refresh.
 
 `npm run build && node scripts/usability-browser-check.mjs` checks workspace
 creation and explicit opening-date choices, compact saved-entry feedback after

@@ -20,6 +20,22 @@
 .sf-schedule b {
   color: var(--seafoam-ink);
 }
+.sf .sf-premium .planning-heading {
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.sf .sf-premium p.hp-warn {
+  margin: 10px 0;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.sf .sf-premium .hp-grid {
+  margin-bottom: 10px;
+  row-gap: 10px;
+}
+.sf .hp-fields a {
+  scroll-margin-bottom: 160px;
+}
 .hp.sf .sf-settings.panel {
   padding: 14px 20px;
 }

@@ -23,6 +23,7 @@ import {
   newChange,
   newFund,
   premiumOptions,
+  premiumReviews,
   savedSupport,
   supportHistory,
   validateSupport,
@@ -170,9 +171,14 @@ test("approved benefits, date-limited offsets and savings cap at the actual cost
     first: "2026-02-01",
     last: "2026-02-22",
     total: 16000n,
-    covered: 15000n,
+    offset: 6000n,
+    draw: 9000n,
   });
-  assert.equal(r.schedules.get("two")!.covered, 3520n);
+  assert.equal(r.schedules.get("two")!.draw, 3520n);
+  assert.deepEqual(
+    [...r.benefitUse],
+    [["a", { count: 2, first: "2026-02-08", last: "2026-02-15", total: 6000n, bills: 3 }]],
+  );
   assert.equal(
     projectSupport(s, p, { ...defaultTrial, benefits: "pending" }).available - r.available,
     4530n,
@@ -226,6 +232,53 @@ test("no unused benefits spill to cash, across months or between people", () => 
   assert.equal(supportCsv(r).trim().split("\r\n").length, 3);
   p.awards[0]!.target = "other";
   assert.throws(() => save(s, p), /same person/);
+});
+test("benefits show the actual share of each bill and distinguish missed dates from fully covered bills", () => {
+  const p = plan("1");
+  p.changes = [{ ...newChange("visit", "2026-02-15"), amount: "25.10" }];
+  p.awards = ["first", "second", "unused", "late"].map((key) => ({
+    ...newAward(key),
+    status: "approved" as const,
+    amount: "20",
+    use: "offset" as const,
+    target: "visit",
+    start: key === "late" ? "2026-02-16" : "2026-02-01",
+  }));
+  p.awards.push({
+    ...newAward("deposit"),
+    status: "approved",
+    use: "cash",
+    amount: "40",
+    start: "2026-03-01",
+  });
+  const r = projectSupport(initial(), p);
+  assert.deepEqual(
+    [...r.benefitUse].map(([k, u]) => [k, u.total, u.count, u.bills]),
+    [
+      ["first", 2000n, 1, 1],
+      ["second", 510n, 1, 1],
+      ["unused", 0n, 0, 1],
+      ["late", 0n, 0, 0],
+      ["deposit", 0n, 0, 0],
+    ],
+  );
+  assert.equal(r.impact, 0n);
+  assert.equal(r.schedules.get("visit")!.offset, 2510n);
+  assert.equal(
+    projectSupport(initial(), p, { ...defaultTrial, benefits: "none" }).benefitUse.size,
+    0,
+  );
+});
+test("savings already at the minimum are unavailable at opening, even before any costs", () => {
+  const p = plan();
+  p.funds = [{ ...newFund("balance", "2026-03-01"), balance: "25.00", floor: "25", limit: "30" }];
+  const s = initial();
+  assert.equal(projectSupport(s, p).funds[0]!.exhausted, p.asOf);
+  p.changes = [{ ...newChange("visit", "2026-02-05"), amount: "12.75" }];
+  const r = projectSupport(s, p);
+  assert.equal(r.funds[0]!.exhausted, p.asOf);
+  assert.equal(r.funds[0]!.used, 0n);
+  assert.equal(r.impact, -3825n);
 });
 test("tax payments release only the incremental reserve and respect same-day order", () => {
   const p = plan();
@@ -348,6 +401,92 @@ test("linked policies are opt in, restricted to enrolled months and invalidated 
     () => projectSupport(s, { ...p, beforeVersion: savedSupport(s)!.version }),
     /premium changed/,
   );
+  const review = premiumReviews(s, p.premiums)[0]!;
+  assert.equal(review.status, "changed");
+  assert.equal(review.old!.paid, "11.52");
+  assert.equal(review.option!.row.paid, "10");
+  const refreshed = {
+    ...p,
+    beforeVersion: savedSupport(s)!.version,
+    premiums: [{ ...review.link, version: review.option!.version }],
+  };
+  assert.equal(projectSupport(s, refreshed).impact, -2000n);
+  assert.equal(projectSupport(s, refreshed).schedules.get("linked")!.first, "2026-02-28");
+  const updated = save(s, refreshed);
+  validateState(updated);
+  assert.equal(supportHistory(updated)[0]!.plan.premiums[0]!.version, version);
+});
+test("premium review never offers to carry a link to a different recipient or an unavailable period", () => {
+  const annual = blankPlan(2026);
+  const row = {
+    ...newCoverage("ins"),
+    status: "enrolled" as const,
+    label: "Enrollment",
+    paid: "30",
+  };
+  annual.coverage = [row];
+  const s = command(initial(), "finance-change", { kind: "household-plan", value: annual });
+  const version = currentPlan(s, 2026)!.version;
+  const p = plan("1");
+  p.premiums = [{ key: "linked", policy: "ins", year: 2026, version, day: "1" }];
+  for (const [coverage, status] of [
+    [[{ ...row, person: "person-1" }], "reassigned"],
+    [[{ ...row, paid: "" }], "incomplete"],
+    [[{ ...row, status: "declined" }], "unavailable"],
+    [[], "unavailable"],
+    [[row], "current"],
+  ] as const) {
+    const changed = command(s, "finance-change", {
+      kind: "household-plan",
+      value: { ...annual, beforeVersion: version, coverage },
+    });
+    const [review] = premiumReviews(changed, p.premiums);
+    assert.equal(review?.status, status);
+    assert.deepEqual(review?.old, row);
+    if (status === "current") assert.equal(projectSupport(changed, p).impact, -3000n);
+    else assert.throws(() => save(changed, p), /premium changed/);
+  }
+});
+
+test("premium matches compare exact amounts by recipient and clamped due date, keeping both payments", () => {
+  const annual = blankPlan(2026);
+  annual.people = [{ ...newDependent("alias"), name: "Sample" }];
+  annual.coverage = [
+    {
+      ...newCoverage("ins"),
+      person: "alias",
+      label: "Enrollment",
+      paid: "22.50",
+      status: "enrolled",
+    },
+  ];
+  const s = command(initial(), "finance-change", { kind: "household-plan", value: annual });
+  const p = plan("2");
+  p.premiums = [
+    { key: "linked", policy: "ins", year: 2026, version: currentPlan(s, 2026)!.version, day: "31" },
+  ];
+  const entry = {
+    ...newChange("manual", "2026-02-28"),
+    person: "alias",
+    kind: "premium" as const,
+    amount: "22.5",
+  };
+  p.changes = [
+    entry,
+    { ...entry, key: "household", person: "" },
+    { ...entry, key: "different", amount: "22.51" },
+  ];
+  const r = projectSupport(s, p);
+  assert.deepEqual(r.possibleDuplicates, [
+    {
+      date: "2026-02-28",
+      name: "Health premium",
+      existing: "Enrollment",
+      amount: 2250n,
+      source: "premium",
+    },
+  ]);
+  assert.equal(r.impact, -18002n);
 });
 test("review dates are neutral, household only, consolidated, and removed when closed", () => {
   const p = plan();
@@ -436,6 +575,15 @@ test("a delayed approval skips earlier deposits and reductions without deferring
     trial.months.map((m) => m.change),
     [-10000n, -3000n, 2000n],
   );
+  assert.deepEqual(trial.benefitUse.get("pending"), {
+    count: 2,
+    first: "2026-03-10",
+    last: "2026-04-10",
+    total: 14000n,
+    bills: 0,
+  });
+  assert.equal(trial.benefitUse.get("reduction")!.total, 5000n);
+  assert.equal(projectSupport(s, p).benefitUse.size, 0);
   assert.equal(projectSupport(s, p).impact, -30000n);
 });
 test("a matching base amount raises a review without silently omitting either event", () => {
@@ -456,7 +604,7 @@ test("a matching base amount raises a review without silently omitting either ev
   p.changes = [{ ...newChange("bill", "2026-02-05"), amount: "135", label: "Estimate" }];
   const r = projectSupport(s, p);
   assert.deepEqual(r.possibleDuplicates, [
-    { date: "2026-02-05", name: "Estimate", existing: "Power", amount: 13500n },
+    { date: "2026-02-05", name: "Estimate", existing: "Power", amount: 13500n, source: "base" },
   ]);
   assert.equal(r.available, 36000n);
 });

@@ -193,13 +193,14 @@ export function premiumPeriod(
     end: new Date(Date.UTC(year, Number(row.through), 0)).toISOString().slice(0, 10),
   };
 }
-/** A copied premium must still have the same source, months, payer and cash amount. */
-export function premiumChanges(state: State, p: SupportPlan, replay = false): Change[] {
-  if (!p.premiums.length) return [];
-  const choices = premiumOptions(state, replay);
+/** Compare each link with its original version, even after a policy is withdrawn. */
+export function premiumReviews(
+  state: State,
+  links: PremiumLink[],
+  choices = premiumOptions(state),
+) {
   const historyByYear = new Map<number, ReturnType<typeof planHistory>>();
-  const seen = new Set<string>();
-  return p.premiums.map((link) => {
+  return links.map((link) => {
     shape(link, { key: "", year: 0, policy: "", version: "", day: "" });
     const option = choices.find((o) => o.year === link.year && o.policy === link.policy);
     let history = historyByYear.get(link.year);
@@ -209,13 +210,32 @@ export function premiumChanges(state: State, p: SupportPlan, replay = false): Ch
     }
     const original = history.find((v) => v.version === link.version)?.plan;
     const old = original?.coverage.find((c) => c.key === link.policy);
+    const person = original && old ? coveredPerson(original, old.person) : undefined;
+    // Different workspace members can both resolve to shared household costs.
+    // Do not transfer a benefit solely because the resolved group matches.
+    const status =
+      !option || !old
+        ? "unavailable"
+        : old.person !== option.row.person || person !== option.person
+          ? "reassigned"
+          : !option.ready
+            ? "incomplete"
+            : canonical(old) !== canonical(option.row)
+              ? "changed"
+              : "current";
+    return { link, old, person, option, status } as const;
+  });
+}
+
+/** A copied premium must still have the same source, months, payer and cash amount. */
+export function premiumChanges(state: State, p: SupportPlan, replay = false): Change[] {
+  if (!p.premiums.length) return [];
+  const seen = new Set<string>();
+  const reviews = premiumReviews(state, p.premiums, premiumOptions(state, replay));
+  return reviews.map(({ link, option, status }) => {
     check(
-      option?.ready &&
-        original &&
-        old &&
-        canonical(old) === canonical(option.row) &&
-        coveredPerson(original, old.person) === option.person,
-      "A linked premium changed or is unavailable. Remove it and review coverage again.",
+      option && status === "current",
+      "A linked premium changed or is unavailable. Review it under Cash changes.",
     );
     const identity = link.year + "/" + link.policy;
     check(!seen.has(identity), "Include each premium period only once.");

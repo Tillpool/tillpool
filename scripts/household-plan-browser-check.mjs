@@ -641,6 +641,17 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("Effective from").fill("2026-12-01");
         await control("Review or renewal").fill("2027-01-02");
         await ending("−$538.00");
+        // A changed recipient must not make the old target silently disappear.
+        const originalCost = await control("Cost to reduce").inputValue();
+        await tab("Cash changes");
+        await control("For whom").selectOption("");
+        await tab("Benefits");
+        assert.equal(await control("Cost to reduce").inputValue(), originalCost);
+        await panel.getByText(/Review the linked cost · Synthetic cost/).waitFor();
+        await tab("Check cash changes");
+        await control("For whom").selectOption({ label: "Sample" });
+        await ending("−$538.00");
+        await tab("Benefits");
         await tab("Savings");
         await click("+ Add savings");
         await control("Costs covered").selectOption({ label: "Sample" });
@@ -648,6 +659,10 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("Protected amount").fill("25");
         await control("Monthly spending limit").fill("80");
         await ending("−$338.00");
+        await control("Protected amount").fill("225");
+        await panel.getByText("At start", { exact: true }).waitFor();
+        await ending("−$538.00");
+        await control("Protected amount").fill("25");
         await page.goBack();
         assert.equal(await control("Application status").inputValue(), "applied");
         await page.goForward();
@@ -661,6 +676,11 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
           .filter({ hasText: "What if · ending" })
           .getByText("$112.00", { exact: true })
           .waitFor();
+        await tab("Benefits");
+        await panel.getByText("What if · $450.00 toward bills").waitFor();
+        await panel.getByText("9 bills · 2027-03-01 to 2027-11-01").waitFor();
+        await tab("Outlook");
+        await summary("What if");
         await control("Assume approval from").fill("");
         await panel
           .locator(".sf-settings .hp-metric")
@@ -704,6 +724,7 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await narrow();
         await control("Application status").selectOption("approved");
         await ending("$262.00");
+        await panel.getByText("Plan · $600.00 toward bills").waitFor();
         if (local) await click("Save forecast");
         else
           await loseReply("Save forecast", async () => {
@@ -712,6 +733,41 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
             await click("Save forecast");
           });
         await panel.getByText("Forecast saved", { exact: true }).waitFor();
+        await tab("Monthly detail");
+        await summary("Dec 2026");
+        await panel
+          .locator(".sf-period[open]")
+          .getByText(/Sample · Bill \$125.00 · Assistance \$50.00 · Savings \$75.00/)
+          .waitFor();
+        await narrow();
+        await tab("Benefits");
+        // A deposit after the horizon and competing reductions must never
+        // overstate the amount the household can spend.
+        await click("+ Add benefit");
+        await control("Application status").first().selectOption("approved");
+        await control("Effect on cash").first().selectOption("cash");
+        await control("Monthly benefit").fill("22.75");
+        await control("First deposit").fill("2027-11-30");
+        await ending("$284.75");
+        await panel.getByText("Plan · $22.75 in deposits").waitFor();
+        await control("First deposit").fill("2027-12-01");
+        await panel.getByText(/No deposits in this forecast/).waitFor();
+        await ending("$262.00");
+        await control("Application status").first().selectOption("applied");
+        await control("Effect on cash").first().selectOption("offset");
+        await control("Recipient").first().selectOption({ label: "Sample" });
+        await control("Cost to reduce").first().selectOption(originalCost);
+        await control("Monthly reduction limit").first().fill("125");
+        await control("Effective from").first().fill("2026-12-01");
+        await tab("Outlook");
+        await summary("What if");
+        await control("Benefit scenario").selectOption("pending");
+        await tab("Benefits");
+        await panel.getByText("What if · $1,500.00 toward bills").waitFor();
+        await panel.getByText("Plan · $600.00 toward bills").waitFor();
+        await panel.getByText(/What if · No cost left to reduce/).waitFor();
+        await ending("$262.00");
+        await click("Discard draft");
         await page.goto(root + "?page=attention&from=2027-01-02");
         const row = page.locator(".attention-list li").filter({ hasText: "Review household plan" });
         await row.getByRole("link", { name: "Review", exact: true }).click();
@@ -733,9 +789,105 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await panel
           .getByText(/2026 Marketplace review · Resolve the advance payment on declined/)
           .waitFor();
+        await panel.getByText("Household pays $700.00").waitFor();
+        await panel.getByText("Outside savings $200.00").waitFor();
+        await control("Monthly due day").fill("31");
+        await click("+ Add change");
+        await control("Type of change").first().selectOption("premium");
+        await control("Amount each time").first().fill("20.00");
+        await control("First date").first().fill("2026-12-31");
+        await control("Repeat").first().selectOption("once");
+        await summary("Check possible duplicates (1)");
+        await panel.getByText(/Health premium matches linked premium · Synthetic option/).waitFor();
+        await ending("$242.00");
+        await click("Remove change 1");
+        await ending("$262.00");
+        await tab("Benefits");
+        await click("+ Add benefit");
+        await control("Application status").first().selectOption("approved");
+        await control("Effect on cash").first().selectOption("offset");
+        const cost = control("Cost to reduce").first();
+        await cost.selectOption({ index: 1 });
+        const premium = await cost.inputValue();
+        assert.match(
+          await cost.locator("option:checked").innerText(),
+          /Synthetic option · Jan–Dec 2026 .*20.00/,
+        );
+        await control("Monthly reduction limit").first().fill("10");
+        await control("Effective from").first().fill("2027-01-01");
+        await panel.getByText(/No matching bills/).waitFor();
+        await tab("Outlook");
+        await tab("Check benefit dates and costs");
+        await control("Effective from").first().fill("2026-12-31");
+        await panel.getByText("Plan · $10.00 toward bills").waitFor();
+        await ending("$272.00");
+        await click("Save forecast");
+        await panel.getByText("Forecast saved", { exact: true }).waitFor();
+        // Correcting the same policy should retain its due day and the award
+        // only after review. Discard must leave the original link untouched.
+        const openCoverage = async () => {
+          await page.goto(root + "?page=household-plan&year=2026&planSection=coverage");
+          await control("Coverage label").last().waitFor();
+          assert.equal(await control("Coverage label").last().inputValue(), "Synthetic option");
+        };
+        const reviewChange = async () => {
+          await click("Save plan");
+          await panel.getByText("Saved plan · 2026").waitFor();
+          await tab("Forecast care costs and benefits");
+          await tab("Review linked premiums");
+          assert.equal(await control("Monthly due day").inputValue(), "31");
+          assert.ok(await panel.getByRole("button", { name: "Unlink premium" }).isDisabled());
+        };
+        await openCoverage();
+        await control("First month").last().selectOption("12");
+        await control("Paid per month").last().fill("35");
+        await reviewChange();
+        await panel.getByText("Linked · Jan–Dec 2026").waitFor();
+        await panel.getByText("Now saved · Dec 2026").waitFor();
+        await narrow();
+        await panel.locator(".sf-premium").evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await screen("premium-review");
+        await click("Use updated premium");
+        await ending("$257.00");
+        await click("Discard draft");
+        await panel.getByText("Forecast paused").waitFor();
+        await click("Use updated premium");
+        await click("Save forecast");
+        await panel.getByText("Forecast saved", { exact: true }).waitFor();
+        await page.reload();
+        await ending("$257.00");
+        assert.equal(await control("Monthly due day").inputValue(), "31");
+        await tab("Linked benefits");
+        assert.equal(await cost.inputValue(), premium);
+        await panel.getByText("Plan · $10.00 toward bills").waitFor();
+
+        // Moving the policy to someone else requires a deliberate relink.
+        await openCoverage();
+        await control("Applies to").last().selectOption({ label: "Sample" });
+        await reviewChange();
+        await panel.getByText(/person on this policy changed/).waitFor();
+        assert.equal(await panel.getByRole("button", { name: "Use updated premium" }).count(), 0);
+        await tab("Linked benefits");
+        await panel.getByText(/Review the linked cost · Synthetic option/).waitFor();
+        assert.equal(await cost.inputValue(), premium);
+        await narrow();
+        await control("Effect on cash").first().selectOption("track");
+        await tab("Review linked premiums");
+        await click("Unlink premium");
+        await ending("$282.00");
+        await click("Include premium");
+        await ending("$247.00");
+        await click("Save forecast");
+        await panel.getByText("Forecast saved", { exact: true }).waitFor();
+        await page.reload();
+        await ending("$247.00");
         const final = await snapshot();
         assert.deepEqual(final.entries, fixture.entries);
-        assert.equal(final.financeEvents.filter((e) => e.type === "support-forecast").length, 2);
+        const forecasts = final.financeEvents.filter((e) => e.type === "support-forecast");
+        assert.equal(forecasts.length, 5);
+        assert.equal(forecasts[3].value.awards[0].target, premium);
+        assert.equal(forecasts[4].value.awards[0].target, "");
+        assert.notEqual(forecasts[4].value.premiums[0].key, premium);
         assert.deepEqual(errors, []);
         console.log(engine, mode, "household planner and support forecast passed");
       } catch (error) {

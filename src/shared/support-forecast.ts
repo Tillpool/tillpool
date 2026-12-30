@@ -87,14 +87,14 @@ export function premiumPreview(
   return { ...period, count: dates.length, first: dates[0] };
 }
 
-type ScheduleSummary = {
-  name: string;
+type Timing = {
   count: number;
   first: string | undefined;
   last: string | undefined;
   total: bigint;
-  covered: bigint;
 };
+type ScheduleSummary = Timing & { name: string; offset: bigint; draw: bigint };
+type BenefitUse = Timing & { bills: number };
 
 export interface Trial {
   benefits: "approved" | "pending" | "none";
@@ -160,9 +160,22 @@ export function projectSupport(
   const awards = p.awards.filter(
     (a) =>
       included(a) &&
+      a.use !== "track" &&
       trial.benefits !== "none" &&
       (a.status === "approved" || (trial.benefits === "pending" && a.status === "applied")),
   );
+  const benefitUse = new Map<string, BenefitUse>();
+  for (const a of awards)
+    benefitUse.set(a.key, { count: 0, first: undefined, last: undefined, total: 0n, bills: 0 });
+  function recordBenefit(key: string, date: string, amount: bigint, bill = false) {
+    const usage = benefitUse.get(key)!;
+    if (bill) usage.bills++;
+    if (!amount) return;
+    usage.first ??= date;
+    usage.last = date;
+    usage.count++;
+    usage.total += amount;
+  }
   const offsetAwards = awards
     .filter((a) => a.use === "offset")
     .map((a) => ({ award: a, amount: parseMoney(a.amount) }));
@@ -172,14 +185,18 @@ export function projectSupport(
     if (list) list.push(item);
     else offsetByTarget.set(item.award.target, [item]);
   }
-  const funds = p.funds.filter(included).map((f) => ({
-    ...f,
-    remaining: parseMoney(f.balance),
-    protected: parseMoney(f.floor),
-    cap: parseMoney(f.limit),
-    used: 0n,
-    exhausted: "",
-  }));
+  const funds = p.funds.filter(included).map((f) => {
+    const remaining = parseMoney(f.balance);
+    const floor = parseMoney(f.floor);
+    return {
+      ...f,
+      remaining,
+      protected: floor,
+      cap: parseMoney(f.limit),
+      used: 0n,
+      exhausted: remaining === floor ? asOf : "",
+    };
+  });
   const byPerson = new Map(funds.map((f) => [f.person, f]));
   const events: Movement[] = base.events.map((e) => ({
     date: e.date,
@@ -201,7 +218,8 @@ export function projectSupport(
       first: dates[0],
       last: dates.at(-1),
       total: amount * BigInt(dates.length),
-      covered: 0n,
+      offset: 0n,
+      draw: 0n,
     });
     for (const date of dates) {
       events.push({
@@ -264,7 +282,13 @@ export function projectSupport(
     accountLow = accountCash,
     accountLowDate = asOf;
   const months: ReturnType<typeof emptyMonth>[] = [];
-  const possibleDuplicates: { date: string; name: string; existing: string; amount: bigint }[] = [];
+  const possibleDuplicates: {
+    date: string;
+    name: string;
+    existing: string;
+    amount: bigint;
+    source: "base" | "premium";
+  }[] = [];
   const dates = [...new Set([...byDay.keys(), ...accountDeltas.keys()])].sort();
   let next = 0;
   const first = addDays(asOf, 1);
@@ -288,13 +312,35 @@ export function projectSupport(
       const existing = new Map(
         daily.filter((e) => e.kind === "baseline").map((e) => [e.amount, e.name]),
       );
+      const policies = new Map(
+        daily
+          .filter((e) => e.kind === "premium" && premiumDays.has(e.key))
+          .map((e) => [e.person + "/" + e.amount, e.name]),
+      );
       for (const e of daily) {
         const v = e.amount;
         if (e.kind !== "baseline" && e.kind !== "reserve" && e.kind !== "lost") {
           const signed = e.kind === "income" || e.kind === "award" ? v : -v;
           const match = existing.get(signed);
           if (match !== undefined && v > 0n)
-            possibleDuplicates.push({ date, name: e.name, existing: match, amount: v });
+            possibleDuplicates.push({
+              date,
+              name: e.name,
+              existing: match,
+              amount: v,
+              source: "base",
+            });
+          if (e.kind === "premium" && !premiumDays.has(e.key)) {
+            const policy = policies.get(e.person + "/" + v);
+            if (policy !== undefined)
+              possibleDuplicates.push({
+                date,
+                name: e.name,
+                existing: policy,
+                amount: v,
+                source: "premium",
+              });
+          }
         }
         let cash = 0n,
           offset = 0n,
@@ -307,6 +353,7 @@ export function projectSupport(
             cash = v;
             break;
           case "award":
+            recordBenefit(e.key, date, v);
             row.cashAid += v;
             cash = v;
             break;
@@ -336,6 +383,7 @@ export function projectSupport(
                   continue;
                 const left = allowance.get(a.key)!;
                 const applied = min(left, v - offset);
+                recordBenefit(a.key, date, applied, true);
                 allowance.set(a.key, left - applied);
                 offset += applied;
               }
@@ -351,7 +399,11 @@ export function projectSupport(
             }
             row.offset += offset;
             row.draw += draw;
-            if (offset || draw) schedules.get(e.key)!.covered += offset + draw;
+            if (offset || draw) {
+              const schedule = schedules.get(e.key)!;
+              schedule.offset += offset;
+              schedule.draw += draw;
+            }
             cash = offset + draw - v;
           }
         }
@@ -387,6 +439,7 @@ export function projectSupport(
     end,
     months,
     schedules,
+    benefitUse,
     possibleDuplicates,
     opening,
     low,

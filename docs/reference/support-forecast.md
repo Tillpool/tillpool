@@ -39,12 +39,15 @@ version before replacing stale edits.
    of take-home pay. A reduction assumes the corresponding income is already
    included. Specify an inclusive end date when known. Monthly, quarterly and
    annual repeats keep their original day, clamped to the last day of short
-   months. Same-date, same-amount matches against base payments are flagged
-   for review. Both amounts stay included until you resolve an overlap.
+   months. Tillpool flags same-date, same-amount matches against base
+   payments. It also flags a manual health premium that matches a linked
+   premium for the same person or shared group on the same date and amount.
+   Both payments stay included until you resolve an overlap. Check separately
+   for duplicate amounts paid on different dates or through payroll.
 
 Each cash change shows the total scheduled in the forecast and the first
-and last dates counted. When approved benefits or outside savings reduce a
-cost, the remaining household share appears alongside the total. If there
+and last dates counted. When a cost is reduced, the schedule breaks out
+benefits, outside savings and the remaining household share. If there
 are no occurrences, **Check cash changes** on the outlook leads to the
 affected entries. Check dates and repeat intervals before relying on the
 result. A payment on the balance date is already outside the forecast.
@@ -69,7 +72,17 @@ exactly one treatment for each payment.
 - **Reduce a specific cost** applies a monthly allowance to one linked care,
   living, premium or support cost for that person on or after the effective
   date. It cannot reduce another person's bill or exceed eligible charges.
-  Unused amounts do not roll over or turn into cash.
+  Where several benefits target one bill, Tillpool applies them in the order
+  shown. Check the split against your award terms. Unused amounts do not roll
+  over or turn into cash.
+
+Check the **Plan** amount on each approved benefit to see the projected
+deposits or bill reductions and their dates. An award can pay nothing if
+it starts after the last bill, falls outside the forecast or another award
+already covers the cost. **Check benefit dates and costs** leads to these
+warnings. For a pending approval, **What if** shows the trial amount and
+any change to an existing award on the same bill. Keep the two scenarios
+separate to avoid counting the same assistance twice.
 
 Only approved amounts enter the plan. Applied amounts with a cash effect
 require a date and amount for comparison. Researching and closed records have
@@ -83,7 +96,9 @@ amount and a monthly spending cap. Use one balance per person or shared group.
 Exclude savings already included in household bank cash. After benefit reductions,
 the model applies savings to remaining eligible charges in date order, up to
 both the monthly cap and the amount above the protected minimum. The final
-draw can be partial. Household cash pays any remainder. Unused monthly limits
+draw can be partial. **At start** means the opening balance is already at
+the protected minimum. The remaining balance shows how much is still above
+that minimum at the end. Household cash pays any remainder. Unused monthly limits
 expire. Savings earn no modeled interest and receive no new deposits. The
 protected minimum is a planning choice, independent of benefit resource tests.
 
@@ -92,11 +107,19 @@ protected minimum is a planning choice, independent of benefit resource tests.
 - Under **Cash changes**, explicitly include eligible saved enrollment periods
   and choose the due day. Count actual household premiums once. Exclude payroll
   deductions already reflected in take-home pay or covered by a recurring
-  payment. Missing amounts and overlapping Marketplace periods need review.
+  payment. If **Paid per month** already accounts for assistance, use
+  **Track only** for that assistance. Missing amounts and overlapping
+  Marketplace periods need review.
   If a member and linked dependent have the same policy for overlapping
   months, resolve the duplicate in **Household planner → Coverage**.
-  A changed or unavailable linked policy pauses the forecast. Switch assistance
-  linked to that premium to Track only before unlinking and reviewing it.
+  A changed or unavailable linked policy pauses the forecast. Open **Review
+  linked premiums** and compare the original and current policy details.
+  For a correction to the same person's enrollment, **Use updated premium**
+  keeps the due day and cost links in the draft. Check the new payment dates,
+  household share and benefit amounts, then save the forecast or discard the
+  draft. A change of recipient requires a new link. Before unlinking, open
+  **Linked benefits** and choose another cost or **Track only** for each
+  affected benefit. Include the correct policy and review each benefit again.
   The preview assumes day 1. Once linked, the schedule uses your chosen due
   day, including the last day of short months. A period can have no payments
   left even when coverage is still active. The forecast stops at the end of
@@ -125,8 +148,9 @@ loss of benefits, no outside savings, an extra monthly cost or leaving out one
 person's changes. Shared amounts and the base remain in place. Extra costs
 begin on the first of the next full month. The trial is temporary and clears
 on reload or leaving the forecast. **Monthly detail** shows all periods and
-the selected comparison. Expand a month to inspect the plan's activity and
-how balances, aid and reserves reconcile.
+the selected comparison. Expand a month to inspect the plan's activity.
+Reduced bills show the recipient or shared group, original charge, benefits
+and outside savings alongside the resulting household payment.
 
 **Download monthly CSV** includes all plan months, including unsaved edits.
 It omits trial results, names, labels and IDs. It contains sensitive amounts

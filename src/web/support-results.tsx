@@ -33,6 +33,7 @@ type Results = {
   result: SupportProjection;
   comparison: SupportProjection | null;
   base: SupportBaseline;
+  people: Record<string, string>;
 };
 export function CashMetrics({ base, result: r }: Pick<Results, "base" | "result">) {
   return (
@@ -56,12 +57,7 @@ export function CashMetrics({ base, result: r }: Pick<Results, "base" | "result"
     </div>
   );
 }
-export function CashChart({
-  result: r,
-  comparison,
-  base,
-  people,
-}: Results & { people: Record<string, string> }) {
+export function CashChart({ result: r, comparison, base, people }: Results) {
   const [selected, select] = useState<number | null>(null);
   const { points, count, alt, current, original, bottom, top, x, y, path } = useMemo(() => {
     const points = [{ month: r.asOf, baseAvailable: r.opening, available: r.opening }, ...r.months];
@@ -188,8 +184,15 @@ export function CashChart({
         .filter((f) => f.exhausted)
         .map((f) => (
           <p className="hp-warn" key={f.key}>
-            {people[f.person]} · Savings reach the protected amount on <b>{f.exhausted}</b>. Review
-            future costs under Savings.
+            {people[f.person]} ·{" "}
+            {f.exhausted === r.asOf ? (
+              "Savings are already at the protected amount."
+            ) : (
+              <>
+                Savings reach the protected amount on <b>{f.exhausted}</b>.
+              </>
+            )}{" "}
+            Review future costs under Savings.
           </p>
         ))}
       {r.account && (
@@ -210,7 +213,7 @@ export function CashChart({
   );
 }
 
-export function CashMonths({ result: r, comparison, base }: Results) {
+export function CashMonths({ result: r, comparison, base, people }: Results) {
   return (
     <section className="panel">
       <div className="hp-intro">
@@ -294,6 +297,8 @@ export function CashMonths({ result: r, comparison, base }: Results) {
                     : l.kind === "award"
                       ? "Cash assistance"
                       : changeTypes[l.kind]}
+                  {l.kind !== "baseline" && " · " + people[l.person]}
+                  {l.offset + l.draw > 0n && " · Bill " + money(l.amount)}
                   {l.offset > 0n && " · Assistance " + money(l.offset)}
                   {l.draw > 0n && " · Savings " + money(l.draw)}
                   {l.released > 0n && " · Reserve used " + money(l.released)}

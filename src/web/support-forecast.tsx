@@ -350,16 +350,17 @@ function Changes({
           const annual = currentPlan(state, y)?.plan;
           if (!annual) return null;
           const r = reconciliation(annual);
-          if (!r.count) return null;
+          if (!r.count && !r.review) return null;
           return (
             <p key={y} className="hp-warn">
               {y} Marketplace review ·{" "}
-              {r.excess === null
-                ? "Check periods and reviewed credit amounts."
-                : r.excess > 0n
-                  ? money(r.excess) +
-                    " in possible excess advance credit. Consider a separate tax set-aside."
-                  : "No positive excess in the reviewed amounts."}{" "}
+              {r.review ??
+                (r.excess === null
+                  ? "Check periods and reviewed credit amounts."
+                  : r.excess > 0n
+                    ? money(r.excess) +
+                      " in possible excess advance credit. Consider a separate tax set-aside."
+                    : "No positive excess in the reviewed amounts.")}{" "}
               No payment or refund is added automatically.
             </p>
           );

@@ -60,7 +60,15 @@ export function PremiumBreakdown({ detail: r }: { detail: Detail }) {
   );
 }
 
-export function PremiumScenario({ plan, trial }: { plan: HouseholdPlan; trial?: HouseholdPlan }) {
+export function PremiumScenario({
+  plan,
+  trial,
+  claimNotice,
+}: {
+  plan: HouseholdPlan;
+  trial?: HouseholdPlan;
+  claimNotice: string | null;
+}) {
   const [choices, setChoices] = useState(new Map<string, PremiumEligibility>());
   const periods = marketplacePeriods(plan);
   if (plan.year !== 2026 || !periods.length) return null;
@@ -98,11 +106,22 @@ export function PremiumScenario({ plan, trial }: { plan: HouseholdPlan; trial?: 
           amounts and coverage eligibility fixed. Use this comparison only if the same people stay
           insured and the benchmark still applies.
         </p>
+        {claimNotice && <p className="hp-warn">{claimNotice}</p>}
         {fields}
         {messages.length > 0 && (
           <ul className="hp-warn">
             {messages.map((message) => (
-              <li key={message}>{message}</li>
+              <li key={message}>
+                <strong>
+                  {issues.includes(message)
+                    ? other.issues.includes(message)
+                      ? "Both cases"
+                      : "Plan"
+                    : "Trial"}
+                  {" · "}
+                </strong>
+                {message}
+              </li>
             ))}
           </ul>
         )}
@@ -156,6 +175,7 @@ export function PremiumScenario({ plan, trial }: { plan: HouseholdPlan; trial?: 
         coverage, premium payments and the correct Silver benchmark first. Split months when
         eligibility changes. Shared allocations and special rules need separate review.
       </p>
+      {claimNotice && <p className="hp-warn">{claimNotice}</p>}
       {fields}
       {issues.length > 0 && (
         <ul className="hp-warn">
@@ -176,8 +196,9 @@ export function PremiumScenario({ plan, trial }: { plan: HouseholdPlan; trial?: 
         </>
       )}
       <p>
-        This temporary scenario leaves paid premiums and reviewed credits unchanged. Save coverage
-        and review eligibility in Tax preparation to use annual workpaper income.
+        This temporary scenario clears when you change policies, save, discard or leave the tab. It
+        leaves paid premiums and reviewed credits unchanged. Save coverage and review eligibility in
+        Tax preparation to use annual workpaper income.
       </p>
     </section>
   );

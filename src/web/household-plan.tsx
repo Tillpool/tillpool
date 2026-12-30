@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
+import { claimRows, type ClaimRow } from "../shared/dependent-credits.js";
 import {
   amount,
   answer,
@@ -66,7 +67,10 @@ const usd = (v: bigint | null) => (v === null ? "—" : money(v));
 const pct = (n: number | null) => (n === null ? "—" : n.toFixed(1) + "%");
 const rulesLink =
   "https://www.irs.gov/affordable-care-act/individuals-and-families/questions-and-answers-on-the-premium-tax-credit";
-function Summary({ p }: { p: HouseholdPlan }) {
+function needsClaimReview(rows: ClaimRow[]) {
+  return rows.some((r) => r.person.claim === "yes" && r.problems.length > 0);
+}
+function Summary({ p, rows }: { p: HouseholdPlan; rows: ClaimRow[] }) {
   const result = householdEstimate(p);
   return (
     <div className="hp-metrics" aria-label="Annual planning estimates">
@@ -80,9 +84,10 @@ function Summary({ p }: { p: HouseholdPlan }) {
         name="Tax family"
         value={result.size === null ? "—" : String(result.size)}
         hint={
-          result.percent === null
+          (result.percent === null
             ? "Confirm filers and claims"
-            : pct(result.percent) + " of poverty guideline"
+            : pct(result.percent) + " of poverty guideline") +
+          (result.size !== null && needsClaimReview(rows) ? " · Claims need review" : "")
         }
       />
       <Metric
@@ -711,7 +716,13 @@ function People({
     </>
   );
 }
-function CoveragePage({ p, edit, state }: Editor) {
+function CoveragePage({
+  p,
+  edit,
+  state,
+  review,
+  planKey,
+}: Editor & { review: boolean; planKey: string }) {
   const members = Object.fromEntries(workspaceData(state).people.map((m) => [m.id, m.name]));
   const people = Object.fromEntries(
     p.people.map((d) => [
@@ -721,6 +732,20 @@ function CoveragePage({ p, edit, state }: Editor) {
   );
   const totals = reconciliation(p);
   const calendar = coverageCalendar(p);
+  // Editing a statement amount can complete an existing scenario. Replacing
+  // its policy, covered person or coverage months requires fresh decisions.
+  const policyKey = JSON.stringify([
+    planKey,
+    p.coverage.map(({ key, label, kind, person, status, from, through }) => [
+      key,
+      label,
+      kind,
+      person,
+      status,
+      from,
+      through,
+    ]),
+  ]);
   return (
     <>
       <div className="hp-intro">
@@ -903,6 +928,7 @@ function CoveragePage({ p, edit, state }: Editor) {
                   <span>Advance less allowed · period</span>
                   <b>{usd(result.excess)}</b>
                 </div>
+                {result.review && <p className="hp-warn">{result.review}</p>}
                 {(!c.premium || !c.benchmark || !c.advance) && (
                   <small>
                     Check missing columns, applicable benchmark and any shared policy allocation
@@ -914,24 +940,34 @@ function CoveragePage({ p, edit, state }: Editor) {
           </section>
         );
       })}
-      <PremiumScenario key={p.year} plan={p} />
+      <PremiumScenario
+        key={policyKey}
+        plan={p}
+        claimNotice={
+          review ? "The tax family includes claims that still need review under Dependents." : null
+        }
+      />
       <section className="panel hp-help">
         <h2>Marketplace review · manual amounts</h2>
+        {totals.review && (
+          <p className="hp-warn">Check the flagged coverage before using combined amounts.</p>
+        )}
         {totals.count > 0 && (
           <>
             <div className="hp-line">
               <span>Advance credit · enrolled periods</span>
-              <b>{totals.overlap ? "—" : usd(totals.advance)}</b>
+              <b>{usd(totals.advance)}</b>
             </div>
             <div className="hp-line">
               <span>Advance less reviewed credit</span>
               <b>{usd(totals.excess)}</b>
             </div>
-            {totals.overlap ? (
+            {totals.overlap && (
               <p className="hp-warn">
                 Overlapping policies need allocation review. Combined estimates are withheld.
               </p>
-            ) : (
+            )}
+            {!totals.overlap && !totals.review && (
               <p>
                 Positive means possible repayment. Negative means possible additional credit. Check
                 all months and reconcile on Form 8962.
@@ -961,12 +997,28 @@ function CoveragePage({ p, edit, state }: Editor) {
     </>
   );
 }
-function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) {
+function Compare({
+  p,
+  sources,
+  rows,
+}: {
+  p: HouseholdPlan;
+  sources: SupportSources;
+  rows: ClaimRow[];
+}) {
   const [claims, changeClaims] = useState(new Map<string, Dependent["claim"]>());
   const [reset, setReset] = useState(0);
   const [changes, update] = useState(new Map<string, SupportChange>());
   const people = p.people.filter((d) => !d.archived);
   const { plan: alt, cash } = supportTrial(p, claims, changes);
+  const changed = claimRows(alt, sources);
+  const planReview = needsClaimReview(rows);
+  const trialReview = needsClaimReview(changed);
+  const claimNotice =
+    planReview || trialReview
+      ? (planReview && trialReview ? "Both cases" : planReview ? "Plan" : "Trial") +
+        " · Tax family estimates include claims that need review. Open the dependent credit comparison for details."
+      : null;
   return (
     <section className="panel">
       <div className="planning-heading">
@@ -983,8 +1035,9 @@ function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) 
         </button>
       </div>
       <p>
-        The top figures show your plan. Change assumed claims below to see a second estimate. This
-        comparison clears when you leave this tab and is never saved.
+        The top figures show your plan. Change assumed claims below to see a second estimate.
+        Leaving this tab, saving the plan or discarding the draft clears the comparison. Trial
+        changes are never saved.
       </p>
       {people.length ? (
         <div className="hp-grid">
@@ -1008,7 +1061,12 @@ function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) 
       ) : (
         <p>Add people under Dependents to compare claims.</p>
       )}
-      <Summary p={alt} />
+      <Summary p={alt} rows={changed} />
+      {claimNotice && (
+        <p className="hp-warn" role="status">
+          {claimNotice}
+        </p>
+      )}
       <p>
         Missing Marketplace income? Check the filing requirement and modified AGI of each person
         included. A change in household size can affect assistance even when your income stays the
@@ -1024,10 +1082,19 @@ function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) 
           update={update}
         />
       )}
-      <HealthNetComparison key={"health-" + reset} plan={p} trial={alt} />
-      {people.length > 0 && <CreditComparison key={reset} plan={p} trial={alt} sources={sources} />}
+      <HealthNetComparison key={"health-" + reset} plan={p} trial={alt} claimNotice={claimNotice} />
+      {people.length > 0 && (
+        <CreditComparison
+          key={reset}
+          plan={p}
+          trial={alt}
+          sources={sources}
+          original={rows}
+          changed={changed}
+        />
+      )}
       {p.year === 2026 && people.length > 0 && (
-        <PremiumScenario key={"premiums-" + reset} plan={p} trial={alt} />
+        <PremiumScenario key={"premiums-" + reset} plan={p} trial={alt} claimNotice={claimNotice} />
       )}
       <EarnedCreditScenario key={"eic-" + reset} plan={p} />
       <CashComparison
@@ -1102,6 +1169,7 @@ function Review({
         ].join(" · ");
       }),
       ...(totals.count ? ["Advance less reviewed allowed credit " + usd(totals.excess)] : []),
+      ...(totals.review ? [totals.review] : []),
       "Dashes indicate missing information or a separate review. These scenarios do not determine eligibility.",
     ].join("\n");
   }, [summaryOpen, p, sources]);
@@ -1155,6 +1223,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
   const requested = Number(route.year ?? today().slice(0, 4));
   const year: PlanYear = requested === 2027 ? 2027 : 2026;
   const [error, setError] = useState("");
+  const [discards, setDiscards] = useState(0);
   const saved = useMemo(() => currentPlan(state, year), [state, year]);
   const { draft, setDraft, save, message } = usePlanDraft("household-plan", state, submit, saved);
   // Pin the plan being split even if this is the first edit. A refresh must
@@ -1167,6 +1236,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
   const sources = useMemo(() => supportSources(state, year), [state, year]);
   const draftYear = draft?.year ?? split?.plan.year;
   function discard() {
+    setDiscards((n) => n + 1);
     setDraft(null);
     setSplit(null);
     setError("");
@@ -1225,6 +1295,10 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
     }
   }
   const editor = { p, state, edit };
+  // Discard restores the same beforeVersion, possibly with different people
+  // at the ordinals used by the temporary credit and coverage worksheets.
+  const planKey = JSON.stringify([p.beforeVersion, discards]);
+  const rows = claimRows(p, sources);
   const links: LinkEditor = {
     sources,
     remaining: availableSupport(p, sources),
@@ -1256,7 +1330,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
           </select>
         </Field>
       </div>
-      <Summary p={p} />
+      <Summary p={p} rows={rows} />
       <nav className="hp-tabs" aria-label="Household planning">
         {sections.map(([name, section]) => (
           <RouteLink
@@ -1273,9 +1347,9 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
         {route.planSection === "people" ? (
           <People {...editor} links={links} editPending={!!draft || !!pending} />
         ) : route.planSection === "coverage" ? (
-          <CoveragePage {...editor} />
+          <CoveragePage {...editor} planKey={planKey} review={needsClaimReview(rows)} />
         ) : route.planSection === "compare" ? (
-          <Compare key={p.beforeVersion} p={p} sources={sources} />
+          <Compare key={planKey} p={p} sources={sources} rows={rows} />
         ) : (
           <Income {...editor} />
         )}

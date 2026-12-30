@@ -281,6 +281,18 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("A · Enrollment premium").fill("510");
         await control("B · Silver benchmark").fill("600");
         await panel.getByText("$96.00", { exact: true }).waitFor();
+        await control("Last month").first().selectOption("2");
+        assert.equal(await control("Credit scenario · Renewal · months 1–2").inputValue(), "");
+        await control("Last month").first().selectOption("3");
+        assert.equal(await scenario.inputValue(), "");
+        await scenario.selectOption("eligible");
+        await control("Enrollment").first().selectOption("declined");
+        await panel.getByText(/Resolve the advance payment on declined/).waitFor();
+        await panel.getByText(/Check the flagged coverage/).waitFor();
+        assert.equal(await scenario.count(), 0);
+        await control("Enrollment").first().selectOption("enrolled");
+        assert.equal(await scenario.inputValue(), "");
+        await panel.getByText(/Check the flagged coverage/).waitFor({ state: "hidden" });
         await scenario.selectOption("ineligible");
         await panel
           .locator(".hp-help .hp-metrics")
@@ -309,6 +321,10 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await scenario.selectOption("eligible");
         await control("Claim Sample?").selectOption("no");
         const table = panel.getByRole("table", { name: "Marketplace credit comparison" });
+        const review = panel.getByRole("status").filter({ hasText: "Tax family estimates" });
+        await review.filter({ hasText: "Plan ·" }).waitFor();
+        const creditNotice = table.locator("..").getByText(/Tax family estimates/);
+        await creditNotice.filter({ hasText: "Plan ·" }).waitFor();
         await table.getByText("$96.00", { exact: true }).waitFor();
         await table.getByText("$174.00", { exact: true }).waitFor();
         await narrow();
@@ -325,6 +341,8 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("Coverage month in 2026").selectOption("2");
         await control("Countable monthly income").fill("1860.01");
         await mo.getByText("$572.99 below", { exact: true }).waitFor();
+        const sizeNotice = mo.locator("..").getByText(/Tax family estimates/);
+        await sizeNotice.waitFor();
         await mo.getByText("$60.01 over", { exact: true }).waitFor();
         await panel.getByText(/in entered advances across 2 enrolled months/).waitFor();
         await panel.getByText("$320.00", { exact: true }).waitFor();
@@ -338,6 +356,7 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await mo.evaluate((el) => el.scrollIntoView({ block: "center" }));
         await screen("monthly-limits");
         await control("Household sizes").selectOption("custom");
+        assert.equal(await sizeNotice.count(), 0);
         await control("Plan household size").fill("23");
         await control("Trial household size").fill("3");
         await panel.getByText(/covers 1–22 people/).waitFor();
@@ -363,8 +382,12 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await control("Change in trial").selectOption("both");
         await control("Trial gross income").fill("5300");
         await control("Trial income requires a return?").selectOption("yes");
-        await control("Trial Marketplace MAGI").fill("745.19");
         await control("Claim Sample?").selectOption("yes");
+        await review.filter({ hasText: "Both cases ·" }).waitFor();
+        await panel.getByText(/Trial · Complete filer count, AGI/).waitFor();
+        assert.equal(await table.count(), 0);
+        await control("Trial Marketplace MAGI").fill("745.19");
+        await creditNotice.filter({ hasText: "Both cases ·" }).waitFor();
         assert.equal(await metric("Marketplace income").last().innerText(), "$60,745.19");
         await table.getByRole("cell", { name: "$60,745.19", exact: true }).waitFor();
         await openCompare("Preview a summary");
@@ -390,9 +413,34 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         assert.equal(await metric("Still needed").innerText(), "$116.50");
         await control("Monthly draw").fill("11");
         assert.equal(await metric("Still needed").innerText(), "$0.00");
+        assert.equal(await metric("Starting cash needed").innerText(), "$71.00");
         await control("Monthly draw").fill("");
+        await control("Starting month").selectOption("12");
+        await control("Contributions received").fill("80");
+        await control("Available savings").fill("35.49");
+        assert.equal(await metric("Through December").innerText(), "$9.00");
+        assert.equal(await metric("Draw used").innerText(), "$0.00");
+        assert.equal(await metric("Starting cash needed").innerText(), "$35.50");
+        assert.equal(await metric("Savings shortfall").innerText(), "$0.01");
+        await panel.getByText("First short in Nov").waitFor();
+        await openCompare("Cash changes by month");
+        const cashTable = panel.getByRole("table", { name: "Cash changes by month" });
+        assert.equal(await cashTable.locator("tbody tr").count(), 12);
+        await cashTable.getByRole("row", { name: /Nov.*−\$0.01/ }).waitFor();
+        await cashTable.getByRole("row", { name: /Dec.*\$44.49/ }).waitFor();
+        await narrow();
+        await cashTable.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await screen("cash-timing-mobile");
+        await control("Available savings").fill("999999999.99");
+        await narrow();
+        await control("Available savings").fill("35.49");
+        await page.setViewportSize({ width: 1280, height: 880 });
+        await cashTable.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await screen("cash-timing");
+        await control("Contributions received").fill("0");
         await control("Your added cash cost").fill("bad");
         assert.equal(await metric("Draw used").innerText(), "—");
+        assert.equal(await cashTable.count(), 0);
         await click("Remove trial for Sample");
         assert.equal(await metric("Monthly change").innerText(), "$0.00");
         await click("Try changes for Sample");
@@ -430,14 +478,22 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
           await panel.getByRole("region", { name: "Trial support for Sample" }).count(),
           0,
         );
-        await tab("Coverage");
+        // The draft and saved plan share the same beforeVersion. A comparison
+        // must not carry its assumptions over to the restored people or policies.
+        await control("Claim Sample?").selectOption("no");
+        await openCompare("Try monthly support");
+        await click("Try changes for Sample");
+        await control("Available savings").fill("18");
         await click("Discard draft");
-        await tab("Compare");
+        assert.equal(await control("Claim Sample?").inputValue(), "yes");
+        assert.equal(await control("Available savings").inputValue(), "");
+        assert.equal(await control("Your added cash cost").count(), 0);
+        assert.equal(await scenario.count(), 0);
         await control("Claim Sample?").selectOption("no");
         await control("Added costs").fill("400");
         await control("Contributions received").fill("120");
         await control("Lost pay").fill("10");
-        await panel.getByText("−$290.00", { exact: true }).waitFor();
+        assert.equal(await metric("Monthly change").innerText(), "−$290.00");
         await panel.locator("summary").filter({ hasText: "Preview a summary" }).click();
         assert.doesNotMatch(
           await panel.locator("pre").first().innerText(),
@@ -490,14 +546,19 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
           await control(label).fill("0");
         await control("Their share of lodging").fill("200");
         await panel.getByText("Exactly half").waitFor();
+        await review.filter({ hasText: "Trial ·" }).waitFor();
         await control("Their share of lodging").fill("200.01");
         await panel.getByText("Change in credits · +$500.00").waitFor();
+        assert.equal(await review.count(), 0);
         await openCompare("Compare MO HealthNet");
         await control("Coverage month in 2027").selectOption("4");
         await panel.getByText(/No reviewed limit after March/).waitFor();
         assert.equal(await mo.count(), 0);
         await openCompare("Check 2027 EIC investment income");
+        await control("EIC investment income").fill("-10");
+        await panel.getByText(/Check investment amounts/).waitFor();
         await control("EIC investment income").fill("12600.01");
+        assert.equal(await panel.getByText(/Check investment amounts/).count(), 0);
         await panel.getByText(/Federal EIC .*0.01 over/).waitFor();
         await narrow();
         const saved = await snapshot();
@@ -656,6 +717,22 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await row.getByRole("link", { name: "Review", exact: true }).click();
         assert.equal(await control("Application status").inputValue(), "approved");
         await narrow();
+        // A contradictory statement must still reach the forecast when there
+        // are no enrolled Marketplace rows, including after a save and reload.
+        await page.goto(root + "?page=household-plan&year=2026&planSection=coverage");
+        await click("+ Add coverage");
+        await control("Coverage label").first().fill("Review option");
+        await control("Coverage type").first().selectOption("marketplace");
+        await control("Enrollment").first().selectOption("declined");
+        await control("C · Advance credit").fill("12");
+        await click("Save plan");
+        await panel.getByText("Saved plan · 2026").waitFor();
+        await page.reload();
+        await tab("Forecast care costs and benefits");
+        await tab("Cash changes");
+        await panel
+          .getByText(/2026 Marketplace review · Resolve the advance payment on declined/)
+          .waitFor();
         const final = await snapshot();
         assert.deepEqual(final.entries, fixture.entries);
         assert.equal(final.financeEvents.filter((e) => e.type === "support-forecast").length, 2);

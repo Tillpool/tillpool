@@ -68,6 +68,9 @@ else for the new year.
   Count amounts actually spent by the person from income and savings, plus other
   contributors' support, including amounts they reimbursed. Include the whole
   year, even if the person moved. Avoid counting a payment in multiple fields.
+  If refunds and reimbursements exceed cash payments, review the costs and
+  each payer's share of lodging. A positive support total can include a
+  negative net cash amount.
 - Link a portion of a household transaction or refund. Use income entries only
   for reimbursements. The available amount reflects allocations to everyone,
   including archived people. **View source** opens the transaction. Go Back
@@ -129,14 +132,21 @@ amounts keeps the payment. Unresolved amounts block annual tax estimates.
   calculation. The temporary planner comparison does not compute Form 7206.
 - For enrolled Marketplace policies, compare Form 1095-A advances with an
   independently reviewed allowed monthly amount. Positive differences suggest
-  potential repayment. Replace corrected periods in place. Overlapping enrolled
-  Marketplace periods withhold combined amounts.
+  potential repayment. Replace corrected periods in place. Combined amounts
+  stay blank for overlapping periods, uncertain enrollment, an advance on
+  declined coverage or a missing or inconsistent advance. Check any amounts
+  remaining on another coverage type. When the enrollment premium is known,
+  an advance above that premium needs correction. A reviewed credit above
+  the premium also withholds the difference. Check the monthly columns on
+  [Form 8962](https://www.irs.gov/instructions/i8962).
 - For **2026**, enter Form 1095-A columns A, B and C per month. Split at
   changes in amounts or eligibility. Use **Estimate the 2026 premium tax
   credit** to choose eligibility assumptions and open the calculation.
   Compare additional credit with excess to repay and check the 400% income
-  limit. Manual amounts stay separate. Temporary decisions clear on leaving
-  the tab. The [annual projection](tax-preparation.md#marketplace-and-refundable-credits)
+  limit. Manual amounts stay separate. Recheck temporary decisions after
+  changing policies, covered people, enrollment or dates. Saving, discarding
+  or leaving the tab also clears the decisions.
+  The [annual projection](tax-preparation.md#marketplace-and-refundable-credits)
   requires a separate review against tax workpapers. Shared allocations,
   exceptions and filing remain outside the tool.
 
@@ -145,8 +155,15 @@ amounts keeps the payment. Unresolved amounts block annual tax estimates.
 Under **Compare**, change who you expect to claim and expand **Try monthly
 support or a change in dependent income**. Select a person, then choose
 support, income or both. Change several people to see the combined effect.
-**Reset comparison** or leaving the tab clears these trials. They stay out
-of saved records, downloads, the summary, tax workpapers and forecasts.
+**Reset comparison**, saving the plan, discarding its draft or leaving the tab
+clears these trials. They stay out of saved records, downloads, the summary,
+tax workpapers and forecasts.
+
+The tax family follows the selected claims even if a dependency check is
+incomplete or unmet. A warning identifies the affected case above the results
+and in the Marketplace and MO HealthNet comparisons that use those claims.
+Expand the dependent credit comparison for the checks by person. Try removing
+the claim to see how the estimate changes.
 
 1. **Monthly support** adds amounts from each person's first month through
    December. Complete the existing annual worksheet first, including support
@@ -166,9 +183,15 @@ of saved records, downloads, the summary, tax workpapers and forecasts.
    starting month or select **No other cash changes**. The monthly figure
    shows the effect once all changes have started. The calendar-year figure
    uses the individual dates. Neither adds a potential tax credit to cash.
-4. Choose a **Reserve target** and enter available savings. The draw defaults to
-   the monthly shortfall, with an optional override. See the target amount,
-   remaining gap and whole months covered at a steady draw. Use
+4. Enter **Available savings** at the start of the year for these changes alone.
+   **Starting cash needed** covers the largest cumulative deficit at a month
+   end. **Savings shortfall** shows how much more is needed and the first
+   month that would end below zero. Expand **Cash changes by month** to see
+   the net and cumulative changes and savings left. Surpluses carry forward.
+   A contribution that starts late can leave a gap earlier in the year.
+5. Separately, choose a **Reserve target** to check how long the same savings
+   could cover a steady draw. The draw defaults to the December shortfall.
+   Overriding it affects only this reserve check. Use
    [Support forecast](support-forecast.md) for actual payment dates, monthly
    lows and benefit changes.
 

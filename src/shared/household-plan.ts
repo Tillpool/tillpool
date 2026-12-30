@@ -416,6 +416,10 @@ export function supportEstimate(d: Dependent, sources: SupportSources) {
     refund,
     missing,
     net,
+    review:
+      net !== null && net < 0n
+        ? "Refunds and reimbursements exceed recorded cash payments. Check for missing costs and confirm each payer’s share of lodging."
+        : null,
     household,
     own,
     total,
@@ -431,6 +435,7 @@ export function dependentReview(year: PlanYear, d: Dependent, sources: SupportSo
     gross = amount(d.gross);
   const half = d.stay === "full" || d.stay === "majority";
   const notes: string[] = [];
+  if (support.review) notes.push(support.review);
   if (d.general !== "yes")
     notes.push("Check residency, taxpayer, joint-return and ID requirements.");
   if (d.otherClaim !== "no")
@@ -498,6 +503,17 @@ export function coverageEstimate(c: Coverage, p: HouseholdPlan) {
   };
   const advance = cost(c.advance),
     allowed = cost(c.allowed);
+  const issue = marketplaceAdvanceIssue(c);
+  const premium = cost(c.premium);
+  const review =
+    issue ??
+    (c.kind === "marketplace" &&
+    c.status === "enrolled" &&
+    premium !== null &&
+    allowed !== null &&
+    allowed > premium
+      ? "Reviewed credit exceeds the enrollment premium. Check the monthly amounts."
+      : null);
   const { magi } = householdEstimate(p);
   function offer(s: string) {
     const value = amount(s);
@@ -518,7 +534,11 @@ export function coverageEstimate(c: Coverage, p: HouseholdPlan) {
     paid: cost(c.paid),
     advance,
     allowed,
-    excess: advance === null || allowed === null ? null : advance - allowed,
+    review,
+    excess:
+      review || c.status !== "enrolled" || advance === null || allowed === null
+        ? null
+        : advance - allowed,
   };
 }
 
@@ -532,7 +552,7 @@ export function monthlyScenario(
   const [cost, help, pay] = [costs, contributions, lostPay].map(amount);
   if (cost == null || help == null || pay == null) return null;
   const change = help - cost - pay;
-  return { change, yearChange: change * BigInt(13 - Number(start)) };
+  return { start: Number(start), change, yearChange: change * BigInt(13 - Number(start)) };
 }
 
 // A covered person can be selected by either planner key or workspace ID.
@@ -574,14 +594,47 @@ export function retainedMarketplaceAmounts(c: Coverage) {
     [c.premium, c.benchmark, c.advance, c.allowed].some((s) => s !== "" && amount(s) !== 0n)
   );
 }
+
+// A non-enrolled row can still carry an advance. Check every policy before
+// filtering for enrolled months, including when no enrolled row remains.
+export function marketplaceEnrollmentIssue(c: Coverage) {
+  if (retainedMarketplaceAmounts(c))
+    return "Review Marketplace amounts on a different coverage type. Restore Marketplace coverage or clear unrelated amounts in Household planner.";
+  if (c.kind !== "marketplace") return null;
+  if (c.status === "unknown" || c.status === "pending")
+    return "Resolve pending or unknown Marketplace enrollment in Household planner.";
+  if (c.status === "declined" && c.advance !== "" && amount(c.advance) !== 0n)
+    return "Resolve the advance payment on declined Marketplace coverage.";
+  return null;
+}
+
+// Manual review and advance exposure can use column C before the full
+// Form 1095-A is available. Check column A whenever it is supplied.
+export function marketplaceAdvanceIssue(c: Coverage) {
+  const enrollment = marketplaceEnrollmentIssue(c);
+  if (enrollment || c.kind !== "marketplace" || c.status !== "enrolled") return enrollment;
+  if (Number(c.from) > Number(c.through)) return "Check the Marketplace coverage dates.";
+  const advance = amount(c.advance);
+  if (advance === null) return "Enter the monthly advance credit. Use zero for none.";
+  if (c.premium !== "") {
+    const premium = amount(c.premium);
+    if (premium === null || premium === 0n) return "Check the monthly enrollment premium.";
+    if (advance > premium)
+      return "Advance exceeds enrollment premium. Check the corrected statement.";
+  }
+  return null;
+}
+
 export function reconciliation(p: HouseholdPlan) {
   const rows = p.coverage.filter((c) => c.kind === "marketplace" && c.status === "enrolled");
   const overlap = coverageCalendar(p).some((m) => m.overlap);
   const results = rows.map((c) => coverageEstimate(c, p));
-  const complete = rows.length && !overlap && !p.coverage.some(retainedMarketplaceAmounts);
+  const issue = p.coverage.map(marketplaceAdvanceIssue).find((v) => v !== null) ?? null;
+  const complete = rows.length && !overlap && !issue;
   return {
     count: rows.length,
     overlap,
+    review: issue ?? results.find((r) => r.review)?.review ?? null,
     advance: complete ? sumKnown(results.map((r) => r.advance)) : null,
     excess: complete ? sumKnown(results.map((r) => r.excess)) : null,
   };

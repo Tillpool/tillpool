@@ -1,11 +1,13 @@
 import {
   amount,
   coverageCalendar,
+  marketplaceAdvanceIssue,
   planRules,
   retainedMarketplaceAmounts,
   supportEstimate,
   type Dependent,
   type HouseholdPlan,
+  type monthlyScenario,
   type PlanYear,
   type SupportSources,
 } from "./household-plan.js";
@@ -70,19 +72,10 @@ export function remainingAdvances(plan: HouseholdPlan, start: string) {
     months = 0;
   for (const { month, periods, overlap } of coverageCalendar(plan)) {
     if (month < Number(start)) continue;
-    if (overlap || periods.some(retainedMarketplaceAmounts)) return null;
+    if (overlap || periods.some(marketplaceAdvanceIssue)) return null;
     for (const c of periods) {
-      if (c.kind !== "marketplace") continue;
-      const value = amount(c.advance);
-      if (c.status === "declined" && (c.advance === "" || value === 0n)) continue;
-      const premium = amount(c.premium);
-      if (
-        c.status !== "enrolled" ||
-        value === null ||
-        (c.premium !== "" && (premium === null || value > premium))
-      )
-        return null;
-      advanced += value;
+      if (c.kind !== "marketplace" || c.status !== "enrolled") continue;
+      advanced += amount(c.advance)!;
       months++;
     }
   }
@@ -112,8 +105,7 @@ export function supportTrial(
   claims: ReadonlyMap<string, Dependent["claim"]>,
   changes: ReadonlyMap<string, SupportChange>,
 ) {
-  let monthly = 0n,
-    throughDecember = 0n;
+  const byMonth = Array<bigint>(12).fill(0n);
   let complete = true;
   const people = plan.people.map((d) => {
     if (d.archived) return d;
@@ -138,17 +130,16 @@ export function supportTrial(
       trial[field] = base === null || added === null ? "" : decimal(base + added);
       if (field === "paid") {
         if (added === null || extra === null) complete = false;
-        else {
-          monthly += extra;
-          throughDecember += added;
-        }
+        else for (let i = Number(row.start) - 1; i < 12; i++) byMonth[i] = byMonth[i]! + extra;
       }
     }
     return trial;
   });
   return {
     plan: { ...plan, people },
-    cash: complete ? { monthly, throughDecember } : null,
+    cash: complete
+      ? { monthly: byMonth[11]!, throughDecember: byMonth.reduce((n, v) => n + v), byMonth }
+      : null,
   };
 }
 
@@ -163,9 +154,41 @@ export function relativeMargins(year: PlanYear, d: Dependent, sources: SupportSo
   };
 }
 
+// Contributions can start after outlays. Cash needed at the lowest month end
+// can exceed the December deficit even when the full year has a surplus.
+function calendarBudget(
+  byMonth: bigint[],
+  extra: NonNullable<ReturnType<typeof monthlyScenario>>,
+  reserve: bigint | null,
+) {
+  let cumulative = 0n;
+  let needed = 0n;
+  let peakMonth: number | null = null;
+  let firstShortfall: number | null = null;
+  const rows = byMonth.map((cost, index) => {
+    const month = index + 1;
+    const change = (month >= extra.start ? extra.change : 0n) - cost;
+    cumulative += change;
+    const left = reserve === null ? null : reserve + cumulative;
+    if (left !== null && left < 0n && firstShortfall === null) firstShortfall = month;
+    if (-cumulative > needed) {
+      needed = -cumulative;
+      peakMonth = month;
+    }
+    return { month, change, cumulative, left };
+  });
+  return {
+    rows,
+    needed,
+    peakMonth,
+    firstShortfall,
+    shortfall: reserve === null ? null : reserve < needed ? needed - reserve : 0n,
+  };
+}
+
 export function supportBudget(
   cash: ReturnType<typeof supportTrial>["cash"],
-  extra: { change: bigint; yearChange: bigint } | null,
+  extra: ReturnType<typeof monthlyScenario>,
   savings: string,
   override: string,
   months: string,
@@ -179,6 +202,7 @@ export function supportBudget(
   return {
     change,
     yearChange,
+    calendar: cash && extra ? calendarBudget(cash.byMonth, extra, reserve) : null,
     draw,
     target,
     covered: reserve !== null && draw !== null && draw > 0n ? reserve / draw : null,

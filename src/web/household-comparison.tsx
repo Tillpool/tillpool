@@ -9,6 +9,7 @@ import {
   type supportTrial,
 } from "../shared/household-comparison.js";
 import {
+  amount,
   dependentMarketplaceIncome,
   householdEstimate,
   monthlyScenario,
@@ -209,6 +210,7 @@ export function SupportChanges({
                     {usd(before.total)} → {usd(after.total)}
                   </b>
                 </div>
+                {after.review && <p className="hp-warn">{after.review}</p>}
                 {after.majority === null ? (
                   <p className="hp-warn">
                     Check the first month, monthly additions and annual worksheet, including support
@@ -246,6 +248,7 @@ export function CashComparison({
   const { input, pick } = fields(scenario, (patch) => set({ ...scenario, ...patch }));
   const extra = monthlyScenario(scenario.costs, scenario.help, scenario.lost, scenario.start);
   const result = supportBudget(cash, extra, scenario.reserve, scenario.draw, scenario.months);
+  const { calendar } = result;
   return (
     <>
       <div className="hp-divider" />
@@ -270,6 +273,7 @@ export function CashComparison({
         {input("costs", "Added costs")}
         {input("help", "Contributions received")}
         {input("lost", "Lost pay")}
+        {input("reserve", "Available savings", "At the start of the year, for these changes only.")}
       </div>
       {!scenario.costs && !scenario.help && !scenario.lost && (
         <button
@@ -278,6 +282,13 @@ export function CashComparison({
         >
           No other cash changes
         </button>
+      )}
+      {[scenario.costs, scenario.help, scenario.lost, scenario.reserve, scenario.draw].some(
+        (v) => v !== "" && amount(v) === null,
+      ) && (
+        <p className="hp-warn">
+          Check cash amounts. Use zero or more with up to two decimal places.
+        </p>
       )}
       <div className="hp-totals" role="status">
         <Metric
@@ -290,14 +301,66 @@ export function CashComparison({
           value={usd(result.yearChange)}
           hint="Each change starts in its own month"
         />
+        <Metric
+          name="Starting cash needed"
+          value={usd(calendar?.needed ?? null)}
+          hint={
+            calendar?.peakMonth
+              ? "Lowest balance in " + months[calendar.peakMonth]
+              : "To cover all month ends"
+          }
+        />
+        <Metric
+          name="Savings shortfall"
+          value={usd(calendar?.shortfall ?? null)}
+          hint={
+            !calendar
+              ? "Complete monthly amounts"
+              : calendar.shortfall === null
+                ? "Enter available savings"
+                : calendar.firstShortfall
+                  ? "First short in " + months[calendar.firstShortfall]
+                  : "All month ends covered"
+          }
+        />
       </div>
-      <h3>How long could savings cover a shortfall?</h3>
+      {calendar && (
+        <details className="hp-detail hp-credits hp-cash">
+          <summary>Cash changes by month</summary>
+          <p>
+            Positive changes carry forward. A negative balance shows how much extra cash you would
+            need by month end. Check earlier payment dates in Support forecast.
+          </p>
+          <div className="table-scroll">
+            <table aria-label="Cash changes by month">
+              <thead>
+                <tr>
+                  <th scope="col">Month</th>
+                  <th scope="col">Net change</th>
+                  <th scope="col">Year to date</th>
+                  <th scope="col">Savings left</th>
+                </tr>
+              </thead>
+              <tbody>
+                {calendar.rows.map(({ month, change, cumulative, left }) => (
+                  <tr key={month}>
+                    <th scope="row">{months[month]}</th>
+                    <td>{money(change)}</td>
+                    <td>{money(cumulative)}</td>
+                    <td className={left !== null && left < 0n ? "hp-over" : ""}>{usd(left)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      <h3>Reserve for an ongoing shortfall</h3>
       <p>
-        Set a reserve for these changes. Leave monthly draw blank to use the projected monthly
-        shortfall. This assumes a constant draw and no interest.
+        Separately, check how long the same starting savings would last at a constant draw without
+        interest. Leave monthly draw blank to use the December shortfall. Check earlier gaps above.
       </p>
       <div className="hp-grid">
-        {input("reserve", "Available savings", "Exclude other reserves.")}
         {input("draw", "Monthly draw", "Optional override in dollars.")}
         {pick("months", "Reserve target", {
           "1": "1 month",
@@ -315,7 +378,7 @@ export function CashComparison({
         />
         <Metric
           name="Full months covered"
-          value={result.draw === 0n ? "No draw" : (result.covered?.toString() ?? "—")}
+          value={result.draw === 0n ? "No steady draw" : (result.covered?.toString() ?? "—")}
         />
         <Metric name="Target amount" value={usd(result.target)} />
         <Metric name="Still needed" value={usd(result.gap)} />
@@ -336,9 +399,11 @@ const healthInputs = {
 export function HealthNetComparison({
   plan,
   trial,
+  claimNotice,
 }: {
   plan: HouseholdPlan;
   trial: HouseholdPlan;
+  claimNotice: string | null;
 }) {
   const [values, set] = useState(healthInputs);
   const { pick, input } = fields(values, (patch) => set({ ...values, ...patch }));
@@ -388,6 +453,7 @@ export function HealthNetComparison({
           <p className="hp-warn">No reviewed limit after March 2027. Check the latest DSS table.</p>
         ) : (
           <>
+            {!manual && claimNotice && <p className="hp-warn">{claimNotice}</p>}
             <table aria-label="MO HealthNet income comparison">
               <thead>
                 <tr>

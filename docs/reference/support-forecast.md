@@ -106,7 +106,9 @@ protected minimum is a planning choice, independent of benefit resource tests.
   unchanged. **Pay taxes** reduces bank cash and releases new forecast tax
   reserves up to the payment amount, including same-day set-asides. Existing
   goal reserves remain separate. Check for overlap with other goals, payments
-  or withholding. A Marketplace comparison is a review prompt only. Enter
+  or withholding. A Marketplace comparison is a review prompt only. Check
+  unresolved enrollment and any advances on declined coverage in Household
+  planner, even when no Marketplace policy is marked enrolled. Enter
   independently reviewed amounts for any planned set-asides or payments.
 
 ## Compare and verify

@@ -14,6 +14,7 @@ import {
   monthlyScenario,
   newCoverage,
   newDependent,
+  reconciliation,
   supportEstimate,
   type Dependent,
   type SupportSources,
@@ -68,6 +69,7 @@ test("advance exposure counts enrolled months from a change and blocks ambiguous
     { advance: "210.01" },
     { advance: "oops" },
     { premium: "oops" },
+    { premium: "0" },
     { status: "unknown" as const },
     { status: "pending" as const },
     { status: "declined" as const },
@@ -76,8 +78,17 @@ test("advance exposure counts enrolled months from a change and blocks ambiguous
   ]) {
     p.coverage = [{ ...first, ...override }, second];
     assert.equal(remainingAdvances(p, "6"), null);
+    assert.equal(reconciliation(p).advance, null);
+    assert.equal(reconciliation(p).excess, null);
+    assert.ok(reconciliation(p).review || reconciliation(p).overlap);
     assert.deepEqual(remainingAdvances(p, "9"), { months: 2, advanced: 38844n });
   }
+  p.coverage = [{ ...first, status: "declined" }];
+  assert.equal(reconciliation(p).count, 0);
+  assert.match(reconciliation(p).review!, /declined/);
+  p.coverage = [{ ...first, from: "8" }];
+  assert.equal(remainingAdvances(p, "1"), null);
+  assert.equal(reconciliation(p).advance, null);
   p.coverage = [
     { ...first, status: "declined", advance: "" },
     { ...second, advance: "0" },
@@ -141,7 +152,8 @@ test("trial support preserves links, prior support, archived people and strict t
       ]),
     );
   const tie = trial("80");
-  assert.deepEqual(tie.cash, { monthly: 8000n, throughDecember: 24000n });
+  assert.equal(tie.cash?.monthly, 8000n);
+  assert.equal(tie.cash?.throughDecember, 24000n);
   const person = tie.plan.people[0]!;
   const result = supportEstimate(person, sources);
   assert.equal(result.net, 28000n);
@@ -177,12 +189,21 @@ test("staggered changes use only out-of-pocket amounts for the reserve and calen
       ]),
     );
   const { cash, plan } = trial("13.02");
-  assert.deepEqual(cash, { monthly: 9302n, throughDecember: 25302n });
+  assert.equal(cash?.monthly, 9302n);
+  assert.equal(cash?.throughDecember, 25302n);
+  assert.deepEqual(cash?.byMonth.slice(8), [0n, 8000n, 8000n, 9302n]);
   assert.equal(supportEstimate(plan.people[1]!, sources).majority, null);
   for (const input of [trial("", "12"), trial("9", ""), trial("0", "0"), trial("-2")])
     assert.equal(input.cash, null);
   const extra = monthlyScenario("45", "20", "5", "11");
-  const r = supportBudget(cash, extra, "300", "", "6");
+  const { calendar, ...r } = supportBudget(cash, extra, "300", "", "6");
+  assert.equal(calendar?.needed, 31302n);
+  assert.equal(calendar?.shortfall, 1302n);
+  assert.equal(calendar?.firstShortfall, 12);
+  assert.equal(calendar?.peakMonth, 12);
+  assert.equal(calendar?.rows[11]?.cumulative, r.yearChange);
+  assert.equal(calendar?.rows[11]?.change, r.change);
+  assert.equal(calendar?.rows[11]?.left, -1302n);
   assert.deepEqual(r, {
     change: -12302n,
     yearChange: -31302n,
@@ -192,11 +213,51 @@ test("staggered changes use only out-of-pocket amounts for the reserve and calen
     gap: 43812n,
   });
   assert.equal(supportBudget(cash, null, "300", "", "6").target, null);
+  assert.equal(supportBudget(cash, null, "300", "", "6").calendar, null);
   assert.equal(supportBudget(null, extra, "300", "", "6").yearChange, null);
+  assert.equal(supportBudget(null, extra, "300", "35", "6").calendar, null);
   assert.equal(supportBudget(cash, extra, "300", "bad", "6").draw, null);
   assert.equal(supportBudget(null, null, "300", "25", "6").gap, 0n);
   assert.equal(supportBudget(cash, extra, "", "", "6").gap, null);
   assert.equal(supportBudget(cash, monthlyScenario("0", "300", "0", "1"), "0", "", "1").draw, 0n);
+});
+
+test("a later surplus or a zero December draw cannot hide an earlier month-end cash gap", () => {
+  const p = blankPlan(2026);
+  p.people = [relative];
+  const { cash } = supportTrial(p, new Map(), new Map([["d", change]]));
+  const run = (help: string, savings: string, override = "") =>
+    supportBudget(cash, monthlyScenario("0", help, "0", "12"), savings, override, "3");
+  const zeroDraw = run("80", "159.99");
+  assert.equal(zeroDraw.draw, 0n);
+  assert.equal(zeroDraw.yearChange, -16000n);
+  assert.equal(zeroDraw.calendar?.needed, 16000n);
+  assert.equal(zeroDraw.calendar?.peakMonth, 11);
+  assert.equal(zeroDraw.calendar?.firstShortfall, 11);
+  assert.equal(zeroDraw.calendar?.shortfall, 1n);
+  const surplus = run("300", "0", "15");
+  assert.equal(surplus.target, 4500n);
+  assert.equal(surplus.yearChange, 6000n);
+  assert.equal(surplus.calendar?.shortfall, 16000n);
+  assert.equal(surplus.calendar?.firstShortfall, 10);
+  assert.equal(surplus.calendar?.rows.length, 12);
+  assert.deepEqual(
+    surplus.calendar?.rows.slice(9).map((r) => r.left),
+    [-8000n, -16000n, 6000n],
+  );
+  assert.equal(run("300", "160").calendar?.firstShortfall, null);
+  assert.equal(run("300", "160").calendar?.shortfall, 0n);
+  for (const savings of ["", "-3", "1.001"]) {
+    const calendar = run("300", savings).calendar;
+    assert.equal(calendar?.needed, 16000n);
+    assert.equal(calendar?.shortfall, null);
+    assert.equal(calendar?.rows[11]?.left, null);
+  }
+  const earlyHelp = supportBudget(cash, monthlyScenario("0", "30", "0", "1"), "0", "", "3");
+  assert.equal(earlyHelp.calendar?.needed, 0n);
+  assert.equal(earlyHelp.calendar?.peakMonth, null);
+  assert.equal(earlyHelp.calendar?.firstShortfall, null);
+  assert.equal(earlyHelp.draw, 5000n);
 });
 
 test("2027 illustration applies published child limits without carrying forward earlier relative rules", () => {
@@ -265,7 +326,7 @@ test("income-only trial replaces annual gross income and filing facts without ch
       ]),
     );
   const r = assume("yes", "4800");
-  assert.deepEqual(r.cash, { monthly: 0n, throughDecember: 0n });
+  assert.deepEqual(r.cash?.byMonth, Array(12).fill(0n));
   assert.deepEqual(
     supportEstimate(r.plan.people[0]!, sources),
     supportEstimate(p.people[0]!, sources),

@@ -297,6 +297,16 @@
 .hp-credits th:first-child {
   width: 38%;
 }
+.hp-cash table {
+  table-layout: auto;
+  overflow-wrap: normal;
+}
+.hp-cash th:first-child {
+  width: 20%;
+}
+.hp-cash td {
+  white-space: nowrap;
+}
 .hp-credits th:not(:first-child) {
   text-align: right;
 }
@@ -308,7 +318,7 @@
   color: var(--seafoam-ink);
   background: var(--seafoam);
 }
-.hp-credits tbody tr:last-child td.hp-over {
+.hp-credits tbody td.hp-over {
   color: var(--sand-ink);
   background: var(--sand-soft);
 }

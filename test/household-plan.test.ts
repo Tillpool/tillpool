@@ -115,6 +115,29 @@ test("age, income and support comparisons stay independent and strict at the bou
   assert.equal(supportEstimate(d, sources).majority, null);
   assert.equal(supportEstimate(d, sources).net, 30001n);
 });
+test("lodging can offset excess cash reimbursements without hiding the need to review them", () => {
+  const d = {
+    ...newDependent("sample"),
+    relation: "relative" as const,
+    paid: "70",
+    reimbursed: "70.01",
+    lodging: "110",
+    own: "0",
+    savings: "0",
+    others: "70.01",
+    general: "yes" as const,
+    qualifyingChild: "no" as const,
+    otherClaim: "no" as const,
+    gross: "0",
+  };
+  assert.equal(supportEstimate(d, new Map()).majority, true);
+  const notes = dependentReview(2026, d, new Map()).join();
+  assert.match(notes, /reimbursements exceed/);
+  assert.doesNotMatch(notes, /Potential qualifying/);
+  d.reimbursed = "70";
+  assert.equal(supportEstimate(d, new Map()).review, null);
+  assert.match(dependentReview(2026, d, new Map()).join(), /Potential qualifying/);
+});
 test("only the household portion can be allocated once across people, with real reimbursements and visible voids", () => {
   let s = fixture();
   s = applyCommand(s, {
@@ -220,8 +243,22 @@ test("reviewed Marketplace amounts require distinct enrolled periods, with no in
   p.coverage[1]!.label = "Second";
   assert.equal(reconciliation(p).excess, null);
   p.coverage[1]!.status = "declined";
+  assert.match(reconciliation(p).review!, /declined/);
+  assert.equal(reconciliation(p).excess, null);
+  p.coverage[1]!.advance = "0";
   assert.equal(reconciliation(p).excess, 450300n);
+  assert.equal(coverageEstimate(p.coverage[1]!, p).excess, null);
+  row.premium = "800";
+  row.allowed = "800.01";
+  assert.equal(reconciliation(p).advance, 450300n);
+  assert.equal(reconciliation(p).excess, null);
+  assert.match(reconciliation(p).review!, /Reviewed credit exceeds/);
+  row.allowed = "800";
+  assert.equal(reconciliation(p).excess, -29700n);
+});
+test("monthly cash includes the first month and requires complete amounts", () => {
   assert.deepEqual(monthlyScenario("450.20", "110", "0", "10"), {
+    start: 10,
     change: -34020n,
     yearChange: -102060n,
   });

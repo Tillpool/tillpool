@@ -1,7 +1,7 @@
 import {
   amount,
   householdEstimate,
-  retainedMarketplaceAmounts,
+  marketplaceEnrollmentIssue,
   type HouseholdPlan,
 } from "./household-plan.js";
 import { decimal } from "./money.js";
@@ -38,24 +38,10 @@ export function marketplaceReconciliation(
   eligibility: PremiumEligibility[],
   filers?: string[],
 ) {
-  const issues: string[] = [];
+  const issues: string[] = [
+    ...new Set(plan.coverage.map(marketplaceEnrollmentIssue).filter((v) => v !== null)),
+  ];
   const periods = marketplacePeriods(plan);
-  if (plan.coverage.some(retainedMarketplaceAmounts))
-    issues.push(
-      "Review Marketplace amounts on a different coverage type. Restore Marketplace coverage or clear unrelated amounts in Household planner.",
-    );
-  if (
-    plan.coverage.some(
-      (c) => c.kind === "marketplace" && (c.status === "unknown" || c.status === "pending"),
-    )
-  )
-    issues.push("Resolve pending or unknown Marketplace enrollment in Household planner.");
-  if (
-    plan.coverage.some(
-      (c) => c.kind === "marketplace" && c.status === "declined" && (amount(c.advance) ?? 0n) > 0n,
-    )
-  )
-    issues.push("Resolve the advance payment on declined Marketplace coverage.");
   if (!periods.length) return { issues, detail: null };
   if (plan.year !== 2026)
     return { issues: ["Marketplace reconciliation supports 2026 only."], detail: null };

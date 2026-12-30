@@ -1,5 +1,9 @@
 import { useState } from "react";
-import { childCreditLimits, claimRows, creditIllustration } from "../shared/dependent-credits.js";
+import {
+  childCreditLimits,
+  creditIllustration,
+  type ClaimRow,
+} from "../shared/dependent-credits.js";
 import {
   eicIncomeLimit,
   federalInvestmentLimit,
@@ -26,17 +30,19 @@ export function CreditComparison({
   plan,
   trial,
   sources,
+  original,
+  changed,
 }: {
   plan: HouseholdPlan;
   trial: HouseholdPlan;
   sources: SupportSources;
+  original: ClaimRow[];
+  changed: ClaimRow[];
 }) {
   const [checks, setChecks] = useState<string[]>([]);
   const [values, setValues] = useState(empty);
   const { input } = fields(values, (patch) => setValues({ ...values, ...patch }));
   const limits = childCreditLimits[plan.year];
-  const original = claimRows(plan, sources);
-  const changed = claimRows(trial, sources);
   const children = original.filter((r, i) => r.under17 || changed[i]!.under17);
   const calculate = (p: HouseholdPlan) =>
     creditIllustration(p, sources, checks, values.capacity, values.earned, values.alternative);
@@ -207,6 +213,9 @@ export function EarnedCreditScenario({ plan }: { plan: HouseholdPlan }) {
   });
   const { input, pick } = fields(values, (patch) => setValues({ ...values, ...patch }));
   const breakdown = values.method === "worksheet";
+  const investmentEntries = breakdown
+    ? [values.passive, values.losses, values.other]
+    : [values.investment];
   const worksheet = investmentWorksheet(
     amount(values.passive),
     amount(values.losses),
@@ -323,6 +332,11 @@ export function EarnedCreditScenario({ plan }: { plan: HouseholdPlan }) {
             <Metric name="Investment income total" value={usd(investment)} />
           </div>
         </>
+      )}
+      {investmentEntries.some((v) => v !== "" && amount(v) === null) && (
+        <p className="hp-warn" role="status">
+          Check investment amounts. Enter zero or more with up to two decimal places.
+        </p>
       )}
       {investment !== null && <InvestmentLimits year={plan.year} amount={investment} />}
       {annual && (

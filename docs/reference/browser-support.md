@@ -25,9 +25,11 @@ browsers competing for it can slow a page enough to exceed a step's timeout.
 methods, dependent support splits and corrections, invalid inputs, coverage periods,
 linked-member duplicates, retained Marketplace amounts, annual employer
 rates, comparisons, summary privacy, archive and carry-forward. It covers
-monthly support and reserve calculations, dependent income replacement,
-MO HealthNet periods and household sizes, remaining Marketplace advances,
-passive losses, temporary 2027 credit checks and clearing trials. It runs
+monthly support, shortfalls before later contributions, steady reserves,
+dependent income replacement, claim warnings, MO HealthNet periods and
+household sizes, remaining Marketplace advances, declined coverage in the
+forecast, passive losses, temporary 2027 credit checks and clearing trials
+on reset, policy changes and draft discard. It runs
 in Chromium and Firefox in both editions at desktop and 320px widths, including
 history navigation to source transactions, in-memory draft recovery, save
 and reload, with a failed-save retry in service mode.

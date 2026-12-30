@@ -270,7 +270,7 @@ export function TransferForm({
               </RouteLink>
             </p>
           )}
-          <div className="planning-actions">
+          <div className="heading-actions">
             {location.book && !unavailableBook && (
               <button
                 className="secondary"

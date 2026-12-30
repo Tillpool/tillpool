@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AgentStatus, AnalysisJob } from "../shared/analysis.js";
 import { useSecretary } from "./secretary-context.js";
+import "./document-review.css";
 export async function analysisApi<T>(
   path: string,
   body?: unknown,

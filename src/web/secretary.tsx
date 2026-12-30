@@ -4,6 +4,7 @@ import { secretaryCanProcess, type SecretaryReport } from "../shared/secretary.j
 import { workspaceData } from "../shared/workspace.js";
 import type { State } from "../shared/domain.js";
 import { Field, Icon, download } from "./ui.js";
+import "./planning.css";
 import "./secretary.css";
 import { secretaryApi, useSecretary } from "./secretary-context.js";
 import {

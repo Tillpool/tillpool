@@ -42,6 +42,7 @@ import {
   type PermissionGeneration,
   type PermissionAgentResult,
 } from "../shared/secretary-permissions.js";
+import "./planning.css";
 const emptyTask = (): SecretaryTaskRequest => ({
   instructions: "",
   bookId: "",

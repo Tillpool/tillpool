@@ -8,6 +8,8 @@ import { useSecretary } from "./secretary-context.js";
 import { Field, Icon, download } from "./ui.js";
 import type { Route } from "./routes.js";
 import { RouteLink } from "./route-link.js";
+import "./planning.css";
+import "./tax.css";
 
 export function TaxReviewReport({ state, report }: { state: State; report: SecretaryTaskReport }) {
   const scope = report.request.taxReview;

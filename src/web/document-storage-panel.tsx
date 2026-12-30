@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DocumentStorage, type DocumentSettings } from "./documents.js";
 import { Field } from "./ui.js";
+import "./settings.css";
 
 type Run = <T>(fn: () => Promise<T>, success?: string) => Promise<T | undefined>;
 

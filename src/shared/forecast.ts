@@ -6,7 +6,7 @@ import { workspaceData, type WorkspaceData } from "./workspace.js";
 import { validDate } from "./validation.js";
 import { followingOccurrence, recurringSchedule } from "./planning-finance.js";
 
-export interface ForecastSharedData {
+interface ForecastSharedData {
   workspace?: WorkspaceData;
   schedule?: ReturnType<typeof recurringSchedule>;
   startingByBank?: Map<string, bigint>;

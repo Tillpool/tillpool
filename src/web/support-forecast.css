@@ -1,4 +1,6 @@
-.sf {
+/* Shared stylesheets load in no fixed order. Overrides of planning and hp rules need
+   higher specificity, never a later position. */
+.planning-page.sf {
   gap: 14px;
 }
 .sf .hp-fields {
@@ -18,7 +20,7 @@
 .sf-schedule b {
   color: var(--seafoam-ink);
 }
-.sf .sf-settings {
+.hp.sf .sf-settings.panel {
   padding: 14px 20px;
 }
 .sf .sf-settings summary {
@@ -186,7 +188,7 @@
   margin-top: 14px;
   background: var(--surface-soft);
 }
-.sf-chart p.hp-warn {
+.sf .sf-chart p.hp-warn {
   margin: 14px 0 0;
 }
 .sf .sf-negative {
@@ -209,10 +211,10 @@
   }
 }
 @media (max-width: 650px) {
-  .sf .sf-chart {
+  .hp.sf .sf-chart {
     padding: 16px;
   }
-  .sf .sf-settings {
+  .hp.sf .sf-settings.panel {
     padding: 14px;
   }
   .sf-scale {

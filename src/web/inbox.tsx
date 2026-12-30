@@ -44,6 +44,7 @@ import { mediaRecord } from "../shared/media.js";
 import { PageTitle, Field, Icon, type Submission } from "./ui.js";
 import paperBoat from "../../assets/illustrations/paper-boat.svg";
 import { DocumentStorage, fileSize } from "./documents.js";
+import "./planning.css";
 import "./inbox.css";
 import type { Route } from "./routes.js";
 import { useReviewPosition, useInboxListState } from "./use-review-position.js";

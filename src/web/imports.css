@@ -108,3 +108,17 @@
 .import-commit button {
   margin-right: 12px;
 }
+.data-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+.data-choices .panel {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+}
+.data-choices .panel p {
+  flex: 1;
+}

@@ -7,6 +7,8 @@ import { revisionTargets } from "../shared/document-transactions.js";
 import { Field } from "./ui.js";
 import { useSecretary } from "./secretary-context.js";
 import { emptyInstructions, hasInstructions } from "./secretary-instructions-state.js";
+import "./inbox.css";
+import "./secretary.css";
 
 export { emptyInstructions, hasInstructions };
 export function SecretaryInstructions({

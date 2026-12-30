@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { answer } from "../shared/household-plan.js";
 import { Field } from "./ui.js";
+import "./planning.css";
+import "./household-plan.css";
 type Patch<T> = (patch: Partial<T>) => void;
 export function External({ to, children }: { to: string; children: ReactNode }) {
   return (

@@ -170,3 +170,9 @@
     padding: 20px;
   }
 }
+.document-settings {
+  margin-top: 24px;
+}
+.storage-path {
+  overflow-wrap: anywhere;
+}

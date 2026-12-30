@@ -5,6 +5,7 @@ import { secretaryCanProcess } from "../shared/secretary.js";
 import type { IntakeItem } from "../shared/workspace.js";
 import { useSecretary } from "./secretary-context.js";
 import { Field } from "./ui.js";
+import "./planning.css";
 
 export function InboxReplies({
   item,

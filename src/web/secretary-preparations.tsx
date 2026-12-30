@@ -22,6 +22,7 @@ import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import type { BusinessId } from "./preferences.js";
 import type { Submission } from "./ui.js";
+import "./secretary.css";
 
 export function SecretaryPreparedForm(props: {
   state: State;

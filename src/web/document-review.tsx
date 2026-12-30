@@ -32,6 +32,7 @@ import { Field, SuggestedField, Icon } from "./ui.js";
 import type { DocumentStorage } from "./documents.js";
 import { mediaRecord } from "../shared/media.js";
 import { useWorkspaceFormDraft } from "./workspace-form-drafts.js";
+import "./planning.css";
 import "./document-review.css";
 export type { DocumentProposal } from "../shared/document-review.js";
 export interface DocumentReviewPanelProps {

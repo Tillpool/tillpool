@@ -15,9 +15,9 @@ export type PlanningProps = {
   busy: boolean;
   submit: (c: Submission) => Promise<boolean>;
 };
-export type WorkspaceKind = keyof WorkspaceValues;
-export type Option = { value: string; label: string };
-export type PlanningInput = {
+type WorkspaceKind = keyof WorkspaceValues;
+type Option = { value: string; label: string };
+type PlanningInput = {
   key: string;
   label: string;
   type?: "date" | "money" | "number" | "textarea";

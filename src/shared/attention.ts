@@ -59,7 +59,7 @@ function planReviews(state: State) {
     kind: "review" as const,
   }));
 }
-export interface AttentionSharedData {
+interface AttentionSharedData {
   workspace?: WorkspaceData;
   schedule?: ReturnType<typeof recurringSchedule>;
 }

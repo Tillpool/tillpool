@@ -162,7 +162,7 @@
   margin-top: 16px;
   padding-top: 16px;
 }
-.hp-detail.panel {
+.hp .hp-detail.panel {
   margin-top: 0;
   padding: 18px 24px;
 }
@@ -259,7 +259,7 @@
   .hp-save small {
     font-size: 12px;
   }
-  .hp-detail.panel {
+  .hp .hp-detail.panel {
     padding: 16px;
   }
 }

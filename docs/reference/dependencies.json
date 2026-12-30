@@ -1134,18 +1134,18 @@
     },
     {
       "name": "@isaacs/nonrecursive-glob-match",
-      "version": "1.1.10",
+      "version": "1.1.14",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "git+https://github.com/isaacs/nonrecursive-glob-match.git"
       },
-      "integrity": "sha512-pQMvZGBgtTvvolXXMI9LP5wlvBWgSXYV9tsjn46E7oh6+LSm+xKCLwBEGblk6XUlyjcbKd1m4khoIwaiMCXs+w==",
+      "integrity": "sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==",
       "lifecycleScripts": {
         "prepare": "npm run build"
       },
-      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-23. Install scripts disabled."
+      "maintenance": "Reviewed the exact npm artifact on 2026-12-29 against its registry manifest, source, license, dependencies, install hooks and locked integrity. Lifecycle scripts remained disabled."
     },
     {
       "name": "@malept/cross-spawn-promise",
@@ -3059,20 +3059,20 @@
     },
     {
       "name": "minimatch",
-      "version": "11.0.22",
+      "version": "11.0.31",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "git+ssh://git@github.com/isaacs/minimatch.git"
       },
-      "integrity": "sha512-1/hfIjxy9W/DwrhEJSixQiEok82IMlLFK8Wsov3AkQrDz4nYD2jkRhSApxw0enJAodDGUf6Z14aS0IFj5f9SxA==",
+      "integrity": "sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==",
       "lifecycleScripts": {
         "prepare": "npm run build"
       },
-      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-23. Install scripts disabled.",
+      "maintenance": "Reviewed the exact npm artifact on 2026-12-29 against its registry manifest, source, license, dependencies, install hooks and locked integrity. Lifecycle scripts remained disabled.",
       "dependencies": {
-        "@isaacs/nonrecursive-glob-match": "^1.1.10",
+        "@isaacs/nonrecursive-glob-match": "^1.1.14",
         "brace-expansion": "^5.1.6"
       }
     },
@@ -3589,18 +3589,18 @@
     },
     {
       "name": "tar",
-      "version": "8.2.0",
+      "version": "8.2.3",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "git+https://github.com/isaacs/node-tar.git"
       },
-      "integrity": "sha512-vxGfN5kBxjZVoLlDE+kbbPdhK1rwJNuY4mnltxJwXEaaxm4lxL6NfAmPdZtfPfSFnzfx61PRypIhthZrjI+U8g==",
+      "integrity": "sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==",
       "lifecycleScripts": {
         "prepare": "tshy"
       },
-      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-23. Install scripts disabled."
+      "maintenance": "Reviewed the exact npm artifact on 2026-12-29 against its registry manifest, source, license, dependencies, install hooks and locked integrity. Lifecycle scripts remained disabled."
     },
     {
       "name": "terminal-size",
@@ -4259,7 +4259,7 @@
       "scope": "development",
       "purpose": "Adapt node-gyp header extraction to the patched tar streaming API.",
       "files": {
-        "package.json": "afc7bbbc591cb5b5f453690d834209f6c86d0c48468679b2ddb37c712faff130",
+        "package.json": "a952ebf0213b146ef2e0a34008e42aac61c7abc99621899488592ee356371258",
         "index.cjs": "689a788e35585e3e4ca7c0490152255d4bcb1b6c16c105f8c3194d3487d4334b"
       },
       "links": [
@@ -4350,6 +4350,27 @@
     "node": "v24.24.0",
     "scope": "Updated development tools oxfmt to 0.85.0 and oxlint to 1.100.0. Reviewed the two npm manifests and all 38 platform binding manifests against the lockfile for integrity, source, MIT license, dependency edges and lifecycle hooks. The production tree and set of optional platforms are unchanged. The locked install kept lifecycle scripts disabled.",
     "toolchainReview": "Both tools passed the existing lint and formatting checks on Linux x64 without source or rule changes. Other platforms were reviewed through registry metadata only.",
+    "advisoryAudit": {
+      "command": "npm run audit:dependencies",
+      "vulnerabilities": 0
+    },
+    "signatureAudit": {
+      "command": "npm run audit:signatures",
+      "platform": "Linux x64",
+      "verifiedRegistrySignatures": 176,
+      "verifiedAttestations": 65
+    }
+  },
+  "desktopDependencyRefresh20261229": {
+    "date": "2026-12-29",
+    "node": "v24.24.0",
+    "scope": "Development only. Updated ASAR pattern matching to minimatch 11.0.31 and @isaacs/nonrecursive-glob-match 1.1.14, and the node-gyp header reader to tar 8.2.3. Reviewed three BlueOak-1.0.0 artifacts. Production dependencies are unchanged.",
+    "advisories": [
+      "GHSA-p9q2-3w37-w9wr",
+      "GHSA-h4px-73qx-fmc4",
+      "GHSA-q375-c72j-q2hj"
+    ],
+    "toolchainReview": "Forge still uses node-gyp 12.4.0. Its tar override now references the declared local adapter. A frozen install with scripts disabled passed npm ls --all. With an empty cache, node-gyp downloaded and verified the checksum of Electron 45.8.2 headers and the adapter extracted them.",
     "advisoryAudit": {
       "command": "npm run audit:dependencies",
       "vulnerabilities": 0

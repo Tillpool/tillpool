@@ -74,10 +74,10 @@
   "overrides": {
     "@electron/asar": {
       "glob": "14.0.9",
-      "minimatch": "11.0.22"
+      "minimatch": "11.0.31"
     },
     "node-gyp": {
-      "tar": "file:../../scripts/node-gyp-tar-compat"
+      "tar": "$@tillpool/node-gyp-tar-compat"
     }
   },
   "engines": {

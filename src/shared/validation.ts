@@ -160,9 +160,9 @@ export function exactFields(
   check(Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k)), message);
   return v;
 }
-const UTF8_ENCODER = new TextEncoder();
-export function utf8Bytes(value: string): Uint8Array {
-  return UTF8_ENCODER.encode(value);
+let utf8Encoder: TextEncoder | undefined;
+export function utf8Bytes(value: string): Uint8Array<ArrayBuffer> {
+  return (utf8Encoder ??= new TextEncoder()).encode(value);
 }
 export function bytesToHex(bytes: Uint8Array): string {
   let out = "";

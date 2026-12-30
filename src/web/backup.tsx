@@ -9,6 +9,7 @@ import type { DocumentStorage } from "./documents.js";
 import { PageTitle, today, Icon, Field, download } from "./ui.js";
 import { DataTransferGuide, OwnershipArchivePanel } from "./data-ownership.js";
 import { TransferPreview } from "./transfer-preview.js";
+import "./backup.css";
 
 type Run = <T>(action: () => Promise<T>, success?: string) => Promise<T | undefined>;
 export function BackupPage({

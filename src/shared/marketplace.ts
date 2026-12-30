@@ -24,9 +24,8 @@ export function applicableBasisPoints(percent: number) {
   return 996;
 }
 
-export function marketplacePeriods(plan?: HouseholdPlan) {
-  return plan?.coverage.filter((c) => c.kind === "marketplace" && c.status === "enrolled") ?? [];
-}
+import { marketplacePeriods } from "./projection-validation.js";
+export { marketplacePeriods };
 
 export type PremiumEligibility = "eligible" | "ineligible" | undefined;
 

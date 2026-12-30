@@ -58,6 +58,25 @@ export default defineConfig(({ command, mode }) => {
       // Keep React independently cacheable when a Tillpool screen or the ledger changes.
       rolldownOptions: {
         output: {
+          chunkFileNames(chunkInfo) {
+            if (
+              [
+                "transactions",
+                "accounts",
+                "income",
+                "expense",
+                "reconciliation",
+                "media",
+                "tax",
+              ].includes(chunkInfo.name) &&
+              chunkInfo.moduleIds.length > 0 &&
+              chunkInfo.moduleIds.every(
+                (id) => id.includes("/src/shared/") || id.includes("\\src\\shared\\"),
+              )
+            )
+              return "assets/shared-[name]-[hash].js";
+            return "assets/[name]-[hash].js";
+          },
           codeSplitting: {
             groups: [
               { name: "react", test: /[/\\]node_modules[/\\](react|react-dom|scheduler)[/\\]/ },

@@ -4,42 +4,10 @@ import { portfolioData, sharedOutstanding, invoiceBalances, type Invoice } from 
 import { refunds, refundPayments, refundOwed, returnSources } from "./returns-finance.js";
 import { invoiceReceipts } from "./receivables.js";
 import { parseMoney, decimal } from "./money.js";
-import {
-  bytesToHex,
-  canonical,
-  check,
-  id,
-  object,
-  text,
-  utf8Bytes,
-  validDate,
-  voidedSet,
-} from "./validation.js";
+import { bytesToHex, canonical, check, utf8Bytes, voidedSet } from "./validation.js";
 
-export type SecretarySettlement =
-  | {
-      kind: "reimbursement";
-      title: string;
-      expectedVersion: string;
-      payload: {
-        bookId: string;
-        type: "purchase" | "shared" | "refund-share";
-        targetId: string;
-        originalId: string;
-        date: string;
-        amount: string;
-        fromAccountId: string;
-        toAccountId: string;
-        memo: string;
-      };
-    }
-  | {
-      kind: "invoice-payment";
-      title: string;
-      expectedVersion: string;
-      expectedReceiptVersion: string;
-      payload: { bookId: string; invoiceId: string; transactionId: string; amount: string };
-    };
+import { validateSecretarySettlement, type SecretarySettlement } from "./secretary-validation.js";
+export { validateSecretarySettlement, type SecretarySettlement };
 export interface SecretarySettlementContext {
   reimbursements: {
     type: "purchase" | "shared" | "refund-share";
@@ -229,51 +197,6 @@ export function secretarySettlementContext(
         version: version(i.id),
       })),
     receipts,
-  };
-}
-export function validateSecretarySettlement(value: unknown): SecretarySettlement {
-  const v = object(value),
-    p = object(v.payload),
-    title = text(v.title, "Prepared item title", 140),
-    expectedVersion = id(v.expectedVersion),
-    bookId = id(p.bookId),
-    amount = text(p.amount, "Amount", 30);
-  check(parseMoney(amount) > 0n, "Enter a positive prepared amount.");
-  if (v.kind === "invoice-payment")
-    return {
-      kind: "invoice-payment",
-      title,
-      expectedVersion,
-      expectedReceiptVersion: id(v.expectedReceiptVersion),
-      payload: { bookId, invoiceId: id(p.invoiceId), transactionId: id(p.transactionId), amount },
-    };
-  check(v.kind === "reimbursement", "Choose a supported settlement form.");
-  check(
-    ["purchase", "shared", "refund-share"].includes(String(p.type)),
-    "Choose a supported reimbursement type.",
-  );
-  const fromAccountId = id(p.fromAccountId),
-    toAccountId = id(p.toAccountId);
-  check(fromAccountId !== toAccountId, "Choose two different payment accounts.");
-  check(
-    p.type !== "purchase" || p.memo === "",
-    "Purchase reimbursements use the original expense notes; leave memo empty.",
-  );
-  return {
-    kind: "reimbursement",
-    title,
-    expectedVersion,
-    payload: {
-      bookId,
-      amount,
-      type: p.type as "purchase" | "shared" | "refund-share",
-      targetId: id(p.targetId),
-      originalId: id(p.originalId),
-      date: validDate(p.date),
-      fromAccountId,
-      toAccountId,
-      memo: text(p.memo, "Reimbursement note", 200, true),
-    },
   };
 }
 export function secretarySettlementTargets(preparation: SecretarySettlement) {

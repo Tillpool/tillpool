@@ -1,6 +1,7 @@
+import { PROJECTION_RULE_ID } from "./projection-validation.js";
 /** Annual planning rules, not return tax tables or an installment/penalty engine. */
 export const PROJECTION_RULES = {
-  id: "US-MO-2026.6",
+  id: PROJECTION_RULE_ID,
   year: 2026,
   reviewed: "2026-12-28",
   status: "2026 planning with provisional Form 8962 instructions and draft Schedule 3-A",

@@ -97,27 +97,29 @@ const MonthlyReviewPage = deferredPage(() =>
 );
 const BackupPage = deferredPage(() => import("./backup.js").then((module) => module.BackupPage));
 const OwnershipPage = deferredPage(() =>
-  import("./portfolio.js").then((module) => module.OwnershipPage),
+  import("./ownership.js").then((module) => module.OwnershipPage),
 );
 const SharedExpensesPage = deferredPage(() =>
-  import("./portfolio.js").then((module) => module.SharedExpensesPage),
+  import("./shared-expenses.js").then((module) => module.SharedExpensesPage),
 );
 const ReceivablesPage = deferredPage(() =>
-  import("./portfolio.js").then((module) => module.ReceivablesPage),
+  import("./receivables.js").then((module) => module.ReceivablesPage),
 );
 const ForecastPage = deferredPage(() =>
   import("./portfolio.js").then((module) => module.ForecastPage),
 );
 const DataPage = deferredPage(() => import("./data.js").then((module) => module.DataPage));
 const DocumentStoragePanel = deferredPage(() =>
-  import("./data.js").then((module) => module.DocumentStoragePanel),
+  import("./document-storage-panel.js").then((module) => module.DocumentStoragePanel),
 );
-const InboxPage = deferredPage(() => import("./inbox.js").then((module) => module.InboxPage));
+const InboxPage = deferredPage(() =>
+  import("./inbox-route.js").then((module) => module.InboxRoutePage),
+);
 const ConfigurationPage = deferredPage(() =>
-  import("./planning.js").then((module) => module.ConfigurationPage),
+  import("./configuration.js").then((module) => module.ConfigurationPage),
 );
 const EmploymentPage = deferredPage(() =>
-  import("./planning.js").then((module) => module.EmploymentPage),
+  import("./employment.js").then((module) => module.EmploymentPage),
 );
 const RecurringPage = deferredPage(() =>
   import("./planning.js").then((module) => module.RecurringPage),
@@ -582,19 +584,21 @@ function App({
                         Open workspace settings
                       </button>
                     </section>
-                    <div hidden={route.settingsSection !== "storage"}>
-                      <section className="panel">
-                        <h2>Storage & media</h2>
-                        <p>
-                          View document usage, optimize copies and review originals awaiting
-                          deletion.
-                        </p>
-                        <button className="secondary" onClick={() => openPage("media")}>
-                          Manage storage & media
-                        </button>
-                      </section>
-                      <DocumentStoragePanel documents={documents} busy={busy} run={run} />
-                    </div>
+                    {route.settingsSection === "storage" && (
+                      <div>
+                        <section className="panel">
+                          <h2>Storage & media</h2>
+                          <p>
+                            View document usage, optimize copies and review originals awaiting
+                            deletion.
+                          </p>
+                          <button className="secondary" onClick={() => openPage("media")}>
+                            Manage storage & media
+                          </button>
+                        </section>
+                        <DocumentStoragePanel documents={documents} busy={busy} run={run} />
+                      </div>
+                    )}
                   </>
                 )}
               </>

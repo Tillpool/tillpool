@@ -6,24 +6,13 @@ import { voidedSet } from "./validation.js";
 import { FINANCIAL_PORTFOLIO_KINDS, portfolioData } from "./portfolio.js";
 import { paymentType } from "./accounts.js";
 
-export const TRANSACTION_TYPES = [
-  "expense",
-  "income",
-  "transfer",
-  "repayment",
-  "owner",
-  "settlement",
-] as const;
-export type TransactionType = (typeof TRANSACTION_TYPES)[number];
-export const TRANSACTION_SORTS = [
-  "date-desc",
-  "date-asc",
-  "amount-desc",
-  "amount-asc",
-  "description",
-  "saved-desc",
-] as const;
-export type TransactionSort = (typeof TRANSACTION_SORTS)[number];
+import {
+  TRANSACTION_TYPES,
+  TRANSACTION_SORTS,
+  type TransactionType,
+  type TransactionSort,
+} from "./constants.js";
+export { TRANSACTION_TYPES, TRANSACTION_SORTS, type TransactionType, type TransactionSort };
 export interface TransactionRecord {
   id: string;
   type: TransactionType;

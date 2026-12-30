@@ -8,10 +8,10 @@ import {
 } from "./agent-evidence.js";
 import type { Command, Income, Purchase, State } from "./domain.js";
 import type { HouseholdTransaction } from "./household.js";
-import type { DocumentProposal } from "./document-review.js";
-import { replyEvidenceMatches } from "./document-review.js";
+import type { DocumentProposal } from "./document-review-rules.js";
+import { replyEvidenceMatches } from "./document-review-rules.js";
 import { paymentAccount } from "./accounts.js";
-import { completeSecretaryDraft } from "./secretary.js";
+import { completeSecretaryDraft } from "./secretary-draft.js";
 import { decimal, parseMoney } from "./money.js";
 import { portfolioData } from "./portfolio.js";
 import { canonical, check, id, object, text, timestamp, voidedSet } from "./validation.js";

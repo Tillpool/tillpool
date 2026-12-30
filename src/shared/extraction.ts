@@ -5,7 +5,7 @@ import {
   isTextDocument,
   readTextDocument,
   type ExtractedDocument,
-} from "./document-review.js";
+} from "./document-text.js";
 import type { DocumentRef } from "./workspace.js";
 
 export const MAX_PDF_PAGES = 20;

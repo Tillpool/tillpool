@@ -73,7 +73,9 @@ const componentSources = new Map([
   ["./budget-labels.js", "budget-labels.ts"],
   ["./document-review.js", "document-review.tsx"],
   ["./invoice-payment.js", "invoice-payment.tsx"],
+  ["./planning-ui.js", "planning-ui.tsx"],
   ["./portfolio-forms.js", "portfolio-forms.tsx"],
+  ["./portfolio-ui.js", "portfolio-ui.tsx"],
   ["./record-version.js", "record-version.ts"],
   ["./use-secretary-draft.js", "use-secretary-draft.ts"],
 ]);

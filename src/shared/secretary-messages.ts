@@ -1,118 +1,33 @@
 import {
+  SECRETARY_HELP_TOOLS,
+  validateSecretaryMessage,
+  validateSecretaryMessageDraft,
+  type SecretaryMessage,
+  type SecretaryMessageDraft,
+  type SecretaryMessageLink,
+} from "./secretary-validation.js";
+import {
   SECRETARY_PREPARATIONS_SCHEMA,
   MAX_SECRETARY_PREPARATIONS,
 } from "./secretary-preparation-schema.js";
 import {
   checkSecretaryPreparationScope,
-  validateSecretaryPreparation,
   type SecretaryPreparation,
   type SecretaryPreparationContext,
 } from "./secretary-preparations.js";
 import { secretarySettlementTargets } from "./secretary-settlements.js";
 import { SECRETARY_WORKFLOW_HELP } from "./secretary-workflow-help.js";
-import type { State } from "./domain.js";
-import {
-  validateSecretaryRecordScope,
-  type SecretaryRecordScope,
-} from "./secretary-record-scope.js";
-import { canonical, check, id, object, text, timestamp } from "./validation.js";
-import {
-  validateSecretaryQuestions,
-  SECRETARY_QUESTIONS_SCHEMA,
-  type SecretaryQuestion,
-} from "./secretary-questions.js";
+import { check, object } from "./validation.js";
+import { SECRETARY_QUESTIONS_SCHEMA } from "./secretary-questions.js";
 
-export const SECRETARY_HELP_TOOLS = [
-  "overview",
-  "inbox",
-  "income",
-  "expense",
-  "accounts",
-  "configuration",
-  "budgets",
-  "transfer",
-  "refunds",
-  "recurring",
-  "receivables",
-  "reconcile",
-  "employment",
-  "monthly-review",
-  "taxes",
-  "imports",
-  "ownership",
-  "shared",
-  "wealth",
-] as const;
-export interface SecretaryMessageLink {
-  kind: "inbox" | "transaction" | "tool";
-  targetId: string;
-}
-export interface SecretaryMessageDraft {
-  title: string;
-  body: string;
-  needsReply: boolean;
-  links: SecretaryMessageLink[];
-  preparations?: SecretaryPreparation[];
-  questions?: SecretaryQuestion[];
-}
-export interface SecretaryMessage extends SecretaryMessageDraft {
-  id: string;
-  createdAt: string;
-  status: "unread" | "read" | "done";
-  origin: {
-    kind: "task" | "inbox";
-    id: string;
-    instructions: string;
-    bookId: string;
-    matchText: string;
-    recordScope?: SecretaryRecordScope;
-    queueId?: string;
-    itemId?: string;
-    replyTo?: string;
-  };
-}
-export function validateSecretaryMessageDraft(value: unknown): SecretaryMessageDraft {
-  const v = object(value);
-  check(typeof v.needsReply === "boolean", "Choose whether this message needs a reply.");
-  check(Array.isArray(v.links) && v.links.length <= 3, "Use at most three message links.");
-  const links = v.links.map((raw) => {
-    const link = object(raw);
-    check(
-      ["inbox", "transaction", "tool"].includes(String(link.kind)),
-      "Choose a supported message link.",
-    );
-    const targetId = id(link.targetId);
-    check(
-      link.kind !== "tool" ||
-        SECRETARY_HELP_TOOLS.includes(targetId as (typeof SECRETARY_HELP_TOOLS)[number]),
-      "Choose an available Secretary help tool.",
-    );
-    return { kind: link.kind as SecretaryMessageLink["kind"], targetId };
-  });
-  check(
-    new Set(links.map((l) => `${l.kind}:${l.targetId}`)).size === links.length,
-    "Use distinct message links.",
-  );
-  let preparations: SecretaryPreparation[] | undefined;
-  const questions = v.questions === undefined ? undefined : validateSecretaryQuestions(v.questions);
-  check(!questions?.length || v.needsReply, "Questions require a message that needs a reply.");
-  if (v.preparations !== undefined) {
-    check(
-      Array.isArray(v.preparations) && v.preparations.length <= MAX_SECRETARY_PREPARATIONS,
-      `Prepare at most ${MAX_SECRETARY_PREPARATIONS} items per message.`,
-    );
-    preparations = v.preparations.map(validateSecretaryPreparation);
-    check(canonical(preparations) === canonical(v.preparations), "Use normalized prepared items.");
-  }
-  return {
-    ...(preparations ? { preparations } : {}),
-    ...(questions ? { questions } : {}),
-    title: text(v.title, "Message title", 140),
-    body: text(v.body, "Secretary message", 4000),
-    needsReply: v.needsReply,
-    links,
-  };
-}
+export {
+  SECRETARY_HELP_TOOLS,
+  validateSecretaryMessage,
+  validateSecretaryMessageDraft,
+  type SecretaryMessage,
+  type SecretaryMessageDraft,
+  type SecretaryMessageLink,
+};
 export function checkMessageLinkScope(
   message: SecretaryMessageDraft,
   scope: {
@@ -214,50 +129,6 @@ export function readSecretaryMessage(
         "The agent's optional message was omitted because its content or links were invalid. The recorded result is shown separately.",
     };
   }
-}
-export function validateSecretaryMessage(
-  value: unknown,
-  previous: SecretaryMessage | undefined,
-  state: State,
-  messageIds: string[],
-) {
-  const v = object(value);
-  id(v.id);
-  timestamp(v.createdAt);
-  validateSecretaryMessageDraft(v);
-  check(
-    ["unread", "read", "done"].includes(String(v.status)),
-    "Choose a supported message status.",
-  );
-  const origin = object(v.origin);
-  check(origin.kind === "task" || origin.kind === "inbox", "Choose a message source.");
-  id(origin.id);
-  text(origin.instructions, "Original instructions", 10000, true);
-  text(origin.matchText, "Original match filter", 200, true);
-  if (origin.recordScope !== undefined)
-    check(
-      canonical(validateSecretaryRecordScope(origin.recordScope)) === canonical(origin.recordScope),
-      "Use a normalized original record scope.",
-    );
-  check(
-    origin.bookId === "" || state.books.some((b) => b.id === origin.bookId),
-    "Choose a source book.",
-  );
-  if (origin.itemId !== undefined) id(origin.itemId);
-  if (origin.queueId !== undefined) id(origin.queueId);
-  if (origin.replyTo !== undefined)
-    check(
-      messageIds.includes(id(origin.replyTo)) && origin.replyTo !== v.id,
-      "Choose a retained message to follow up.",
-    );
-  if (previous) {
-    const { status: _before, ...before } = previous,
-      { status: _after, ...after } = v;
-    check(
-      canonical(before) === canonical(after),
-      "Secretary messages retain their original content and source. Only their status can change.",
-    );
-  } else check(v.status === "unread", "New Secretary messages start unread.");
 }
 export const SECRETARY_MESSAGE_SCHEMA = {
   anyOf: [

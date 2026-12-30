@@ -5,81 +5,40 @@ import {
   secretaryBookkeepingContext,
   secretaryBookkeepingContextForPreparation,
   checkSecretaryBookkeepingScope,
-  isSecretaryBookkeeping,
-  validateSecretaryBookkeeping,
-  type SecretaryBookkeeping,
   type SecretaryBookkeepingContext,
 } from "./secretary-bookkeeping.js";
 import type { SecretaryRecordScope } from "./secretary-record-scope.js";
 import { portfolioData, type Paycheck } from "./portfolio.js";
 import {
   secretaryBudgetContext,
-  validateSecretaryBudget,
   checkSecretaryBudgetScope,
-  type SecretaryBudget,
   type SecretaryBudgetContext,
 } from "./secretary-budgets.js";
 import { planningRows, type CategoryBudget } from "./planning-finance.js";
 import {
   secretarySettlementContext,
-  validateSecretarySettlement,
   checkSecretarySettlementScope,
   secretarySettlementTargets,
   secretarySettlementResult,
-  type SecretarySettlement,
   type SecretarySettlementContext,
   type SecretarySettlementResult,
 } from "./secretary-settlements.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { voidFor, type State, type Transfer, type TransferType, TRANSFER_TYPES } from "./domain.js";
+import { voidFor, type State, type Transfer } from "./domain.js";
 import { parseMoney, decimal } from "./money.js";
-import {
-  bytesToHex,
-  canonical,
-  check,
-  id,
-  object,
-  text,
-  utf8Bytes,
-  validDate,
-  voidedSet,
-} from "./validation.js";
+import { bytesToHex, canonical, check, id, utf8Bytes, voidedSet } from "./validation.js";
 import { refunds, returnSources, type Refund } from "./returns-finance.js";
-import { categoryNames, FREQUENCIES, workspaceData, type RecurringPayment } from "./workspace.js";
+import { categoryNames, workspaceData, type RecurringPayment } from "./workspace.js";
 
 import { MAX_SECRETARY_PREPARATIONS } from "./secretary-preparation-schema.js";
 export { MAX_SECRETARY_PREPARATIONS };
-export type SecretaryPreparation =
-  | SecretaryBookkeeping
-  | SecretaryBudget
-  | SecretarySettlement
-  | {
-      kind: "transfer";
-      title: string;
-      payload: {
-        bookId: string;
-        type: TransferType;
-        date: string;
-        amount: string;
-        memo: string;
-        fromAccountId: string;
-        toAccountId: string;
-      };
-    }
-  | { kind: "recurring"; title: string; payload: Omit<RecurringPayment, "id" | "status"> }
-  | {
-      kind: "recurring-edit";
-      title: string;
-      targetId: string;
-      expectedVersion: string;
-      payload: Omit<RecurringPayment, "id">;
-    }
-  | {
-      kind: "refund";
-      title: string;
-      expectedVersion: string;
-      payload: Omit<Refund, "id"> & { bookId: string };
-    };
+import {
+  isSecretaryBookkeeping,
+  validateSecretaryPreparation,
+  type SecretaryBookkeeping,
+  type SecretaryPreparation,
+} from "./secretary-validation.js";
+export { validateSecretaryPreparation, type SecretaryPreparation };
 
 export interface SecretaryPreparationContext
   extends SecretarySettlementContext, SecretaryBookkeepingContext {
@@ -328,87 +287,6 @@ export function secretaryPreparationPage(preparation: SecretaryPreparation) {
     : preparation.kind === "refund"
       ? "refunds"
       : preparation.kind;
-}
-export function validateSecretaryPreparation(value: unknown): SecretaryPreparation {
-  const v = object(value),
-    p = object(v.payload);
-  if (isSecretaryBookkeeping(String(v.kind))) return validateSecretaryBookkeeping(value);
-  if (v.kind === "budget") return validateSecretaryBudget(value);
-  if (v.kind === "reimbursement" || v.kind === "invoice-payment")
-    return validateSecretarySettlement(value);
-  const title = text(v.title, "Prepared item title", 140);
-  const bookId = id(p.bookId),
-    amount = text(p.amount, "Amount", 30);
-  check(parseMoney(amount) > 0n, "Enter a positive prepared amount.");
-  if (v.kind === "transfer") {
-    check(TRANSFER_TYPES.includes(p.type as TransferType), "Choose a supported transfer type.");
-    const fromAccountId = id(p.fromAccountId),
-      toAccountId = id(p.toAccountId);
-    check(fromAccountId !== toAccountId, "Choose two different accounts.");
-    return {
-      kind: "transfer",
-      title,
-      payload: {
-        bookId,
-        amount,
-        type: p.type as TransferType,
-        date: validDate(p.date),
-        memo: text(p.memo, "Transfer memo", 500, true),
-        fromAccountId,
-        toAccountId,
-      },
-    };
-  }
-  if (v.kind === "refund")
-    return {
-      kind: "refund",
-      title,
-      expectedVersion: id(v.expectedVersion),
-      payload: {
-        bookId,
-        amount,
-        targetId: id(p.targetId),
-        date: validDate(p.date),
-        accountId: id(p.accountId),
-        reason: text(p.reason, "Return or chargeback reason", 500),
-      },
-    };
-  check(v.kind === "recurring" || v.kind === "recurring-edit", "Choose a supported prepared item.");
-  if (v.kind === "recurring-edit")
-    check(
-      ["active", "paused", "cancelled"].includes(String(p.status)),
-      "Choose a recurring status.",
-    );
-  check(
-    FREQUENCIES.includes(p.frequency as RecurringPayment["frequency"]),
-    "Choose a payment frequency.",
-  );
-  check(
-    ["subscription", "insurance", "utilities", "income", "other"].includes(String(p.kind)),
-    "Choose a recurring item type.",
-  );
-  const payload = {
-    bookId,
-    amount,
-    personId: p.personId === "" ? "" : id(p.personId),
-    name: text(p.name, "Payment name"),
-    payee: text(p.payee, "Payee / payer"),
-    frequency: p.frequency as RecurringPayment["frequency"],
-    nextDate: validDate(p.nextDate),
-    category: text(p.category, "Category", 100),
-    accountId: id(p.accountId),
-    kind: p.kind as RecurringPayment["kind"],
-    notes: text(p.notes, "Notes", 4000, true),
-  };
-  return v.kind === "recurring-edit"
-    ? {
-        kind: "recurring-edit",
-        title,
-        targetId: id(v.targetId),
-        expectedVersion: id(v.expectedVersion),
-        payload: { ...payload, status: p.status as RecurringPayment["status"] },
-      }
-    : { kind: "recurring", title, payload };
 }
 export function checkSecretaryPreparationScope(
   value: SecretaryPreparation,

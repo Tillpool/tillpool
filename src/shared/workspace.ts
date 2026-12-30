@@ -1,11 +1,11 @@
-import { validateSecretaryMessage, type SecretaryMessage } from "./secretary-messages.js";
+import { validateSecretaryMessage, type SecretaryMessage } from "./secretary-validation.js";
 import type { InboxFilingGrant } from "./inbox-approval.js";
 import { validateAmountCalculation, calculatedAmount } from "./agent-evidence.js";
 import {
   validateDocumentReviewRule,
   type DocumentReviewRule,
   type DocumentProposal,
-} from "./document-review.js";
+} from "./document-review-rules.js";
 import {
   allMediaDocuments,
   validateMediaValue,
@@ -15,6 +15,7 @@ import {
 } from "./media.js";
 import type { Paycheck } from "./portfolio.js";
 import type { Account, Book, State } from "./domain.js";
+import { FREQUENCIES, type Frequency } from "./constants.js";
 import { check, id, text, integer, validDate, object, canonical, timestamp } from "./validation.js";
 import { parseMoney } from "./money.js";
 import { documentEntryItem, revisionTarget } from "./document-transactions.js";
@@ -22,6 +23,7 @@ import { validateIncomeBreakdown } from "./income-breakdown.js";
 
 export { CATEGORY_DEFAULTS } from "./category-defaults.js";
 import { CATEGORY_DEFAULTS } from "./category-defaults.js";
+export { FREQUENCIES, type Frequency };
 export type CategoryScope = keyof typeof CATEGORY_DEFAULTS;
 export interface Person {
   id: string;
@@ -34,15 +36,6 @@ export interface CategorySetting {
   name: string;
   archived: boolean;
 }
-export const FREQUENCIES = [
-  "weekly",
-  "biweekly",
-  "semimonthly",
-  "monthly",
-  "quarterly",
-  "yearly",
-] as const;
-export type Frequency = (typeof FREQUENCIES)[number];
 export interface Employment {
   id: string;
   personId: string;
@@ -362,11 +355,12 @@ export function validateWorkspaceValue(
     );
   const note = () => text(v.notes, "Notes", 4000, true);
   if (kind === "secretary-message") {
+    const messageIds = new Set(data.secretaryMessages.map((m) => m.id));
     validateSecretaryMessage(
       value,
       data.secretaryMessages.find((m) => m.id === v.id),
       state,
-      data.secretaryMessages.map((m) => m.id),
+      messageIds,
     );
   } else if (kind === "media" || kind === "media-policy") {
     validateMediaValue(state, kind, value, ctx?.media);

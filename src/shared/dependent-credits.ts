@@ -1,82 +1,25 @@
-import {
-  amount,
-  incomeTotal,
-  planRules,
-  supportEstimate,
-  yearEndAge,
-  type Dependent,
-  type HouseholdPlan,
-  type SupportSources,
-} from "./household-plan.js";
+import { amount, incomeTotal, type HouseholdPlan, type SupportSources } from "./household-plan.js";
 import { eicIncomeLimit } from "./earned-income.js";
+import {
+  childIdChoices,
+  childIdChoice,
+  claimRows,
+  eicCandidates,
+  validChildIdChecks,
+  type ChildId,
+  type ClaimRow,
+} from "./projection-validation.js";
 import { positive, ratio } from "./tax-projection-rules.js";
 
-// The saved plan determines order. A new plan version invalidates the review.
-// These keys are confirmations, never identifiers or nicknames from the plan.
-export const childIdChoices = {
-  "": "Review identification",
-  ctc: "Timely work-valid SSN",
-  odc: "Other timely tax ID only",
+export {
+  childIdChoices,
+  childIdChoice,
+  claimRows,
+  eicCandidates,
+  validChildIdChecks,
+  type ChildId,
+  type ClaimRow,
 };
-export type ChildId = keyof typeof childIdChoices;
-export function childIdChoice(checks: string[], position: number): ChildId {
-  if (checks.includes("ctc-" + position)) return "ctc";
-  if (checks.includes("odc-" + position)) return "odc";
-  return "";
-}
-
-function claimRow(d: Dependent, position: number, sources: SupportSources) {
-  const problems: string[] = [];
-  const age = yearEndAge(d);
-  const child = d.relation === "child";
-  const under17 = d.claim === "yes" && child && age !== null && age < 17;
-  const together = d.stay === "full" || d.stay === "majority";
-  if (d.claim === "unknown") problems.push("Choose whether to claim this person.");
-  if (d.claim === "yes") {
-    if (d.general !== "yes") problems.push("Confirm the general tax and filing requirements.");
-    if (d.otherClaim !== "no")
-      problems.push("Resolve any competing claim, release or shared support.");
-    const support = supportEstimate(d, sources);
-    if (support.missing) problems.push("Repair the unavailable support link.");
-    else if (support.majority === null)
-      problems.push("Complete the annual support worksheet for all payers. Enter zero for none.");
-    if (d.relation === "unknown") problems.push("Confirm the relationship to a filer.");
-    else if (child) {
-      if (age === null) problems.push("Enter age at year end.");
-      else if (age >= 19 && !(age < 24 && d.student === "yes") && d.disability !== "yes")
-        problems.push(
-          "Review the age, full-time student or permanent disability test. Check the listed-relative rules separately.",
-        );
-      if (!together)
-        problems.push(
-          "Confirm a common main home for more than half the year. Review custody or exceptions separately.",
-        );
-      if (support.selfSupports)
-        problems.push("The child provided more than half of their own support.");
-    } else {
-      if (d.qualifyingChild !== "no")
-        problems.push("Confirm this person is not a qualifying child of any taxpayer.");
-      if (d.relation === "other" && d.stay !== "full")
-        problems.push(
-          "A household member outside the relationship list must live with you all year.",
-        );
-      const gross = amount(d.gross);
-      if (gross === null || gross >= BigInt(planRules[2026].relative) * 100n)
-        problems.push("Confirm qualifying-relative gross income below $5,300.");
-      if (support.majority === false)
-        problems.push(
-          "You must provide more than half of a qualifying relative’s full-year support.",
-        );
-    }
-  }
-  return { person: d, position, problems, under17, together };
-}
-
-export function claimRows(plan: HouseholdPlan | undefined, sources: SupportSources) {
-  if (plan?.year !== 2026) return [];
-  return plan.people.filter((d) => !d.archived).map((d, i) => claimRow(d, i + 1, sources));
-}
-export type ClaimRow = ReturnType<typeof claimRow>;
 
 export function claimCounts(rows: ClaimRow[], checks: string[]) {
   let children = 0,
@@ -90,19 +33,6 @@ export function claimCounts(rows: ClaimRow[], checks: string[]) {
     else others++;
   }
   return { children, others };
-}
-export function validChildIdChecks(rows: ClaimRow[], checks: string[]) {
-  const choices = new Set(rows.filter((r) => r.under17).map((r) => String(r.position)));
-  return checks.every((key) => /^(ctc|odc)-[1-9]\d*$/.test(key) && choices.delete(key.slice(4)));
-}
-
-// No support or dependency-claim test for EIC. Screen conservatively, including
-// children the household won't claim and people whose relationship is unknown.
-export function eicCandidates(rows: ClaimRow[]) {
-  return rows.filter(
-    ({ person: d }) =>
-      d.relation === "child" || d.relation === "unknown" || d.qualifyingChild === "yes",
-  );
 }
 export function possibleEic(joint: boolean, rows: ClaimRow[], earned: bigint, agi: bigint) {
   const limit = eicIncomeLimit(joint, eicCandidates(rows).length);

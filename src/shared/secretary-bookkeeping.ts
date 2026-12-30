@@ -12,92 +12,17 @@ import {
 import { paymentMovement } from "./accounts.js";
 import { statementEntries, statementStart } from "./reconciliation.js";
 import { decimal, parseMoney, parseSignedMoney } from "./money.js";
-import {
-  bytesToHex,
-  canonical,
-  check,
-  id,
-  integer,
-  object,
-  text,
-  utf8Bytes,
-  validDate,
-  voidedSet,
-} from "./validation.js";
+import { bytesToHex, canonical, check, utf8Bytes, voidedSet } from "./validation.js";
 import { workspaceData, type IntakeItem, type Employment, type Benefit } from "./workspace.js";
 import { secretaryRecordInScope, type SecretaryRecordScope } from "./secretary-record-scope.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
-export type SecretaryBookkeeping =
-  | {
-      kind: "paycheck";
-      title: string;
-      payload: Omit<Paycheck, "id" | "voided" | "net"> & { bookId: string; amount: string };
-    }
-  | {
-      kind: "receipt-link";
-      title: string;
-      expectedVersion: string;
-      expectedSourceVersion: string;
-      payload: { bookId: string; date: string; amount: string; itemId: string; targetId: string };
-    }
-  | {
-      kind: "correction";
-      title: string;
-      expectedVersion: string;
-      expectedSourceVersion: string;
-      payload: {
-        bookId: string;
-        date: string;
-        amount: string;
-        itemId: string;
-        targetId: string;
-        payee: string;
-        category: string;
-        memo: string;
-        reason: string;
-      };
-    }
-  | {
-      kind: "statement-match";
-      title: string;
-      expectedVersion: string;
-      payload: {
-        bookId: string;
-        date: string;
-        amount: string;
-        accountId: string;
-        batchId: string;
-        rowIndex: number;
-        entryId: string;
-      };
-    }
-  | {
-      kind: "statement-skip";
-      title: string;
-      expectedVersion: string;
-      payload: {
-        bookId: string;
-        date: string;
-        amount: string;
-        accountId: string;
-        batchId: string;
-        rowIndex: number;
-        reason: string;
-      };
-    }
-  | {
-      kind: "statement-close";
-      title: string;
-      expectedVersion: string;
-      payload: {
-        bookId: string;
-        date: string;
-        amount: string;
-        accountId: string;
-        entryIds: string[];
-      };
-    };
+import {
+  isSecretaryBookkeeping,
+  validateSecretaryBookkeeping,
+  type SecretaryBookkeeping,
+} from "./secretary-validation.js";
+export { isSecretaryBookkeeping, validateSecretaryBookkeeping, type SecretaryBookkeeping };
 
 export function bookkeepingVersion(value: unknown) {
   return `bookkeeping:${bytesToHex(sha256(utf8Bytes(canonical(value))))}`;
@@ -545,141 +470,6 @@ export function secretaryBookkeepingContextForPreparation(
         date: e.date,
         cents: paymentMovement(account, e).toString(),
       })),
-  };
-}
-
-export function isSecretaryBookkeeping(kind: string) {
-  return [
-    "paycheck",
-    "receipt-link",
-    "correction",
-    "statement-match",
-    "statement-skip",
-    "statement-close",
-  ].includes(kind);
-}
-export function validateSecretaryBookkeeping(value: unknown): SecretaryBookkeeping {
-  const v = object(value),
-    p = object(v.payload),
-    title = text(v.title, "Prepared item title", 140),
-    bookId = id(p.bookId),
-    date = v.kind === "statement-skip" && p.date === "" ? "" : validDate(p.date),
-    amount = text(p.amount, "Amount", 30, v.kind === "statement-skip");
-  if (v.kind === "paycheck") {
-    check(bookId === "household", "Paychecks belong to the household.");
-    const gross = text(p.gross, "Gross pay", 30),
-      withholding = text(p.withholding, "Withholding", 30),
-      deductions = text(p.deductions, "Deductions", 30);
-    check(
-      Array.isArray(p.contributions) && p.contributions.length <= 100,
-      "Use at most 100 paycheck contributions.",
-    );
-    const contributions = p.contributions.map((raw) => {
-      const c = object(raw);
-      const employee = text(c.employee, "Employee contribution", 30),
-        employer = text(c.employer, "Employer contribution", 30);
-      parseMoney(employee);
-      parseMoney(employer);
-      return { benefitId: id(c.benefitId), employee, employer };
-    });
-    check(
-      new Set(contributions.map((c) => c.benefitId)).size === contributions.length,
-      "Use distinct benefit plans.",
-    );
-    check(
-      parseMoney(gross) > 0n &&
-        parseMoney(gross) ===
-          parseMoney(withholding) +
-            parseMoney(deductions) +
-            parseMoney(amount) +
-            contributions.reduce((n, c) => n + parseMoney(c.employee), 0n),
-      "Gross pay must equal withholding, deductions, employee contributions and net pay.",
-    );
-    return {
-      kind: "paycheck",
-      title,
-      payload: {
-        bookId,
-        date,
-        amount,
-        gross,
-        withholding,
-        deductions,
-        employmentId: id(p.employmentId),
-        transactionId: p.transactionId === "" ? "" : id(p.transactionId),
-        notes: text(p.notes, "Paycheck notes", 2000, true),
-        contributions,
-      },
-    };
-  }
-  const expectedVersion = id(v.expectedVersion);
-  if (v.kind === "statement-skip") {
-    if (amount !== "") parseSignedMoney(amount);
-    return {
-      kind: "statement-skip",
-      title,
-      expectedVersion,
-      payload: {
-        bookId,
-        date,
-        amount,
-        accountId: id(p.accountId),
-        batchId: id(p.batchId),
-        rowIndex: integer(p.rowIndex, 1, 500),
-        reason: text(p.reason, "Skip reason", 500),
-      },
-    };
-  }
-  if (v.kind === "statement-match") {
-    parseSignedMoney(amount);
-    return {
-      kind: "statement-match",
-      title,
-      expectedVersion,
-      payload: {
-        bookId,
-        date,
-        amount,
-        accountId: id(p.accountId),
-        batchId: id(p.batchId),
-        rowIndex: integer(p.rowIndex, 1, 500),
-        entryId: id(p.entryId),
-      },
-    };
-  }
-  if (v.kind === "statement-close") {
-    parseSignedMoney(amount);
-    check(
-      Array.isArray(p.entryIds) &&
-        p.entryIds.length <= 200 &&
-        new Set(p.entryIds).size === p.entryIds.length,
-      "Choose at most 200 distinct statement entries.",
-    );
-    return {
-      kind: "statement-close",
-      title,
-      expectedVersion,
-      payload: { bookId, date, amount, accountId: id(p.accountId), entryIds: p.entryIds.map(id) },
-    };
-  }
-  check(parseMoney(amount) > 0n, "Use a positive transaction amount.");
-  const expectedSourceVersion = id(v.expectedSourceVersion),
-    base = { bookId, date, amount, itemId: id(p.itemId), targetId: id(p.targetId) };
-  if (v.kind === "receipt-link")
-    return { kind: "receipt-link", title, expectedVersion, expectedSourceVersion, payload: base };
-  check(v.kind === "correction", "Choose a supported bookkeeping form.");
-  return {
-    kind: "correction",
-    title,
-    expectedVersion,
-    expectedSourceVersion,
-    payload: {
-      ...base,
-      payee: text(p.payee, "Payee / payer"),
-      category: text(p.category, "Category", 100),
-      memo: text(p.memo, "Memo", 500, true),
-      reason: text(p.reason, "Correction reason", 450),
-    },
   };
 }
 

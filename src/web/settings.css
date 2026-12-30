@@ -54,3 +54,120 @@
 .analysis-advanced > p {
   margin-top: 12px;
 }
+.settings-layout {
+  max-width: 1040px;
+}
+.settings-section {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-top: 2px solid #bdcad8;
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 28px;
+  background: var(--surface);
+}
+.settings-heading {
+  padding: 24px 20px;
+  border-right: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+.settings-heading p,
+.settings-body > p {
+  font-size: 12px;
+}
+.settings-body {
+  padding: 24px;
+  min-width: 0;
+}
+.settings-note {
+  margin: 14px 0 0;
+}
+.agent-model-selector {
+  min-width: 0;
+  margin-bottom: 20px;
+}
+.agent-model-selector > .field {
+  margin-bottom: 10px;
+}
+.agent-model-status {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.agent-model-status p {
+  flex: 1 1 200px;
+  margin: 0;
+}
+.agent-model-status button {
+  flex-shrink: 0;
+}
+.agent-model-custom {
+  margin-top: 14px;
+}
+.agent-model-custom summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 11px;
+}
+.agent-model-custom[open] summary {
+  margin-bottom: 12px;
+}
+.agent-model-settings {
+  min-width: 0;
+  margin: 24px 0;
+}
+.agent-model-settings h3 {
+  margin-bottom: 8px;
+}
+.agent-task-policies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 20px;
+  margin: 22px 0;
+}
+.agent-task-policy {
+  min-width: 0;
+  padding: 18px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-top: 3px solid #d7aa58;
+}
+.agent-task-policy h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.agent-task-policy > .quiet {
+  min-height: 54px;
+}
+.agent-task-policy .field {
+  min-width: 0;
+}
+.agent-task-policy select {
+  width: 100%;
+}
+.agent-task-policy .agent-model-selector {
+  margin-bottom: 18px;
+}
+.agent-policy-resolution {
+  margin: 14px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .settings-section {
+    grid-template-columns: 1fr;
+  }
+  .settings-heading {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 18px 20px 12px;
+  }
+  .settings-heading p {
+    margin-bottom: 0;
+  }
+  .settings-body {
+    padding: 20px;
+  }
+}

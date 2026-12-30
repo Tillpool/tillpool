@@ -89,19 +89,8 @@ import { SCHEMA_VERSION } from "./schema.js";
 export { DomainError, validDate } from "./validation.js";
 export { parseMoney, parseSignedMoney, money, decimal } from "./money.js";
 export { SCHEMA_VERSION } from "./schema.js";
-export const TRANSFER_TYPES = [
-  "owner-funding",
-  "owner-withdrawal",
-  "card-payment",
-  "bank-transfer",
-] as const;
-export type TransferType = (typeof TRANSFER_TYPES)[number];
-export const TRANSFER_LABELS: Record<TransferType, string> = {
-  "owner-funding": "Owner funding",
-  "owner-withdrawal": "Owner withdrawal",
-  "card-payment": "Credit card payment",
-  "bank-transfer": "Between bank accounts",
-};
+import { TRANSFER_TYPES, TRANSFER_LABELS, type TransferType } from "./constants.js";
+export { TRANSFER_TYPES, TRANSFER_LABELS, type TransferType };
 export const MAX_RECEIPT_BYTES = 2 * 1024 * 1024;
 export const MAX_STATE_BYTES = 8 * 1024 * 1024;
 export type Category = string;
@@ -1329,7 +1318,8 @@ function validateStateInternal(value: unknown): { state: State; serialized: stri
       check(!expectedAccounts.has(c.accountId), "Duplicate account definition.");
       expectedAccounts.set(c.accountId, c.paymentType === "bank" ? "asset" : "liability");
     }
-  for (const a of [...portfolioAccounts(state), ...financeAccounts(state)]) {
+  const extraAccounts = [...portfolioAccounts(state), ...financeAccounts(state)];
+  for (const a of extraAccounts) {
     check(!expectedAccounts.has(a.id), "Duplicate portfolio account.");
     expectedAccounts.set(a.id, a.kind);
   }
@@ -1357,7 +1347,7 @@ function validateStateInternal(value: unknown): { state: State; serialized: stri
     state.revision === state.operations.length + 1,
     "Dataset revision does not match its change history.",
   );
-  const expected: Entry[] = validateAccounts(state);
+  const expected: Entry[] = validateAccounts(state, extraAccounts.length);
   const usedReceipts = new Set<string>();
   const order = new Map(state.operations.map((o, index) => [o.id, index]));
   const receiptIds = new Set(state.receipts.map((r) => r.id));

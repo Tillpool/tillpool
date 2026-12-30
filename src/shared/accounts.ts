@@ -1,5 +1,3 @@
-import { financeAccounts } from "./finance.js";
-import { portfolioAccounts } from "./portfolio.js";
 import type { Account, BookId, Entry, State } from "./domain.js";
 import { check, id, text, signedCents, timestamp, validDate } from "./validation.js";
 import { parseSignedMoney } from "./money.js";
@@ -282,15 +280,14 @@ export function applyAccountCommand(
   }
 }
 
-export function validateAccounts(state: State): Entry[] {
+export function validateAccounts(state: State, extraAccountCount = 0): Entry[] {
   const creations = state.accountChanges.filter((c) => c.type === "create");
   check(
     state.accounts.length ===
       state.books.filter((b) => b.kind === "business").length * 8 +
         5 +
         creations.length +
-        portfolioAccounts(state).length +
-        financeAccounts(state).length && paymentAccounts(state).length <= 1000,
+        extraAccountCount && paymentAccounts(state).length <= 1000,
     "Account definitions do not match their creation history.",
   );
   const order = new Map(state.operations.map((o, i) => [o.id, i]));

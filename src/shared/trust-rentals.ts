@@ -1,7 +1,11 @@
 import { decimal, parseMoney } from "./money.js";
-import { ratio } from "./tax-projection-rules.js";
-import type { TaxActivity, TaxYear } from "./tax-finance.js";
+import type { TaxActivity, TaxYear } from "./tax-finance-core.js";
 import { check, object, validDate } from "./validation.js";
+
+function ratio(n: bigint, numerator: bigint, denominator: bigint) {
+  const scaled = n * numerator;
+  return (scaled + (scaled >= 0n ? denominator / 2n : -(denominator / 2n))) / denominator;
+}
 
 export const trustMethods = {
   unknown: "Reporting needs review",

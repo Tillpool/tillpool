@@ -18,6 +18,7 @@ import { PageTitle, Field, today, entryTypeLabel, type Submission } from "./ui.j
 import { accountLabel } from "./transfers.js";
 import type { Route } from "./routes.js";
 import { RouteLink } from "./route-link.js";
+import "./reconciliation.css";
 
 export function ReconciliationPage({
   initial,

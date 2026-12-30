@@ -1,16 +1,10 @@
 import type { State } from "./domain.js";
-import { planningMonth, type CategoryBudget } from "./planning-finance.js";
+import type { CategoryBudget } from "./planning-finance.js";
 import { parseMoney } from "./money.js";
-import { check, id, object, text } from "./validation.js";
+import { check } from "./validation.js";
 
-export interface SecretaryBudget {
-  kind: "budget";
-  title: string;
-  /** Empty for a new budget; edits always identify the existing definition and audit version. */
-  targetId: string;
-  expectedVersion: string;
-  payload: Omit<CategoryBudget, "id" | "monthlyCents"> & { amount: string };
-}
+import { validateSecretaryBudget, type SecretaryBudget } from "./secretary-validation.js";
+export { validateSecretaryBudget, type SecretaryBudget };
 export type SecretaryBudgetContext = (CategoryBudget & { version: string })[];
 export function secretaryBudgetContext(state: State, bookIds: string[]): SecretaryBudgetContext {
   const bookSet = new Set(bookIds);
@@ -23,34 +17,6 @@ export function secretaryBudgetContext(state: State, bookIds: string[]): Secreta
   const result: SecretaryBudgetContext = [];
   for (const budget of byId.values()) if (bookSet.has(budget.bookId)) result.push(budget);
   return result;
-}
-export function validateSecretaryBudget(value: unknown): SecretaryBudget {
-  const v = object(value),
-    p = object(v.payload);
-  check(v.kind === "budget", "Choose a budget form.");
-  const targetId = v.targetId === "" ? "" : id(v.targetId);
-  const expectedVersion = v.expectedVersion === "" ? "" : id(v.expectedVersion);
-  check(!!targetId === !!expectedVersion, "An existing budget needs its current audit version.");
-  const amount = text(p.amount, "Monthly budget", 30);
-  check(parseMoney(amount) >= 0n, "Enter a nonnegative monthly budget.");
-  const startMonth = planningMonth(p.startMonth);
-  check(["none", "positive", "signed"].includes(String(p.rollover)), "Choose a rollover policy.");
-  check(typeof p.archived === "boolean", "Choose whether this budget is archived.");
-  return {
-    kind: "budget",
-    title: text(v.title, "Prepared item title", 140),
-    targetId,
-    expectedVersion,
-    payload: {
-      bookId: id(p.bookId),
-      category: text(p.category, "Expense category"),
-      amount,
-      startMonth,
-      rollover: p.rollover as CategoryBudget["rollover"],
-      archived: p.archived,
-      notes: text(p.notes, "Budget notes", 1000, true),
-    },
-  };
 }
 export function checkSecretaryBudgetScope(
   prepared: SecretaryBudget,

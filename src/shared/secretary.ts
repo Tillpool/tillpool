@@ -3,7 +3,6 @@ import type { InboxApproval } from "./inbox-approval.js";
 import type { PermissionAgentResult } from "./secretary-permissions.js";
 import type { State } from "./domain.js";
 import {
-  categoryNames,
   workspaceData,
   intakeTransactionIds,
   type IntakeItem,
@@ -497,18 +496,8 @@ export const secretaryTemplateEntries = (template: SecretaryTemplate): Secretary
   template,
   ...(template.additionalEntries ?? []),
 ];
-export function draftScope(state: State, kind: "income" | "expense", bookId: string) {
-  return categoryNames(
-    state,
-    kind === "expense"
-      ? bookId === "household"
-        ? "personal-expense"
-        : "business-expense"
-      : bookId === "household"
-        ? "household-income"
-        : "business-income",
-  );
-}
+import { completeSecretaryDraft, draftScope } from "./secretary-draft.js";
+export { completeSecretaryDraft, draftScope };
 export function intakeDraft(
   item: IntakeItem,
   state: State,
@@ -742,28 +731,6 @@ export function secretaryTransactionDrafts(
       );
     return draft;
   });
-}
-export function completeSecretaryDraft(state: State, draft: DocumentProposal): boolean {
-  try {
-    validateIncomeBreakdown(draft);
-    validDate(draft.date);
-    return (
-      parseMoney(draft.amount) > 0n &&
-      !!draft.payee.trim() &&
-      state.books.some((b) => b.id === draft.bookId) &&
-      draftScope(state, draft.kind, draft.bookId).includes(draft.category) &&
-      (!draft.personId ||
-        draft.personId === "household" ||
-        workspaceData(state).people.some((p) => p.id === draft.personId && !p.archived)) &&
-      !(
-        draft.kind === "income" &&
-        draft.category === "Take-home pay" &&
-        (!draft.personId || draft.personId === "household")
-      )
-    );
-  } catch {
-    return false;
-  }
 }
 export function applySecretaryTemplateBatch(
   template: SecretaryTemplate,

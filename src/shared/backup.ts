@@ -8,33 +8,40 @@ import {
   type Receipt,
   type State,
 } from "./domain.js";
-const encoder = new TextEncoder();
-const asciiDecoder = new TextDecoder("ascii");
-const B64_BYTES = encoder.encode(
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
-);
+import { bytesToHex, utf8Bytes } from "./validation.js";
+let cachedAsciiDecoder: TextDecoder | undefined;
+let cachedB64Bytes: Uint8Array | undefined;
+function getAsciiDecoder() {
+  return (cachedAsciiDecoder ??= new TextDecoder("ascii"));
+}
+function getB64Bytes() {
+  return (cachedB64Bytes ??= utf8Bytes(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+  ));
+}
 const ITERATIONS = 600000;
 export function toBase64(bytes: Uint8Array): string {
   const len = bytes.length;
   if (len === 0) return "";
+  const b64 = getB64Bytes();
   const out = new Uint8Array(Math.ceil(len / 3) * 4);
   let i = 0;
   let j = 0;
   for (; i + 2 < len; i += 3) {
     const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
-    out[j++] = B64_BYTES[n >>> 18]!;
-    out[j++] = B64_BYTES[(n >>> 12) & 63]!;
-    out[j++] = B64_BYTES[(n >>> 6) & 63]!;
-    out[j++] = B64_BYTES[n & 63]!;
+    out[j++] = b64[n >>> 18]!;
+    out[j++] = b64[(n >>> 12) & 63]!;
+    out[j++] = b64[(n >>> 6) & 63]!;
+    out[j++] = b64[n & 63]!;
   }
   if (i < len) {
     const n = (bytes[i]! << 16) | (i + 1 < len ? bytes[i + 1]! << 8 : 0);
-    out[j++] = B64_BYTES[n >>> 18]!;
-    out[j++] = B64_BYTES[(n >>> 12) & 63]!;
-    out[j++] = i + 1 < len ? B64_BYTES[(n >>> 6) & 63]! : 61;
+    out[j++] = b64[n >>> 18]!;
+    out[j++] = b64[(n >>> 12) & 63]!;
+    out[j++] = i + 1 < len ? b64[(n >>> 6) & 63]! : 61;
     out[j++] = 61;
   }
-  return asciiDecoder.decode(out);
+  return getAsciiDecoder().decode(out);
 }
 export function fromBase64(s: string): Uint8Array<ArrayBuffer> {
   const bin = atob(s);
@@ -44,9 +51,7 @@ export function fromBase64(s: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 export async function checksum(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
+  return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 }
 export async function makeReceipt(
   file: { name: string; type: string; size?: number; arrayBuffer(): Promise<ArrayBuffer> },
@@ -84,7 +89,7 @@ async function verifyInBatches<T>(
 }
 export async function verifyReceipts(state: State): Promise<void> {
   await verifyInBatches(state.imports, 8, async (source) => {
-    if ((await checksum(encoder.encode(source.sourceText))) !== source.sha256)
+    if ((await checksum(utf8Bytes(source.sourceText))) !== source.sha256)
       throw new DomainError(`CSV checksum failed: ${source.fileName}`);
   });
   await verifyInBatches(state.receipts, 8, async (r) => {
@@ -103,7 +108,7 @@ export async function verifyCommandAttachments(command: Command): Promise<void> 
   if (!payload) return;
   if (raw.type === "import-file") {
     if (typeof payload.sourceText === "string" && typeof payload.sha256 === "string") {
-      if ((await checksum(encoder.encode(payload.sourceText))) !== payload.sha256)
+      if ((await checksum(utf8Bytes(payload.sourceText))) !== payload.sha256)
         throw new DomainError(
           `CSV checksum failed: ${typeof payload.fileName === "string" ? payload.fileName : ""}`,
         );
@@ -141,7 +146,7 @@ async function key(
 ): Promise<CryptoKey> {
   if (password.length < 12 || password.length > 1024)
     throw new DomainError("Use a backup passphrase with at least 12 characters.");
-  const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, [
+  const material = await crypto.subtle.importKey("raw", utf8Bytes(password), "PBKDF2", false, [
     "deriveKey",
   ]);
   return crypto.subtle.deriveKey(
@@ -158,9 +163,9 @@ export async function encryptBackup(state: State, password: string): Promise<str
   const salt = crypto.getRandomValues(new Uint8Array(16)),
     iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: encoder.encode("tillpool-backup:1") },
+    { name: "AES-GCM", iv, additionalData: utf8Bytes("tillpool-backup:1") },
     await key(password, salt, ["encrypt"]),
-    encoder.encode(JSON.stringify(state)),
+    utf8Bytes(JSON.stringify(state)),
   );
   return JSON.stringify(
     {
@@ -204,7 +209,7 @@ export async function decryptBackup(input: string, password: string): Promise<St
       iv = fromBase64(e.iv);
     if (salt.length !== 16 || iv.length !== 12) throw new Error("Invalid encryption parameters");
     clear = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv, additionalData: encoder.encode("tillpool-backup:1") },
+      { name: "AES-GCM", iv, additionalData: utf8Bytes("tillpool-backup:1") },
       await key(password, salt, ["decrypt"]),
       fromBase64(e.data),
     );

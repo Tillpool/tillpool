@@ -4,7 +4,7 @@ import { parseMoney, parseSignedMoney, money } from "./money.js";
 import { check, id, object, text } from "./validation.js";
 import { workspaceData } from "./workspace.js";
 import { transactionRecords } from "./transactions.js";
-import { taxRows } from "./tax-finance.js";
+import { taxRows } from "./tax-finance-core.js";
 
 export const planRules = {
   2026: { relative: 5300, basisPoints: 996, poverty: 15650, increment: 5500 },

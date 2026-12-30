@@ -2,13 +2,14 @@ import type { AttentionItem, CalendarItem } from "../shared/attention.js";
 import { fragmentRoutes, routeLocation } from "../shared/route-location.js";
 import { MAX_SECRETARY_PREPARATIONS } from "../shared/secretary-preparation-schema.js";
 import { INBOX_VIEWS, type InboxView, type InboxDetail } from "./inbox-view.js";
-import { TRANSFER_TYPES, type TransferType } from "../shared/domain.js";
 import {
+  TRANSFER_TYPES,
   TRANSACTION_TYPES,
   TRANSACTION_SORTS,
+  type TransferType,
   type TransactionType,
   type TransactionSort,
-} from "../shared/transactions.js";
+} from "../shared/constants.js";
 export const PAGES = [
   {
     id: "attention",

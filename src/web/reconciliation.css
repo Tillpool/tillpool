@@ -1,0 +1,133 @@
+.ledger-totals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: 25px;
+  padding: 24px 1px;
+}
+.ledger-totals > div {
+  display: block;
+}
+.ledger-totals span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ledger-totals strong {
+  display: block;
+  margin-top: 6px;
+  font: 500 24px var(--mono);
+  letter-spacing: -1px;
+}
+.reconcile-inputs {
+  max-width: 760px;
+  margin-bottom: 24px;
+}
+.reconciliation-table .source-cell,
+.statement-history .source-cell {
+  text-align: left;
+  font: 11px var(--sans);
+}
+.reconciliation-table .date-cell {
+  text-align: left;
+  font-size: 11px;
+}
+.reconciliation-movements > .reconcile-actions,
+.reconciliation-movements > .statement-note {
+  padding-inline: var(--section-inset);
+}
+.reconciliation-movements > .alert {
+  margin-inline: var(--section-inset);
+}
+.reconciliation-movements > .form-footer {
+  padding: 18px var(--section-inset);
+  margin-top: 0;
+}
+.reconciliation-totals small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 5px;
+}
+.ledger-totals.reconciliation-totals {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ledger-totals .matched-balance {
+  color: #18705c;
+}
+.ledger-totals .unmatched-balance {
+  color: #9f442a;
+}
+.reconciliation-table .clear-cell {
+  text-align: left;
+  width: 80px;
+}
+.clear-cell input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.statement-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 18px 0;
+}
+.statement-history td:last-child button {
+  margin: 4px;
+}
+.clear-target {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.clear-target:hover {
+  background: var(--wash);
+}
+.clear-target input {
+  margin: 0;
+}
+@media (max-width: 1000px) {
+  .ledger-totals {
+    gap: 25px;
+  }
+  .ledger-totals > div {
+    display: block;
+  }
+  .ledger-totals strong {
+    display: block;
+    margin-top: 5px;
+  }
+}
+@media (max-width: 720px) {
+  .ledger-totals {
+    gap: 20px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ledger-totals strong {
+    font-size: 20px;
+  }
+  .ledger-totals.reconciliation-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 450px) {
+  .ledger-totals span {
+    font-size: 9px;
+  }
+  .ledger-totals {
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ledger-totals strong {
+    font-size: 17px;
+  }
+}

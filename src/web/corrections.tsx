@@ -6,6 +6,7 @@ import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import { Field } from "./ui.js";
 import { entryTemplate } from "../shared/everyday-entry.js";
+import "./corrections.css";
 
 export function CorrectionDetails({
   state,

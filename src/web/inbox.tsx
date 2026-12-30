@@ -1,5 +1,5 @@
 import { secretaryThreads } from "../shared/secretary-threads.js";
-import { SecretaryMessages } from "./secretary-messages.js";
+import type { SecretaryMessages as SecretaryMessagesType } from "./secretary-messages.js";
 import type { PreparedSecretaryFollowUp } from "./secretary-tasks.js";
 import {
   INBOX_VIEWS,
@@ -15,15 +15,19 @@ import {
 import { DocumentReviewPanel, type DocumentProposal } from "./document-review.js";
 import { intakeDraft, secretaryCanProcess } from "../shared/secretary.js";
 import { documentDrafts, revisionTargets } from "../shared/document-transactions.js";
-import {
-  SecretaryInstructions,
-  emptyInstructions,
-  hasInstructions,
-} from "./secretary-instructions.js";
+import type { SecretaryInstructions as SecretaryInstructionsType } from "./secretary-instructions.js";
+import { emptyInstructions, hasInstructions } from "./secretary-instructions-state.js";
 import { ReviewRulesPanel } from "./review-rules.js";
-import { SecretaryPanel, queueSecretaryItem } from "./secretary.js";
-import { useSecretary } from "./secretary-context.js";
-import { useEffect, useRef, useState } from "react";
+import type { SecretaryPanel as SecretaryPanelType } from "./secretary.js";
+import { queueSecretaryItem, useSecretary } from "./secretary-context.js";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+} from "react";
 import { InboxCapture } from "./inbox-capture.js";
 import { InboxReplies } from "./inbox-replies.js";
 import { voidFor, type State, type Command } from "../shared/domain.js";
@@ -66,6 +70,9 @@ export function InboxPage({
   run,
   onRecord,
   onReviewed,
+  SecretaryMessagesComponent,
+  SecretaryPanelComponent,
+  SecretaryInstructionsComponent,
 }: {
   navigate?: (route: Route) => void;
   reviewId: string;
@@ -87,17 +94,34 @@ export function InboxPage({
   run: Run;
   onRecord?: (item: IntakeItem) => void;
   onReviewed?: (item: IntakeItem, proposal: DocumentProposal) => void;
+  SecretaryMessagesComponent?: ComponentType<ComponentProps<typeof SecretaryMessagesType>>;
+  SecretaryPanelComponent?: ComponentType<ComponentProps<typeof SecretaryPanelType>>;
+  SecretaryInstructionsComponent?: ComponentType<ComponentProps<typeof SecretaryInstructionsType>>;
 }) {
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (reviewId) heading.current?.scrollIntoView({ block: "start" });
   }, [reviewId]);
-  const data = workspaceData(state);
+  const data = useMemo(() => workspaceData(state), [state]);
   const { local } = documents;
   const { enabled: secretaryEnabled, status: secretaryStatus } = useSecretary();
   const secretaryView = secretaryEnabled && section === "secretary";
   const messagesView = !local && section === "messages";
+  const [mountedMessages, setMountedMessages] = useState(messagesView);
+  const [mountedSecretary, setMountedSecretary] = useState(secretaryView);
+  if (messagesView && !mountedMessages) setMountedMessages(true);
+  if (secretaryView && !mountedSecretary) setMountedSecretary(true);
   const [preparedFollowUp, setPreparedFollowUp] = useState<PreparedSecretaryFollowUp>();
+  const threadAttentionCount = useMemo(
+    () =>
+      local
+        ? 0
+        : secretaryThreads(state).filter(
+            (thread) =>
+              thread.unread > 0 || thread.questions.length > 0 || thread.pendingForms.length > 0,
+          ).length,
+    [local, state],
+  );
   const reviewItem = data.inbox.find((i) => i.id === reviewId);
   const [selectedDraft, setSelectedDraft] = useState<{ itemId: string; draftId: string }>();
   const [editingSource, setEditingSource] = useState(false);
@@ -267,23 +291,13 @@ export function InboxPage({
             aria-current={messagesView ? "page" : undefined}
             onClick={() => onSectionChange?.("messages")}
           >
-            Messages{" "}
-            <span>
-              {
-                secretaryThreads(state).filter(
-                  (thread) =>
-                    thread.unread > 0 ||
-                    thread.questions.length > 0 ||
-                    thread.pendingForms.length > 0,
-                ).length
-              }
-            </span>
+            Messages <span>{threadAttentionCount}</span>
           </button>
         </nav>
       )}
-      {!local && (
+      {!local && mountedMessages && SecretaryMessagesComponent && (
         <div hidden={!messagesView}>
-          <SecretaryMessages
+          <SecretaryMessagesComponent
             messageId={messageId}
             onMessageChange={onMessageChange}
             state={state}
@@ -383,6 +397,7 @@ export function InboxPage({
               onEditingChange={setEditingSource}
               reviewProgress={progress}
               onNextReview={nextItem ? () => onReview(nextItem.id) : undefined}
+              SecretaryInstructionsComponent={SecretaryInstructionsComponent}
               onReview={
                 onReviewed
                   ? (item, draftId) => {
@@ -613,9 +628,9 @@ export function InboxPage({
           </RouteLink>
         </div>
       </div>
-      {!local && (
+      {!local && mountedSecretary && SecretaryPanelComponent && (
         <div hidden={!secretaryView} className="inbox-secretary-view">
-          <SecretaryPanel followUp={preparedFollowUp} state={state} onOpen={onReview} />
+          <SecretaryPanelComponent followUp={preparedFollowUp} state={state} onOpen={onReview} />
         </div>
       )}
     </div>
@@ -678,6 +693,7 @@ function InboxItem({
   reviewProgress,
   onNextReview,
   onEditingChange,
+  SecretaryInstructionsComponent,
 }: {
   navigate?: (route: Route) => void;
   item: IntakeItem;
@@ -694,6 +710,7 @@ function InboxItem({
   reviewProgress: string;
   onNextReview?: () => void;
   onEditingChange?: (editing: boolean) => void;
+  SecretaryInstructionsComponent?: ComponentType<ComponentProps<typeof SecretaryInstructionsType>>;
 }) {
   const panel = useRef<HTMLElement>(null);
   const addPending = useRef<{
@@ -903,8 +920,8 @@ function InboxItem({
                     }}
                   />
                 </Field>
-                {!local && (
-                  <SecretaryInstructions
+                {!local && SecretaryInstructionsComponent && (
+                  <SecretaryInstructionsComponent
                     state={state}
                     bookId={item.bookId}
                     personId={item.personId}

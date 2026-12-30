@@ -6,49 +6,10 @@ import {
   type HouseholdPlan,
 } from "./household-plan.js";
 import { reconcilePremiums } from "./projection-credits.js";
-import type { TaxActivity } from "./tax-finance.js";
+import { healthPeriods, validateHealth, type HealthChoice } from "./projection-validation.js";
 import { positive, ratio } from "./tax-projection-rules.js";
-import { check, object } from "./validation.js";
 
-// Period ordinals refer to the saved plan version in the projection fingerprint.
-// Keep policy aliases, coverage keys and household member details out of the review.
-export interface HealthChoice {
-  period: number;
-  activityId: string;
-  offer: "unknown" | "eligible" | "none";
-}
-export function healthPeriods(plan?: HouseholdPlan) {
-  return (
-    plan?.coverage.filter(
-      (c) => c.status === "enrolled" && ["individual", "medicare", "marketplace"].includes(c.kind),
-    ) ?? []
-  );
-}
-export function validateHealth(
-  choices: HealthChoice[],
-  plan: HouseholdPlan | undefined,
-  activities: TaxActivity[],
-) {
-  const periods = healthPeriods(plan);
-  check(
-    Array.isArray(choices) && choices.length > 0 && choices.length <= periods.length,
-    "Choose coverage periods for the self-employed health deduction.",
-  );
-  const seen = new Set<number>();
-  for (const c of choices) {
-    check(
-      Object.keys(object(c)).length === 3 &&
-        Number.isInteger(c.period) &&
-        c.period >= 1 &&
-        c.period <= periods.length &&
-        !seen.has(c.period) &&
-        ["unknown", "eligible", "none"].includes(c.offer) &&
-        activities.some((a) => a.kind === "business" && a.id === c.activityId),
-      "Assign each enrolled health period once to a business and review employer eligibility.",
-    );
-    seen.add(c.period);
-  }
-}
+export { healthPeriods, validateHealth, type HealthChoice };
 
 export function eligibilityMonths(
   plan: HouseholdPlan,

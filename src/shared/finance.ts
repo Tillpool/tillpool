@@ -7,9 +7,9 @@ import type { FinanceEvent, FinanceModule, FinanceValidationContext } from "./fi
 import { module as planning } from "./planning-finance.js";
 import { module as business } from "./business-loans.js";
 import { module as wealth } from "./wealth-finance.js";
-import { module as projections } from "./tax-projection.js";
+import { module as projections } from "./tax-projection-module.js";
 import { module as wages } from "./tax-wages.js";
-import { module as tax } from "./tax-finance.js";
+import { module as tax } from "./tax-finance-core.js";
 import { transactionRecords, type TransactionRecord } from "./transactions.js";
 import { workspaceData, type IntakeItem, type WorkspaceData } from "./workspace.js";
 import { canonical, check, id, object } from "./validation.js";

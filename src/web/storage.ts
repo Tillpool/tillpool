@@ -8,7 +8,6 @@ import {
   type State,
   type Workspace,
 } from "../shared/domain.js";
-import { verifyCommandAttachments, verifyReceipts } from "../shared/backup.js";
 import type { Storage } from "../shared/storage.js";
 import {
   summarizeWorkspace,
@@ -132,6 +131,7 @@ export class BrowserStorage implements Storage {
     );
     if (activeSlot !== slotId)
       throw new DomainError("Active workspace changed. Refresh before posting.", "conflict");
+    const { verifyCommandAttachments } = await import("../shared/backup.js");
     await verifyCommandAttachments(command);
     return this.write(slotId, (latest) => {
       if (!latest) throw new DomainError("Create a household first.");
@@ -140,6 +140,7 @@ export class BrowserStorage implements Storage {
   }
   async restore(value: State, expectedSlot: string | null, expectedRevision: number | null) {
     const state = validateState(value);
+    const { verifyReceipts } = await import("../shared/backup.js");
     await verifyReceipts(state);
     return this.write(expectedSlot, (current) => {
       if ((current?.state.revision ?? null) !== expectedRevision)

@@ -1,189 +1,46 @@
-import type { AmountCalculation } from "./agent-evidence.js";
 import type { State } from "./domain.js";
-import {
-  workspaceData,
-  intakeTransactionIds,
-  type DocumentRef,
-  type IntakeItem,
-} from "./workspace.js";
+import { workspaceData, intakeTransactionIds, type IntakeItem } from "./workspace.js";
 import { parseMoney, decimal } from "./money.js";
-import { check, voidedSet } from "./validation.js";
+import { voidedSet } from "./validation.js";
+import {
+  MAX_ANALYSIS_BYTES,
+  MAX_ANALYSIS_TEXT,
+  isTextDocument,
+  readTextDocument,
+  type ExtractedDocument,
+} from "./document-text.js";
+import {
+  inboxTextLength,
+  matchingReviewRules,
+  replyEvidenceMatches,
+  validateDocumentReviewRule,
+  type DocumentProposal,
+  type DocumentReview,
+  type DocumentReviewRule,
+  type DuplicateHint,
+  type ReviewCandidate,
+  type ReviewField,
+  type SourcePointer,
+} from "./document-review-rules.js";
 
-export const MAX_ANALYSIS_BYTES = 50 * 1024 * 1024;
-export const MAX_ANALYSIS_TEXT = 50000;
-export const inboxTextLength = (item: IntakeItem) =>
-  item.text.length + (item.replies ?? []).reduce((total, reply) => total + reply.text.length, 0);
-export function replyEvidenceMatches(
-  item: IntakeItem,
-  draftId: string | undefined,
-  candidate: ReviewCandidate,
-): boolean {
-  return [
-    candidate.source,
-    ...(candidate.calculation?.inputs.map((input) => input.source) ?? []),
-  ].every((source) => {
-    if (!source.sourceId.startsWith("reply:")) return true;
-    const reply = item.replies?.find((r) => source.sourceId === `reply:${r.id}`);
-    return !!reply && (!reply.draftId || reply.draftId === draftId);
-  });
-}
-export type ReviewField =
-  | "payee"
-  | "date"
-  | "amount"
-  | "gross"
-  | "fees"
-  | "withholding"
-  | "deductions"
-  | "net"
-  | "premium"
-  | "renewal";
-export interface SourcePointer {
-  sourceId: string;
-  sourceName: string;
-  page: number;
-  line: number;
-  snippet: string;
-}
-export interface ReviewCandidate {
-  id: string;
-  field: ReviewField;
-  value: string;
-  source: SourcePointer;
-  uncertainty: string;
-  calculation?: AmountCalculation;
-}
-export interface ExtractedDocument {
-  sourceId: string;
-  sourceName: string;
-  text: string;
-  method: "text" | "pdf" | "ocr" | "unavailable";
-  warnings: string[];
-  pages?: { page: number; method: "pdf" | "ocr"; textLength: number }[];
-}
-export interface DuplicateHint {
-  id: string;
-  reason: string;
-  evidence: "same-source" | "similar-fields";
-}
-export interface DocumentReview {
-  sources: ExtractedDocument[];
-  candidates: ReviewCandidate[];
-  warnings: string[];
-  duplicates: DuplicateHint[];
-  context: string;
-}
-/** A draft only. The caller must display its normal entry form and validate before posting. */
-export interface DocumentProposal {
-  draftId?: string;
-  questions?: string[];
-  revision?: { targetId: string; expectedRecord: string; reason: string };
-  kind: "expense" | "income";
-  bookId: string;
-  personId: string;
-  payee: string;
-  date: string;
-  amount: string;
-  fees?: string;
-  net?: string;
-  category: string;
-  memo: string;
-  sourceItemId: string;
-  documentIds: string[];
-  originalNotes: string;
-  reviewedCandidates: ReviewCandidate[];
-}
-/** Literal, case-insensitive matching; never evaluate user regex or code. Parent owns persistence. */
-export interface DocumentReviewRule {
-  id: string;
-  enabled: boolean;
-  match: string;
-  kind: "expense" | "income" | "any";
-  payee: string;
-  category: string;
-}
-export function validateDocumentReviewRule(value: unknown): DocumentReviewRule {
-  check(
-    value && typeof value === "object" && !Array.isArray(value),
-    "Invalid document review rule.",
-  );
-  const r = value as Record<string, unknown>;
-  for (const [key, max] of [
-    ["id", 100],
-    ["match", 200],
-    ["payee", 200],
-    ["category", 200],
-  ] as const) {
-    check(
-      typeof r[key] === "string" &&
-        r[key].length <= max &&
-        ![...r[key]].some((c) => c.charCodeAt(0) < 32),
-      `Invalid rule ${key}.`,
-    );
-  }
-  check(
-    (r.id as string).trim() && (r.match as string).trim(),
-    "Rule ID and match text are required.",
-  );
-  check(
-    typeof r.enabled === "boolean" && ["expense", "income", "any"].includes(r.kind as string),
-    "Invalid rule status or kind.",
-  );
-  return {
-    id: r.id as string,
-    enabled: r.enabled,
-    match: (r.match as string).trim(),
-    kind: r.kind as DocumentReviewRule["kind"],
-    payee: (r.payee as string).trim(),
-    category: (r.category as string).trim(),
-  };
-}
-export function matchingReviewRules(
-  rules: readonly DocumentReviewRule[],
-  payee: string,
-  kind: DocumentProposal["kind"],
-): DocumentReviewRule[] {
-  return rules
-    .map(validateDocumentReviewRule)
-    .filter(
-      (r) =>
-        r.enabled &&
-        (r.kind === "any" || r.kind === kind) &&
-        payee.toLowerCase().includes(r.match.toLowerCase()),
-    );
-}
-export function isTextDocument(ref: Pick<DocumentRef, "type" | "name">): boolean {
-  return (
-    ["text/plain", "text/csv", "text/tab-separated-values", "text/markdown"].includes(ref.type) ||
-    (!ref.type && /\.(txt|csv|tsv|md)$/i.test(ref.name))
-  );
-}
-/** Read at most 200 KB, enough for 50,000 UTF-8 characters; retain original elsewhere. */
-export async function readTextDocument(ref: DocumentRef, blob: Blob): Promise<ExtractedDocument> {
-  if (ref.size > MAX_ANALYSIS_BYTES || blob.size > MAX_ANALYSIS_BYTES)
-    throw new Error("Document analysis is limited to 50 MB per file.");
-  if (!isTextDocument(ref))
-    return {
-      sourceId: ref.id,
-      sourceName: ref.name,
-      text: "",
-      method: "unavailable",
-      warnings: [
-        "This format needs a supported self-hosted extractor. Paste text to review it locally.",
-      ],
-    };
-  const text = await blob.slice(0, MAX_ANALYSIS_TEXT * 4 + 4).text();
-  return {
-    sourceId: ref.id,
-    sourceName: ref.name,
-    text: text.slice(0, MAX_ANALYSIS_TEXT),
-    method: "text",
-    warnings:
-      text.length > MAX_ANALYSIS_TEXT || blob.size > MAX_ANALYSIS_TEXT * 4 + 4
-        ? ["Text was limited to 50,000 characters; review the original for omitted content."]
-        : [],
-  };
-}
+export {
+  MAX_ANALYSIS_BYTES,
+  MAX_ANALYSIS_TEXT,
+  isTextDocument,
+  readTextDocument,
+  inboxTextLength,
+  matchingReviewRules,
+  replyEvidenceMatches,
+  validateDocumentReviewRule,
+  type ExtractedDocument,
+  type DocumentProposal,
+  type DocumentReview,
+  type DocumentReviewRule,
+  type DuplicateHint,
+  type ReviewCandidate,
+  type ReviewField,
+  type SourcePointer,
+};
 function isoDate(year: number, month: number, day: number): string | undefined {
   if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return;
   const d = new Date(Date.UTC(year, month - 1, day));

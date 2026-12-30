@@ -1,0 +1,49 @@
+.backup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px;
+  max-width: 1080px;
+}
+.backup-grid .panel > p {
+  font-size: 11px;
+  min-height: 33px;
+  margin-bottom: 23px;
+}
+.recovery-preview {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.recovery-preview .settings-facts > div {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.restore-preview {
+  margin-top: 24px;
+  max-width: 1080px;
+}
+.restore-preview > p {
+  font-size: 12px;
+  max-width: 750px;
+}
+.restore-preview h2 {
+  overflow-wrap: anywhere;
+}
+.recovery-schedule > .settings-actions {
+  margin-bottom: 20px;
+}
+.recovery-schedule form .settings-actions {
+  margin-top: 18px;
+}
+.ledger-backup > summary {
+  font-weight: 600;
+}
+.ledger-backup[open] > summary {
+  margin-bottom: 20px;
+}
+@media (max-width: 720px) {
+  .backup-grid {
+    grid-template-columns: 1fr;
+  }
+}

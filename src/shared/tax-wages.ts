@@ -8,7 +8,7 @@ import {
   taxVersion,
   type TaxLookupIndex,
   type TaxYear,
-} from "./tax-finance.js";
+} from "./tax-finance-core.js";
 
 export const WAGE_BOXES = [
   { key: "federalWagesCents", label: "Box 1 · Federal wages" },

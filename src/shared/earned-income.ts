@@ -1,5 +1,20 @@
 import { positive, ratio, wholeDollars } from "./tax-projection-rules.js";
 
+export const federalInvestmentLimit = { 2026: 1220000n, 2027: 1260000n };
+export const missouriInvestmentLimit2026 = 450000n;
+
+// Publication 596 Worksheet 1 lines 11–14. Losses are entered as a
+// positive amount and cannot offset interest or other nonpassive items.
+export function investmentWorksheet(
+  passiveIncome: bigint | null,
+  passiveLoss: bigint | null,
+  other: bigint | null,
+) {
+  const passive =
+    passiveIncome === null || passiveLoss === null ? null : positive(passiveIncome - passiveLoss);
+  return { passive, total: passive === null || other === null ? null : passive + other };
+}
+
 // Publication 596 (2026). Dollar values, rates in basis points. The last
 // partial $50 interval of each column has its own printed footnote.
 const columns = [
@@ -57,7 +72,7 @@ export function earnedIncomeCredit(
   agi: bigint,
   investment: bigint,
 ) {
-  if (investment > 1220000n) return 0n;
+  if (investment > federalInvestmentLimit[2026]) return 0n;
   const first = eicTable(joint, children, earned);
   if (agi <= earned || agi < BigInt(column(joint, children).start) * 100n) return first;
   const second = eicTable(joint, children, agi);
@@ -67,8 +82,8 @@ export function earnedIncomeCredit(
 // Ordinary MO-WFTC line 5 cases only. At exactly $4,500 the FAQ and form
 // disagree. The caller must resolve that conflict before showing a balance.
 export function workingFamilyCredit(eic: bigint, investment: bigint, tax: bigint) {
-  if (investment > 450000n || !tax || !eic) return 0n;
-  if (investment === 450000n) return null;
+  if (investment > missouriInvestmentLimit2026 || !tax || !eic) return 0n;
+  if (investment === missouriInvestmentLimit2026) return null;
   const credit = wholeDollars(ratio(eic, 1n, 5n));
   return credit < tax ? credit : tax;
 }

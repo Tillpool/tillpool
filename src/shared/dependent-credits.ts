@@ -1,4 +1,10 @@
-import { amount, incomeTotal, type HouseholdPlan, type SupportSources } from "./household-plan.js";
+import {
+  amount,
+  incomeTotal,
+  type HouseholdPlan,
+  type PlanYear,
+  type SupportSources,
+} from "./household-plan.js";
 import { eicIncomeLimit } from "./earned-income.js";
 import {
   childIdChoices,
@@ -39,22 +45,31 @@ export function possibleEic(joint: boolean, rows: ClaimRow[], earned: bigint, ag
   return earned > 0n && earned < limit && agi < limit;
 }
 
-// 2026 Schedule 8812 Part I. Outside the annual projection a worksheet can
+// Schedule 8812 Part I and section 24 inflation adjustments. The saved
+// projection remains on 2026. Only the planner uses the forward-year caps.
+export const childCreditLimits = {
+  2026: { child: 220000n, refundable: 170000n },
+  2027: { child: 230000n, refundable: 180000n },
+} as const;
+
+// Outside the annual projection a worksheet can
 // show the phaseout before the user supplies a separate line 13 tax limit.
 export function dependentCredits(
   counts: { children: number; others: number },
   joint: boolean,
   modifiedAgi: bigint,
   capacity: bigint | null,
+  year: PlanYear = 2026,
 ) {
-  const child = BigInt(counts.children) * 220000n;
+  const limits = childCreditLimits[year];
+  const child = BigInt(counts.children) * limits.child;
   const other = BigInt(counts.others) * 50000n;
   const excess = positive(modifiedAgi - (joint ? 40000000n : 20000000n));
   const reduction = ((excess + 99999n) / 100000n) * 5000n;
   const available = positive(child + other - reduction);
   const used = capacity === null ? null : capacity < available ? capacity : available;
   const remainder = used === null ? null : available - used;
-  const refundableLimit = BigInt(counts.children) * 170000n;
+  const refundableLimit = BigInt(counts.children) * limits.refundable;
   const possibleAdditional =
     remainder === null ? null : remainder < refundableLimit ? remainder : refundableLimit;
   return { ...counts, child, other, reduction, available, used, remainder, possibleAdditional };
@@ -95,11 +110,11 @@ export function creditIllustration(
   payrollAlternative: string,
 ) {
   const agi = incomeTotal(plan);
-  if (plan.year !== 2026 || !plan.filers || agi === null) return null;
+  if (!plan.filers || agi === null || !plan.people.some((d) => !d.archived)) return null;
   const rows = claimRows(plan, sources);
   const counts = claimCounts(rows, checks);
   if (!counts) return null;
-  const credit = dependentCredits(counts, plan.filers === "2", agi, amount(capacity));
+  const credit = dependentCredits(counts, plan.filers === "2", agi, amount(capacity), plan.year);
   const { additional, needsPayroll } = additionalChildCredit(
     counts.children,
     credit.possibleAdditional,

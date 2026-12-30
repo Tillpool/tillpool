@@ -3,6 +3,9 @@ import { answer } from "../shared/household-plan.js";
 import { Field } from "./ui.js";
 import "./planning.css";
 import "./household-plan.css";
+export const months = Object.fromEntries(
+  "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").map((s, i) => [i + 1, s]),
+);
 type Patch<T> = (patch: Partial<T>) => void;
 export function External({ to, children }: { to: string; children: ReactNode }) {
   return (

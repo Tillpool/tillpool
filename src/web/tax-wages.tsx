@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { decimal, money, parseMoney } from "../shared/money.js";
 import { workspaceData } from "../shared/workspace.js";
@@ -60,7 +60,8 @@ export function TaxWagesPanel({
     }
   }, [editing, busy]);
   const draftId = draft?.value.id;
-  useEffect(() => {
+  // Lock competing editors and the archive before the draft is visible.
+  useLayoutEffect(() => {
     onEditingChange(editing);
     return () => onEditingChange(false);
   }, [editing, onEditingChange]);

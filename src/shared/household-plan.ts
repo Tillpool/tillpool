@@ -360,6 +360,9 @@ export function incomeTotal(p: HouseholdPlan) {
     }),
   );
 }
+export function dependentMarketplaceIncome(d: Dependent) {
+  return d.files === "yes" ? signedAmount(d.magi) : d.files === "no" ? 0n : null;
+}
 export function householdEstimate(p: HouseholdPlan) {
   const rules = planRules[p.year],
     agi = incomeTotal(p);
@@ -369,9 +372,7 @@ export function householdEstimate(p: HouseholdPlan) {
     p.filers && !people.some((d) => d.claim === "unknown")
       ? Number(p.filers) + claimed.length
       : null;
-  const dependentIncome = sumKnown(
-    claimed.map((d) => (d.files === "yes" ? signedAmount(d.magi) : d.files === "no" ? 0n : null)),
-  );
+  const dependentIncome = sumKnown(claimed.map(dependentMarketplaceIncome));
   const magi = size ? sumKnown([agi, amount(p.additions), dependentIncome]) : null;
   const poverty = size ? BigInt(rules.poverty + (size - 1) * rules.increment) * 100n : null;
   const numerator = magi === null || magi < 0n ? null : magi * BigInt(rules.basisPoints);

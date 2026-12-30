@@ -597,8 +597,11 @@ describe the calculation and its provisional sources.
    income enters AGI. For EIC classify each rental for the passive investment
    worksheet separately from QBI and material participation. If Marketplace
    filer additions could include tax-exempt interest, the aggregate alone
-   cannot support the investment test. Use **Household planner → Compare**
-   with independently reviewed totals.
+   cannot support the investment test. When the projection computes
+   investment income, the results show how far it falls below or above
+   each credit's limit. Use [Household planner → Compare](household-planner.md#compare-dependent-credits)
+   with independently reviewed totals to test passive income, allowed
+   losses and other investment income outside the projection.
 5. **Review refundable amounts.** The Additional Child Tax Credit (ACTC) uses
    the unused combined credit, per-child cap and earned income test. With
    three or more qualifying children the payroll alternative can increase it.

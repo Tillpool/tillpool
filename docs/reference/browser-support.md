@@ -24,7 +24,10 @@ browsers competing for it can slow a page enough to exceed a step's timeout.
 `npm run build && node scripts/household-plan-browser-check.mjs` checks income
 methods, dependent support splits and corrections, invalid inputs, coverage periods,
 linked-member duplicates, retained Marketplace amounts, annual employer
-rates, comparisons, summary privacy, archive and carry-forward. It runs
+rates, comparisons, summary privacy, archive and carry-forward. It covers
+monthly support and reserve calculations, dependent income replacement,
+MO HealthNet periods and household sizes, remaining Marketplace advances,
+passive losses, temporary 2027 credit checks and clearing trials. It runs
 in Chromium and Firefox in both editions at desktop and 320px widths, including
 history navigation to source transactions, in-memory draft recovery, save
 and reload, with a failed-save retry in service mode.
@@ -354,8 +357,10 @@ It checks initially unchecked scope confirmations, blank rental rejection,
 blocked partial scope without monetary outputs, reviewed material participation,
 exact independently checked $22,364.55 federal/$2,433 Missouri result, real JSON
 and annual archive downloads/member hashes, reload persistence, desktop/320px
-layouts, editor guards, independently changed source context and retained stale
-drafts. A changed source must suppress all liability/balance outputs. This adds no
+layouts, investment income distances, independently changed source context and
+retained stale drafts. Opening a wage or projection draft must block the
+other editor and the annual archive. A changed source must suppress all
+liability/balance outputs. This adds no
 claims about final filing-software calculations, native dialogs or other engines.
 
 The dependent review scenario adds an older relative and child in Household

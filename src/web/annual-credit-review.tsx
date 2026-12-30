@@ -4,6 +4,7 @@ import { marketplacePeriods } from "../shared/marketplace.js";
 import { money } from "../shared/money.js";
 import type { TaxActivity } from "../shared/tax-finance.js";
 import type { taxProjection } from "../shared/tax-projection.js";
+import { InvestmentLimits } from "./investment-limits.js";
 import { External } from "./plan-fields.js";
 import { PremiumBreakdown } from "./premium-credit.js";
 import { Field } from "./ui.js";
@@ -241,6 +242,9 @@ export function CreditResults({ result }: { result: Projection }) {
                   ? "No Working Family credit after the investment and state tax limits."
                   : "The Working Family credit is limited to remaining Missouri tax."}
             </p>
+          )}
+          {info.investmentCents !== null && (
+            <InvestmentLimits year={2026} amount={BigInt(info.investmentCents)} />
           )}
           {t.additionalChildCreditCents !== "0" && (
             <p>

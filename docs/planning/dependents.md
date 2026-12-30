@@ -7,7 +7,10 @@ adds dated cash comparisons, approved and pending aid, savings limits, linked
 premiums, tax reserves and neutral reminders. The
 [2026 projection](../reference/tax-preparation.md#dependent-credit-review)
 uses reviewed dependent claims, Marketplace coverage, earned income and
-refundable credits. Remaining work includes bill matching, care and custody
+refundable credits. Temporary [household comparisons](../reference/household-planner.md#try-a-move-new-care-or-a-change-in-dependent-income)
+also cover monthly support, income changes, reserves, MO HealthNet expansion
+adult income limits, advances at risk and a limited 2027 federal credit preview.
+Remaining work includes bill matching, care and custody
 evidence, program worksheets, detailed home upkeep and special tax cases.
 
 Design, December 28, 2026. Start with federal and Missouri rules for tax

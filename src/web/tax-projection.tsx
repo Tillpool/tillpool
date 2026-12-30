@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { State } from "../shared/domain.js";
 import { taxRows, type TaxYear } from "../shared/tax-finance.js";
 import { workspaceData } from "../shared/workspace.js";
@@ -160,7 +160,8 @@ export function TaxProjectionPanel({
       returningFocus.current = false;
     }
   }, [editing, busy]);
-  useEffect(() => {
+  // Lock competing editors and the archive before the draft is visible.
+  useLayoutEffect(() => {
     onEditingChange(editing);
     return () => onEditingChange(false);
   }, [editing, onEditingChange]);

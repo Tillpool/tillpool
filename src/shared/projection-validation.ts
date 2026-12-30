@@ -5,6 +5,7 @@ import {
   yearEndAge,
   type Dependent,
   type HouseholdPlan,
+  type PlanYear,
   type SupportSources,
 } from "./household-plan.js";
 import type { TaxActivity } from "./tax-finance-core.js";
@@ -72,7 +73,7 @@ export function childIdChoice(checks: string[], position: number): ChildId {
   return "";
 }
 
-function claimRow(d: Dependent, position: number, sources: SupportSources) {
+function claimRow(d: Dependent, position: number, sources: SupportSources, year: PlanYear) {
   const problems: string[] = [];
   const age = yearEndAge(d);
   const child = d.relation === "child";
@@ -108,8 +109,11 @@ function claimRow(d: Dependent, position: number, sources: SupportSources) {
           "A household member outside the relationship list must live with you all year.",
         );
       const gross = amount(d.gross);
-      if (gross === null || gross >= BigInt(planRules[2026].relative) * 100n)
-        problems.push("Confirm qualifying-relative gross income below $5,300.");
+      const limit = planRules[year].relative;
+      if (gross === null || gross >= BigInt(limit) * 100n)
+        problems.push(
+          "Confirm qualifying-relative gross income below $" + limit.toLocaleString("en-US") + ".",
+        );
       if (support.majority === false)
         problems.push(
           "You must provide more than half of a qualifying relative’s full-year support.",
@@ -119,9 +123,10 @@ function claimRow(d: Dependent, position: number, sources: SupportSources) {
   return { person: d, position, problems, under17, together };
 }
 
-export function claimRows(plan: HouseholdPlan | undefined, sources: SupportSources) {
-  if (plan?.year !== 2026) return [];
-  return plan.people.filter((d) => !d.archived).map((d, i) => claimRow(d, i + 1, sources));
+export function claimRows(plan: HouseholdPlan, sources: SupportSources) {
+  return plan.people
+    .filter((d) => !d.archived)
+    .map((d, i) => claimRow(d, i + 1, sources, plan.year));
 }
 export type ClaimRow = ReturnType<typeof claimRow>;
 

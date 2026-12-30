@@ -308,6 +308,10 @@
   color: var(--seafoam-ink);
   background: var(--seafoam);
 }
+.hp-credits tbody tr:last-child td.hp-over {
+  color: var(--sand-ink);
+  background: var(--sand-soft);
+}
 .hp-credits .hp-notes strong span {
   display: inline-block;
 }

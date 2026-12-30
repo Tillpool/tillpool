@@ -88,7 +88,8 @@ async function checkDependentCredits(page, panel, engine, mode) {
     .evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.screenshot({ path: join(evidence, engine + "-" + mode + "-mobile-trial.png") });
   await planner
-    .locator(".hp-credits")
+    .locator("details")
+    .filter({ has: page.getByRole("table", { name: "Dependent credit comparison" }) })
     .screenshot({ path: join(evidence, engine + "-" + mode + "-comparison.png") });
   await planner.getByRole("button", { name: "Reset comparison" }).click();
   assert.equal(await field("Tax available for credits").inputValue(), "");
@@ -253,6 +254,9 @@ async function checkAnnualCredits(page, panel, engine, mode) {
   await panel.getByText("−$3,669.00", { exact: true }).waitFor();
   await panel.locator("summary").filter({ hasText: "Form 8962" }).click();
   await panel.getByText(/150% of poverty/).waitFor();
+  await panel
+    .getByText(/Federal EIC .*12,200.00 below.*Missouri Working Family credit .*4,500.00 below/)
+    .waitFor();
   await narrow();
   await panel.screenshot({ path: join(evidence, engine + "-" + mode + "-annual-mobile.png") });
   await page.setViewportSize({ width: 1100, height: 850 });
@@ -635,21 +639,23 @@ try {
           await panel
             .getByRole("heading", { name: "Projection needs review", exact: true })
             .waitFor();
-          await panel
-            .getByRole("button", { name: "Set up projection review", exact: true })
-            .click();
-          assert.equal(
-            await page
-              .getByRole("button", { name: "Download annual tax archive", exact: true })
-              .isDisabled(),
-            true,
-          );
-          assert.equal(
-            await page
-              .getByRole("button", { name: "Add annual wage statement", exact: true })
-              .isDisabled(),
-            true,
-          );
+          const archive = page.getByRole("button", {
+            name: "Download annual tax archive",
+            exact: true,
+          });
+          const wage = page.getByRole("button", { name: "Add annual wage statement", exact: true });
+          const setup = panel.getByRole("button", {
+            name: "Set up projection review",
+            exact: true,
+          });
+          await wage.click();
+          assert.ok(await archive.isDisabled());
+          assert.ok(await setup.isDisabled());
+          await page.getByRole("button", { name: "Cancel wage entry", exact: true }).click();
+          assert.ok(await archive.isEnabled());
+          await setup.click();
+          assert.ok(await archive.isDisabled());
+          assert.ok(await wage.isDisabled());
           for (const check of PROJECTION_CHECKS)
             assert.equal(await panel.getByLabel(check.label, { exact: true }).isChecked(), false);
           await panel

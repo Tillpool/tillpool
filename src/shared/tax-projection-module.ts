@@ -77,7 +77,8 @@ export function projectionHousehold(
   const sources = plan?.people.some((d) => !d.archived && d.costs.length)
     ? (precomputedSources ?? supportSources(state, year.year))
     : new Map();
-  const rows = claimRows(plan, sources);
+  // Forward-year illustrations belong to Household planner only.
+  const rows = plan?.year === 2026 ? claimRows(plan, sources) : [];
   const claims = rows.filter((r) => r.person.claim === "yes");
   const checks: { id: string; label: string }[] = [...PROJECTION_CHECKS];
   if (activities.some((a) => a.trust))

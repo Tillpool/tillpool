@@ -3,8 +3,9 @@
 Open **Planning → Household planner** in either web edition, or use the link
 from Workspace or Tax preparation. Choose 2026 or 2027. Each calendar year has
 one shared household plan. The four tabs work without an annual tax profile.
-Federal rules use the contiguous states' poverty guidelines, with referrals
-for Missouri. Other state calculations are outside this release.
+Federal estimates use the contiguous states' poverty guidelines. The planner
+also compares Missouri expansion adult income limits and includes a Missouri
+Working Family credit estimate for 2026. Other states are outside this release.
 
 **Save plan** records the current income, dependents and coverage together,
 including inactive inputs when you switch methods. You can visit another
@@ -82,6 +83,11 @@ else for the new year.
 - **Tax and filing checks** distinguishes a child's own support from the share
   provided by a taxpayer for a qualifying relative. Exactly half does not meet a
   more-than-half test. The comparison uses cents before display rounding.
+  For a qualifying relative, **What to check** compares your support with
+  the person's own spending plus all other contributors. It also shows the
+  distance to the annual gross income limit. Income must be strictly below
+  [$5,300 for 2026](https://www.irs.gov/irb/2025-45_IRB) or
+  [$5,500 for 2027](https://www.irs.gov/irb/2026-48_irb).
   Review custody, exceptions, competing claims, paid care and benefit rules with
   the linked authorities. Claim selections model assumptions, without deciding
   eligibility or assigning credits. Save the plan and use
@@ -133,11 +139,68 @@ amounts keeps the payment. Unresolved amounts block annual tax estimates.
   the tab. The [annual projection](tax-preparation.md#marketplace-and-refundable-credits)
   requires a separate review against tax workpapers. Shared allocations,
   exceptions and filing remain outside the tool.
-- **Compare** temporarily changes assumed claims and shows the effect of new
-  costs, contributions and lost pay from the selected month through December.
-  Available savings divided by a constant positive monthly draw gives whole
-  months of coverage. Leaving the tab clears the comparison. It never changes
-  tax workpapers, account balances, forecasts or the saved plan.
+
+### Try a move, new care or a change in dependent income
+
+Under **Compare**, change who you expect to claim and expand **Try monthly
+support or a change in dependent income**. Select a person, then choose
+support, income or both. Change several people to see the combined effect.
+**Reset comparison** or leaving the tab clears these trials. They stay out
+of saved records, downloads, the summary, tax workpapers and forecasts.
+
+1. **Monthly support** adds amounts from each person's first month through
+   December. Complete the existing annual worksheet first, including support
+   before the move. Include only new spending in the trial. Enter zero for
+   confirmed none. Leave unknown amounts blank. The support test remains
+   open when information is missing. Include the person's share of fair
+   rental value once, with furnishings and utilities. Review residence
+   separately. See [IRS Publication 501, Worksheet 2](https://www.irs.gov/publications/p501).
+2. **Annual income** replaces the trial's full-year figures for that person.
+   Check gross income, the duty to file and Marketplace modified AGI separately.
+   For example, spending savings principal affects support. Interest on the
+   savings can also affect gross income. If the person is claimed and income
+   requires a return, enter their Marketplace MAGI to update the trial totals.
+   Changing income alone leaves spending unchanged.
+3. **Monthly cash impact** includes only new household cash costs from the
+   support rows. Add any other costs, contributions and lost pay from their own
+   starting month or select **No other cash changes**. The monthly figure
+   shows the effect once all changes have started. The calendar-year figure
+   uses the individual dates. Neither adds a potential tax credit to cash.
+4. Choose a **Reserve target** and enter available savings. The draw defaults to
+   the monthly shortfall, with an optional override. See the target amount,
+   remaining gap and whole months covered at a steady draw. Use
+   [Support forecast](support-forecast.md) for actual payment dates, monthly
+   lows and benefit changes.
+
+### Compare MO HealthNet monthly income limits
+
+Use **Compare → Compare MO HealthNet monthly income limits** for one Missouri
+expansion adult aged 19–64 without Medicare. Choose the coverage month.
+Start with the plan and trial tax families for a filer or enter the reviewed
+household sizes for the applicant. People sharing a home can have different
+[Medicaid households](https://dssmanuals.mo.gov/family-mo-healthnet-magi/1805-000-00/1805-030-00/1805-030-10/).
+Check [senior coverage](https://dss.mo.gov/healthcare/seniors-disabled) separately.
+
+Enter [projected monthly countable income](https://dssmanuals.mo.gov/family-mo-healthnet-magi/1805-000-00/1805-030-00/1805-030-25/).
+The trial holds income fixed unless you choose **Use a different amount**.
+Check fluctuating business earnings and any countable dependent income in each
+case. The annual Marketplace estimate and cash trial do not set these inputs.
+
+The [DSS monthly table](https://dssmanuals.mo.gov/wp-content/uploads/2019/03/MAGIappendix-a.pdf)
+includes the 5% disregard. Tillpool uses its Adult Expansion Group row for
+1–22 people, with separate values for January–March 2026 and April 2026–March
+2027. Later months need updated standards. This checks income only.
+Review the [expansion group requirements](https://dssmanuals.mo.gov/wp-content/uploads/2020/03/MAGI-Appendix-I.pdf)
+for other factors, including Medicare entitlement, SSI, pregnancy,
+children's coverage and priority for other coverage groups.
+Check [2027 community engagement exceptions](https://dss.mo.gov/community-engagement-exclusions-exceptions)
+and [confirm eligibility with DSS](https://dss.mo.gov/healthcare/apply) before changing insurance.
+
+If there are Marketplace periods, the same month starts a separate stress
+test. It adds enrolled column C advances through December assuming no allowed
+credit for those months. Review missing advances, overlapping enrollment and
+unresolved coverage first. Actual repayment depends on the annual Form 8962.
+[Excess advance repayment caps ended in 2026](https://www.irs.gov/tax-professionals/eitc-central/repayment-caps-eliminated-for-excess-advance-payments-of-the-premium-tax-credit).
 
 ### Compare dependent credits
 
@@ -147,10 +210,14 @@ after completing the annual projection. You can start with a potential adult
 dependent marked **No** for the saved claim. Fill in the support worksheet,
 filing requirement and income fields before trying the claim.
 
-For 2026, open **Compare → Compare 2026 dependent credits**. The plan column
-uses the current plan, including draft changes. The trial column follows the
-claim choices above it. This works without a tax profile, including when a
-Marketplace or earned income credit review blocks an annual balance.
+Open **Compare** and expand the dependent credits for the selected year. The
+plan column includes draft changes. The trial column follows the claim,
+support and income choices above it. This works without a tax profile.
+The 2027 preview uses [published child credit amounts](https://www.irs.gov/irb/2026-48_irb)
+of $2,300 per eligible child with up to $1,800 refundable, the $500
+[other dependent credit](https://www.law.cornell.edu/uscode/text/26/24)
+and the 2026 worksheet layout. Check final forms before filing. The full
+annual projection remains limited to 2026.
 
 - Enter filer count and annual AGI under Income. Complete the support and tax
   checks for each claim being modeled. Select the timely tax ID type for
@@ -184,6 +251,19 @@ payments to estimate the Working Family credit when eligible. Changing a
 claim alone does not change the EIC count. These comparisons never stack
 automatically. A repayment can change the child credit limit and a Schedule
 3-A exclusion can change the refunded amount.
+
+Choose **Itemize passive income** to combine [Publication 596, Worksheet 1](https://www.irs.gov/publications/p596)
+lines 11 and 12, flooring net passive income at zero. Enter allowed losses
+as positive amounts. Add the other reviewed items from lines 1–4, 7 and 10
+once. Use the filers' reportable amounts after trust allocations and loss
+limits. Update filer AGI separately if profit changes. The planner shows
+distance to the federal limit and, for 2026, Missouri's separate limit.
+At exactly $4,500, check the [Missouri form](https://dor.mo.gov/forms/MO-WFTC_2026.pdf)
+and [FAQ](https://dor.mo.gov/faq/taxation/individual/missouri-working-family-tax-credit.html)
+with a preparer. They differ on equality. For Schedule E, compare the
+2024 worksheet Missouri specifies. For 2027, the planner checks only the
+[$12,600 federal investment income limit](https://www.irs.gov/irb/2026-48_irb)
+using the 2026 worksheet categories.
 
 See the [dependency research](../research/2026-12-28-dependents.md),
 [coverage rules and sources](../research/2026-12-28-health-coverage.md),

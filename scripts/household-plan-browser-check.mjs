@@ -312,6 +312,90 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await table.getByText("$96.00", { exact: true }).waitFor();
         await table.getByText("$174.00", { exact: true }).waitFor();
         await narrow();
+        const openCompare = async (text) =>
+          panel.locator("summary").filter({ hasText: text }).click();
+        const metric = (name) =>
+          panel
+            .locator(".hp-metric")
+            .filter({ has: page.getByText(name, { exact: true }) })
+            .locator("strong");
+        const mo = panel.getByRole("table", { name: "MO HealthNet income comparison" });
+        await openCompare("Compare MO HealthNet");
+        assert.equal(await mo.count(), 0);
+        await control("Coverage month in 2026").selectOption("2");
+        await control("Countable monthly income").fill("1860.01");
+        await mo.getByText("$572.99 below", { exact: true }).waitFor();
+        await mo.getByText("$60.01 over", { exact: true }).waitFor();
+        await panel.getByText(/in entered advances across 2 enrolled months/).waitFor();
+        await panel.getByText("$320.00", { exact: true }).waitFor();
+        await control("Trial monthly income").selectOption("change");
+        await control("Trial countable monthly income").fill("1800");
+        await mo.getByText("At limit").waitFor();
+        await narrow();
+        await mo.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await screen("monthly-limits-mobile");
+        await page.setViewportSize({ width: 1280, height: 880 });
+        await mo.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await screen("monthly-limits");
+        await control("Household sizes").selectOption("custom");
+        await control("Plan household size").fill("23");
+        await control("Trial household size").fill("3");
+        await panel.getByText(/covers 1–22 people/).waitFor();
+        await mo.getByText("$1,265.00 below", { exact: true }).waitFor();
+        await control("Household sizes").selectOption("plan");
+        await control("Coverage month in 2026").selectOption("4");
+        await mo.getByText("$36.00 below", { exact: true }).waitFor();
+        await panel.getByText(/No enrolled Marketplace months/).waitFor();
+        await openCompare("Try monthly support");
+        await click("Try changes for Sample");
+        await panel.getByText(/Complete each trial’s first month/).waitFor();
+        await control("First month of support").selectOption("11");
+        for (const [label, value] of Object.entries({
+          "Your added cash cost": "35.50",
+          "Their share of lodging": "50",
+          "Their spending from income": "5",
+          "Their spending from savings": "10",
+          "Other payers’ contributions": "0",
+        }))
+          await control(label).fill(value);
+        const support = panel.getByRole("region", { name: "Trial support for Sample" });
+        await support.getByText("$141.00 more").waitFor();
+        await control("Change in trial").selectOption("both");
+        await control("Trial gross income").fill("5300");
+        await control("Trial income requires a return?").selectOption("yes");
+        await control("Trial Marketplace MAGI").fill("745.19");
+        await control("Claim Sample?").selectOption("yes");
+        assert.equal(await metric("Marketplace income").last().innerText(), "$60,745.19");
+        await table.getByRole("cell", { name: "$60,745.19", exact: true }).waitFor();
+        await openCompare("Preview a summary");
+        assert.doesNotMatch(await panel.locator("pre").first().innerText(), /745\.19|Trial/);
+        await openCompare("Preview a summary");
+        await support.getByText("This income test is unmet.").waitFor();
+        await control("Trial gross income").fill("5299.99");
+        await support.getByText("$0.01 below").waitFor();
+        await control("Change in trial").selectOption("income");
+        assert.equal(await control("Your added cash cost").count(), 0);
+        await control("Change in trial").selectOption("support");
+        assert.equal(await panel.getByText("$60,745.19", { exact: true }).count(), 0);
+        await control("Claim Sample?").selectOption("no");
+        await support.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await screen("trial-support");
+        await narrow();
+        await click("No other cash changes");
+        await control("Available savings").fill("96.50");
+        await control("Reserve target").selectOption("6");
+        assert.equal(await metric("Monthly change").innerText(), "−$35.50");
+        assert.equal(await metric("Through December").innerText(), "−$71.00");
+        assert.equal(await metric("Full months covered").innerText(), "2");
+        assert.equal(await metric("Still needed").innerText(), "$116.50");
+        await control("Monthly draw").fill("11");
+        assert.equal(await metric("Still needed").innerText(), "$0.00");
+        await control("Monthly draw").fill("");
+        await control("Your added cash cost").fill("bad");
+        assert.equal(await metric("Draw used").innerText(), "—");
+        await click("Remove trial for Sample");
+        assert.equal(await metric("Monthly change").innerText(), "$0.00");
+        await click("Try changes for Sample");
         await panel
           .locator("summary")
           .filter({ hasText: "Estimate 2026 earned income credits" })
@@ -324,10 +408,28 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         await panel.getByText("$90.00", { exact: true }).waitFor();
         await control("EIC investment income").fill("4500");
         await panel.getByText(/Missouri guidance differs/).waitFor();
+        await control("Investment income method").selectOption("worksheet");
+        assert.equal(await metric("Federal EIC").innerText(), "—");
+        await control("Passive income").fill("6710");
+        await control("Allowed passive losses").fill("2310");
+        await control("Other investment income").fill("100.01");
+        await panel.getByText(/Working Family credit .*0.01 over/).waitFor();
+        assert.equal(await metric("Working Family credit").innerText(), "$0.00");
+        assert.equal(await metric("Federal EIC").innerText(), "$621.00");
+        await control("Allowed passive losses").fill("9000");
+        assert.equal(await metric("Investment income total").innerText(), "$100.01");
+        await control("Investment income method").selectOption("total");
+        assert.equal(await control("EIC investment income").inputValue(), "4500");
         await narrow();
         await click("Reset comparison");
         assert.equal(await scenario.inputValue(), "");
         assert.equal(await control("Annual EIC earnings").inputValue(), "");
+        assert.equal(await control("Coverage month in 2026").inputValue(), "");
+        assert.equal(await control("Available savings").inputValue(), "");
+        assert.equal(
+          await panel.getByRole("region", { name: "Trial support for Sample" }).count(),
+          0,
+        );
         await tab("Coverage");
         await click("Discard draft");
         await tab("Compare");
@@ -352,6 +454,52 @@ for (const [engine, type] of Object.entries({ chromium, firefox })) {
         assert.equal(await control("Nickname").inputValue(), "Sample");
         assert.equal(await control("Year-end age").inputValue(), "");
         assert.equal(await control("Plan to claim this year?").inputValue(), "unknown");
+        await control("Plan to claim this year?").selectOption("no");
+        await openCompare("Annual support worksheet");
+        for (const label of [
+          "Other support you paid",
+          "Lodging you provided",
+          "Other reimbursements received",
+          "Their savings spent",
+          "Other support",
+        ])
+          await control(label).fill("0");
+        await control("Their income spent").fill("200");
+        await openCompare("Tax and filing checks");
+        await control("General requirements met?").selectOption("yes");
+        await control("Competing claim or release?").selectOption("no");
+        await control("Qualifying child of any taxpayer?").selectOption("no");
+        await control("Their gross income").fill("5400");
+        await tab("Income");
+        await control("Tax filers").selectOption("1");
+        await control("Estimated annual AGI").fill("31000");
+        await tab("Compare");
+        await control("Claim Sample?").selectOption("yes");
+        await openCompare("Compare 2027 dependent credits");
+        await control("Tax available for credits").fill("1500");
+        await panel.getByText(/must provide more than half/).waitFor();
+        await openCompare("Try monthly support");
+        await click("Try changes for Sample");
+        await control("First month of support").selectOption("12");
+        for (const label of [
+          "Your added cash cost",
+          "Their spending from income",
+          "Their spending from savings",
+          "Other payers’ contributions",
+        ])
+          await control(label).fill("0");
+        await control("Their share of lodging").fill("200");
+        await panel.getByText("Exactly half").waitFor();
+        await control("Their share of lodging").fill("200.01");
+        await panel.getByText("Change in credits · +$500.00").waitFor();
+        await openCompare("Compare MO HealthNet");
+        await control("Coverage month in 2027").selectOption("4");
+        await panel.getByText(/No reviewed limit after March/).waitFor();
+        assert.equal(await mo.count(), 0);
+        await openCompare("Check 2027 EIC investment income");
+        await control("EIC investment income").fill("12600.01");
+        await panel.getByText(/Federal EIC .*0.01 over/).waitFor();
+        await narrow();
         const saved = await snapshot();
         assert.deepEqual(saved.entries, fixture.entries);
         assert.equal(saved.financeEvents.length, 1);

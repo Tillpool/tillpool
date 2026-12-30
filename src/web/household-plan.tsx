@@ -14,7 +14,6 @@ import {
   getRules,
   householdEstimate,
   incomeTypes,
-  monthlyScenario,
   newCoverage,
   newDependent,
   newIncome,
@@ -41,7 +40,14 @@ import { usePlanDraft } from "./finance-submit.js";
 import { RouteLink } from "./route-link.js";
 import type { Route } from "./routes.js";
 import { download, Field, PageTitle, today, type Submission } from "./ui.js";
-import { External, fields, Metric } from "./plan-fields.js";
+import { External, fields, Metric, months } from "./plan-fields.js";
+import { supportTrial, type SupportChange } from "../shared/household-comparison.js";
+import {
+  CashComparison,
+  HealthNetComparison,
+  RelativeChecks,
+  SupportChanges,
+} from "./household-comparison.js";
 import { PremiumScenario } from "./premium-credit.js";
 import { CreditComparison, EarnedCreditScenario } from "./credit-comparison.js";
 import "./planning.css";
@@ -58,9 +64,6 @@ type Patch<T> = (patch: Partial<T>) => void;
 type Editor = { p: HouseholdPlan; edit: Patch<HouseholdPlan>; state: State };
 const usd = (v: bigint | null) => (v === null ? "—" : money(v));
 const pct = (n: number | null) => (n === null ? "—" : n.toFixed(1) + "%");
-const months = Object.fromEntries(
-  "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").map((s, i) => [i + 1, s]),
-);
 const rulesLink =
   "https://www.irs.gov/affordable-care-act/individuals-and-families/questions-and-answers-on-the-premium-tax-credit";
 function Summary({ p }: { p: HouseholdPlan }) {
@@ -615,6 +618,7 @@ function PersonCard({
           </details>
           <div className="hp-notes">
             <h3>What to check</h3>
+            <RelativeChecks year={p.year} person={d} sources={sources} />
             <ul>
               {p.filers === "1" && (
                 <li>Review head of household rules separately, including who paid home upkeep.</li>
@@ -943,7 +947,12 @@ function CoveragePage({ p, edit, state }: Editor) {
           <External to={rulesLink}>IRS offer and credit rules</External>
           <External to="https://www.irs.gov/instructions/i7206">Form 7206</External>
           <External to="https://www.healthcare.gov/reporting-changes/">Report a change</External>
-          <External to="https://mydss.mo.gov/healthcare/apply">MO HealthNet</External>
+          <RouteLink
+            route={{ page: "household-plan", year: String(p.year), planSection: "compare" }}
+          >
+            Compare MO HealthNet limits
+          </RouteLink>
+          <External to="https://dss.mo.gov/healthcare/apply">Apply for MO HealthNet</External>
           <External to="https://www.medicare.gov/basics/costs/help/medicare-savings-programs">
             Medicare Savings Programs
           </External>
@@ -952,17 +961,12 @@ function CoveragePage({ p, edit, state }: Editor) {
     </>
   );
 }
-const emptyCase = { costs: "", help: "", lost: "", start: "1", reserve: "", draw: "" };
 function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) {
   const [claims, changeClaims] = useState(new Map<string, Dependent["claim"]>());
   const [reset, setReset] = useState(0);
-  const [scenario, set] = useState(emptyCase);
-  const { input, pick } = fields(scenario, (patch) => set({ ...scenario, ...patch }));
+  const [changes, update] = useState(new Map<string, SupportChange>());
   const people = p.people.filter((d) => !d.archived);
-  const alt = { ...p, people: people.map((d) => ({ ...d, claim: claims.get(d.key) ?? d.claim })) };
-  const effect = monthlyScenario(scenario.costs, scenario.help, scenario.lost, scenario.start);
-  const reserve = amount(scenario.reserve),
-    draw = amount(scenario.draw);
+  const { plan: alt, cash } = supportTrial(p, claims, changes);
   return (
     <section className="panel">
       <div className="planning-heading">
@@ -970,7 +974,7 @@ function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) 
         <button
           className="secondary"
           onClick={() => {
-            set(emptyCase);
+            update(new Map());
             changeClaims(new Map());
             setReset(reset + 1);
           }}
@@ -1010,41 +1014,27 @@ function Compare({ p, sources }: { p: HouseholdPlan; sources: SupportSources }) 
         included. A change in household size can affect assistance even when your income stays the
         same.
       </p>
-      {p.year === 2026 && people.length > 0 && (
-        <>
-          <CreditComparison key={reset} plan={p} trial={alt} sources={sources} />
-          <PremiumScenario key={"premiums-" + reset} plan={p} trial={alt} />
-        </>
+      {people.length > 0 && (
+        <SupportChanges
+          key={"support-" + reset}
+          plan={p}
+          trial={alt}
+          sources={sources}
+          changes={changes}
+          update={update}
+        />
       )}
-      {p.year === 2026 && <EarnedCreditScenario key={"eic-" + reset} plan={p} />}
-      <div className="hp-divider" />
-      <h2>Monthly cash impact</h2>
-      <p>
-        Include only new costs, payments toward those costs and lost take-home pay. These amounts do
-        not change income estimates or account balances.
-      </p>
-      <div className="hp-grid">
-        {pick("start", "Starting month", months)}
-        {input("costs", "Added costs")}
-        {input("help", "Contributions received")}
-        {input("lost", "Lost pay")}
-      </div>
-      <div className="hp-totals">
-        <Metric name="Monthly change" value={usd(effect?.change ?? null)} />
-        <Metric name="Through December" value={usd(effect?.yearChange ?? null)} />
-      </div>
-      <h3>How long could savings cover a shortfall?</h3>
-      <div className="hp-grid">
-        {input("reserve", "Available savings")}
-        {input("draw", "Monthly draw")}
-        {
-          <Metric
-            name="Full months covered"
-            value={reserve !== null && draw !== null && draw > 0n ? String(reserve / draw) : "—"}
-            hint="Assumes a constant draw and no interest."
-          />
-        }
-      </div>
+      <HealthNetComparison key={"health-" + reset} plan={p} trial={alt} />
+      {people.length > 0 && <CreditComparison key={reset} plan={p} trial={alt} sources={sources} />}
+      {p.year === 2026 && people.length > 0 && (
+        <PremiumScenario key={"premiums-" + reset} plan={p} trial={alt} />
+      )}
+      <EarnedCreditScenario key={"eic-" + reset} plan={p} />
+      <CashComparison
+        key={"cash-" + reset}
+        cash={cash}
+        hasChanges={[...changes.values()].some((c) => c.scope !== "income")}
+      />
     </section>
   );
 }
@@ -1246,7 +1236,7 @@ export function HouseholdPlanner({ state, route, submit, navigate, busy }: Props
       <div className="page-heading planning-heading">
         <div>
           <PageTitle page="household-plan">Household planner</PageTitle>
-          <p>Federal estimates and Missouri resources · Calendar year</p>
+          <p>Federal estimates and Missouri income checks · Calendar year</p>
           <RouteLink route={{ page: "support-forecast" }}>
             Forecast care costs and benefits
           </RouteLink>

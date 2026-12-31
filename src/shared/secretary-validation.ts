@@ -150,6 +150,7 @@ export type SecretaryPreparation =
       payload: Omit<Refund, "id"> & { bookId: string };
     };
 
+export const MAX_SECRETARY_LINKS = 3;
 export const SECRETARY_HELP_TOOLS = [
   "overview",
   "inbox",
@@ -508,11 +509,14 @@ export function validateSecretaryPreparation(value: unknown): SecretaryPreparati
 export function validateSecretaryMessageDraft(value: unknown): SecretaryMessageDraft {
   const v = object(value);
   check(typeof v.needsReply === "boolean", "Choose whether this message needs a reply.");
-  check(Array.isArray(v.links) && v.links.length <= 3, "Use at most three message links.");
+  check(
+    Array.isArray(v.links) && v.links.length <= MAX_SECRETARY_LINKS,
+    "Use at most three message links.",
+  );
   const links = v.links.map((raw) => {
     const link = object(raw);
     check(
-      ["inbox", "transaction", "tool"].includes(String(link.kind)),
+      link.kind === "inbox" || link.kind === "transaction" || link.kind === "tool",
       "Choose a supported message link.",
     );
     const targetId = id(link.targetId);

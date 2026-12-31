@@ -425,6 +425,44 @@ test("feedback storage failure remains visible in the completed task report with
   }
 });
 
+test("adapter validation notices survive task revalidation and a restart", async () => {
+  const f = await fixture(async (_r, context) =>
+    validateSecretaryTaskDecision(
+      {
+        summary: "Details needed",
+        actions: [],
+        feedbackWarning: "Model-supplied warning",
+        message: {
+          ...message,
+          links: [...message.links, { kind: "transaction", targetId: "outside" }, ...message.links],
+          preparations: [{ kind: "invalid" }],
+        },
+      },
+      context,
+    ),
+  );
+  try {
+    await f.service.instruct(request);
+    const report = await f.wait();
+    assert.equal(report.outcome, "completed");
+    assert.match(report.feedbackWarning!, /links were omitted/);
+    assert.match(report.feedbackWarning!, /prepared forms were omitted/);
+    assert.doesNotMatch(report.feedbackWarning!, /Model-supplied|outside/);
+    assert.deepEqual(report.message, message);
+    f.restart();
+    const saved = workspaceData((await f.store.load())!.state).secretaryMessages[0]!;
+    assert.equal(saved.body, report.feedbackWarning + "\n\n" + message.body);
+    assert.deepEqual(saved.links, message.links);
+    assert.deepEqual(saved.questions, message.questions);
+    assert.equal(
+      (await f.service.status()).instructionReports![0]!.feedbackWarning,
+      report.feedbackWarning,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
 test("full-length task notes retain recorded outcomes and omitted-form warnings", async () => {
   let targets: string[] = [];
   const note = "Synthetic review detail. ".repeat(200).slice(0, 3999) + ".";
@@ -710,7 +748,11 @@ for (const invalid of ["payload", "scope"])
           message:
             invalid === "payload"
               ? { ...message, body: "x".repeat(4001) }
-              : { ...message, links: [{ kind: "inbox", targetId: "outside" }] },
+              : {
+                  ...message,
+                  links: [...message.links, { kind: "inbox", targetId: "outside" }],
+                  preparations: [{ kind: "invalid" }],
+                },
         });
         return job;
       };
@@ -729,7 +771,17 @@ for (const invalid of ["payload", "scope"])
       assert.equal(saved.title, "Transactions filed");
       assert(!saved.links.some((l) => l.targetId === "outside"));
       assert.match(saved.body, /omitted/);
-      assert.equal(saved.needsReply, false);
+      assert.equal(saved.needsReply, invalid === "scope");
+      if (invalid === "scope") {
+        assert.deepEqual(saved.questions, message.questions);
+        assert.deepEqual(saved.links, [
+          { kind: "inbox", targetId: report.entryItemId },
+          ...message.links,
+        ]);
+        assert.match(saved.body, /prepared forms were omitted/);
+        assert.match(saved.body, /links were omitted/);
+        assert(saved.body.includes(message.body));
+      }
     } finally {
       await f.close();
     }

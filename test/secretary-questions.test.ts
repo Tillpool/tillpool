@@ -94,3 +94,29 @@ test("malformed optional questions retain valid prepared forms and malformed for
     { ...message, preparations: [preparation], questions },
   );
 });
+
+test("bad references cannot discard valid questions, or relax saved message validation", () => {
+  const tool = { kind: "tool", targetId: "accounts" };
+  const source = { kind: "inbox", targetId: "receipt" };
+  const scope = { inbox: [{ id: "receipt" }], transactions: [] };
+  for (const bad of [
+    null,
+    { kind: ["inbox"], targetId: "receipt" },
+    { kind: "tool", targetId: "unknown" },
+    { kind: "tool", targetId: "https://example.test" },
+    { kind: "transaction", targetId: "receipt" },
+    tool,
+  ]) {
+    const raw = { ...message, questions, links: [tool, bad, source] };
+    const result = readSecretaryMessage(raw, scope);
+    assert.deepEqual(result.message, { ...message, questions, links: [tool, source] });
+    assert.match(result.feedbackWarning!, /links were omitted/);
+  }
+  for (const links of [null, "invalid", [tool, tool, tool, tool]]) {
+    const raw = { ...message, questions, links };
+    assert.throws(() => validateSecretaryMessageDraft(raw));
+    const result = readSecretaryMessage(raw, scope);
+    assert.deepEqual(result.message, { ...message, questions });
+    assert.match(result.feedbackWarning!, /links were omitted/);
+  }
+});

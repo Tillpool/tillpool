@@ -316,7 +316,8 @@ test("historical results do not admit financial actions or record links into a n
     context,
   );
   assert(feedback.feedbackWarning);
-  assert.equal(feedback.message, undefined);
+  assert.deepEqual(feedback.message?.links, []);
+  assert.equal(feedback.message?.body, "Inspect the result");
 });
 
 test("conversation limits reject before omitting the original request or excessive history", () => {

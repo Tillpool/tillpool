@@ -92,8 +92,10 @@ The application saves your exact instructions as a notes-only inbox source befor
 reading it. It uses the existing evidence, duplicate, partial filing, approval and
 continuation checks. **Open transaction list** shows every saved or unfinished
 entry and its questions. A failed preparation retains that source. Use its inbox
-reply/continuation controls to finish entries; starting another independent task
-creates another source. Retrying the same submitted request retains its identity
+reply/continuation controls to finish entries. The final message also keeps
+structured questions for a separate follow-up task. Answering those questions
+does not change the saved list or its filing permissions. Starting another
+independent entry task creates another source. Retrying the same submitted request retains its identity
 and cannot capture or post it twice, even after its report ages out.
 
 Transaction tasks have their own filing grants and cannot combine cleanup/media
@@ -177,9 +179,11 @@ disposition, book and received date in UTC. These details reflect the current
 workspace while preserving the original answer. Unavailable records are labeled
 with their retained IDs instead of opening an unrelated list. Named links still
 open exact voided transactions and archived or trashed inbox sources.
-Malformed optional messages or invalid message links are omitted with a report
-notice and an actual-result fallback; they cannot block an otherwise validated,
-permitted financial plan.
+An invalid, repeated or out-of-scope link is omitted without discarding the
+answer, valid references, questions or prepared forms. A malformed link list or
+one with more than three entries is omitted in full. The report and saved message
+include a notice. If the message itself is invalid, the recorded result still
+appears. Optional feedback cannot block an otherwise validated, permitted plan.
 Transfers, returns, reimbursements, invoice allocations, recurring items, category
 budgets, paychecks, receipt links, transaction corrections and statement matching
 can include structured forms for human review, as described below. Statement-close

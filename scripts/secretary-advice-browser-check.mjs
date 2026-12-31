@@ -9,6 +9,7 @@ import { SQLiteStore } from "../build/src/server/store.js";
 import { SecretaryService } from "../build/src/server/secretary.js";
 import { appServer } from "../build/src/server/http.js";
 import { workspaceData } from "../build/src/shared/workspace.js";
+import { validateSecretaryTaskDecision } from "../build/src/shared/secretary-tasks.js";
 import { defaultSecretarySettings } from "../build/src/shared/secretary.js";
 import { defaultAgentSettings } from "../build/src/shared/analysis.js";
 import { secretaryAdviceFixture } from "../build/test/support/secretary-advice-fixture.js";
@@ -140,11 +141,18 @@ const analysis = {
         needsReply: false,
         links: [
           { kind: "transaction", targetId: "purchase" },
+          { kind: "transaction", targetId: "later" },
           { kind: "tool", targetId: "accounts" },
         ],
       };
     }
-    return { runner: "synthetic", decision: { summary: message.title, actions, message } };
+    return {
+      runner: "synthetic",
+      decision: validateSecretaryTaskDecision(
+        { summary: message.title, actions, message },
+        context,
+      ),
+    };
   },
 };
 const store = new SQLiteStore(join(dir, "ledger.sqlite"));
@@ -322,6 +330,11 @@ try {
       const spending = await run(page);
       await page.goto(messageUrl(spending.messageId));
       const body = page.locator(".secretary-message-body").first();
+      assert.match(await body.innerText(), /links were omitted/);
+      assert.equal(
+        await page.locator('.secretary-message-detail a[href*="record=later"]').count(),
+        0,
+      );
       assert.match(await body.innerText(), /300\.01.*102\.02.*187\.99/);
       assert.match(
         await body.innerText(),

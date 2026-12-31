@@ -2,6 +2,7 @@ import { sourceContainsAmount } from "../shared/agent-evidence.js";
 import { secretaryPreparationContext } from "../shared/secretary-preparations.js";
 import {
   readSecretaryMessage,
+  MAX_SECRETARY_LINKS,
   type SecretaryMessage,
   type SecretaryMessageDraft,
 } from "../shared/secretary-messages.js";
@@ -113,6 +114,11 @@ interface Config {
   session?: { until?: string };
   paused?: boolean;
 }
+// The adapter may already have removed malformed fields before the service checks scope.
+function feedbackWarnings(adapter?: string, service?: string) {
+  return [...new Set([adapter, service].filter(Boolean))].join(" ") || undefined;
+}
+
 export class SecretaryService {
   private db: DatabaseSync;
   private stmtConfig: StatementSync;
@@ -822,6 +828,7 @@ export class SecretaryService {
     report.summary = `${filed} filed · ${pending} remaining. ${result.summary} Open the saved inbox list to inspect each entry and continue unfinished work.`;
     report.message = {
       ...(result.message?.preparations ? { preparations: result.message.preparations } : {}),
+      ...(result.message?.questions ? { questions: result.message.questions } : {}),
       title: ["failed", "interrupted"].includes(result.outcome)
         ? "Transaction list needs attention"
         : pending || !filed
@@ -833,7 +840,7 @@ export class SecretaryService {
         { kind: "inbox" as const, targetId: item.id },
         ...(result.message?.links.filter((l) => !(l.kind === "inbox" && l.targetId === item.id)) ??
           []),
-      ].slice(0, 3),
+      ].slice(0, MAX_SECRETARY_LINKS),
     };
     check(!["failed", "interrupted"].includes(result.outcome), report.summary);
   }
@@ -1023,7 +1030,10 @@ export class SecretaryService {
       report.modelSelection = response.modelSelection;
       report.summary = decision.summary;
       report.message = decision.message;
-      report.feedbackWarning = decision.feedbackWarning;
+      report.feedbackWarning = feedbackWarnings(
+        response.decision.feedbackWarning,
+        decision.feedbackWarning,
+      );
       report.findings = decision.findings;
       if (report.request.taxReview) report.coverage.readings = response.readingCount ?? 0;
       const seen = new Set([
@@ -1881,7 +1891,10 @@ export class SecretaryService {
             transactions: (context.revisionTargets ?? []).map((t) => ({ id: t.id })),
           });
           report.message = feedback.message;
-          report.feedbackWarning = decision.feedbackWarning ?? feedback.feedbackWarning;
+          report.feedbackWarning = feedbackWarnings(
+            decision.feedbackWarning,
+            feedback.feedbackWarning,
+          );
           review = { ...review, candidates: [...review.candidates, ...agent.candidates] };
           review.duplicates = findDocumentDuplicates(state, item, review);
           drafts = secretaryTransactionDrafts(

@@ -45,6 +45,7 @@ const analysis = {
   processInstruction: async (request, context) => {
     calls++;
     assert(context.correspondence);
+    assert.match(request.instructions, /Which bill should we discuss next\?: Electricity/);
     assert.equal(request.allowTrash, false);
     assert.equal(request.allowVoid, false);
     return {
@@ -97,6 +98,21 @@ const analysis = {
           candidates,
           secretary: {
             action: "prepare",
+            message: {
+              title: "Next steps",
+              body: "Which bill should we discuss next?",
+              needsReply: true,
+              questions: [
+                {
+                  id: "bill",
+                  label: "Which bill should we discuss next?",
+                  type: "text",
+                  hint: "",
+                  options: [],
+                },
+              ],
+              links: [],
+            },
             reason: "Prepared the expense and income separately.",
             kind: "expense",
             bookId: item.bookId,
@@ -284,6 +300,9 @@ try {
       const nav = page.getByRole("navigation", { name: "Inbox workspace", exact: true });
       await nav.getByRole("button", { name: /Messages/ }).click();
       await page.getByRole("heading", { name: "Transactions filed", exact: true }).waitFor();
+      await page
+        .getByLabel("Which bill should we discuss next?", { exact: true })
+        .fill("Electricity");
       await page
         .getByLabel("Follow-up instructions", { exact: true })
         .fill("Help me set up a recurring bill.");

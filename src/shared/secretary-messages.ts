@@ -1,4 +1,5 @@
 import {
+  MAX_SECRETARY_LINKS,
   SECRETARY_HELP_TOOLS,
   validateSecretaryMessage,
   validateSecretaryMessageDraft,
@@ -21,6 +22,7 @@ import { check, object } from "./validation.js";
 import { SECRETARY_QUESTIONS_SCHEMA } from "./secretary-questions.js";
 
 export {
+  MAX_SECRETARY_LINKS,
   SECRETARY_HELP_TOOLS,
   validateSecretaryMessage,
   validateSecretaryMessageDraft,
@@ -80,10 +82,26 @@ export function readSecretaryMessage(
   if (value == null) return {};
   try {
     const raw = object(value);
-    const { preparations: _prepared, questions: _questions, ...plain } = raw;
+    const plain = { title: raw.title, body: raw.body, needsReply: raw.needsReply, links: [] };
     const message = validateSecretaryMessageDraft(plain);
-    if (scope) checkMessageLinkScope(message, scope);
     const warnings: string[] = [];
+    // Reuse the strict draft and scope checks. Keep the first valid occurrence of each link.
+    const links = raw.links;
+    if (Array.isArray(links) && links.length <= MAX_SECRETARY_LINKS) {
+      for (const link of links) {
+        try {
+          const next = validateSecretaryMessageDraft({ ...plain, links: [...message.links, link] });
+          if (scope) checkMessageLinkScope(next, scope);
+          message.links = next.links;
+        } catch {
+          // Report all omitted references together, without echoing rejected targets.
+        }
+      }
+    }
+    if (!Array.isArray(links) || message.links.length !== links.length)
+      warnings.push(
+        "Some message links were omitted. Check the available references before relying on this answer.",
+      );
     try {
       check(
         raw.preparations === undefined ||
@@ -126,7 +144,7 @@ export function readSecretaryMessage(
   } catch {
     return {
       feedbackWarning:
-        "The agent's optional message was omitted because its content or links were invalid. The recorded result is shown separately.",
+        "The agent's optional message was omitted because its content was invalid. The recorded result is shown separately.",
     };
   }
 }
@@ -145,7 +163,7 @@ export const SECRETARY_MESSAGE_SCHEMA = {
         needsReply: { type: "boolean" },
         links: {
           type: "array",
-          maxItems: 3,
+          maxItems: MAX_SECRETARY_LINKS,
           items: {
             type: "object",
             additionalProperties: false,

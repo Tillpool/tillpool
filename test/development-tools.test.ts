@@ -63,6 +63,34 @@ test("focused runner excludes unselected failures while a default run propagates
   }
 });
 
+test("Secretary browser scenarios run once in order and reject unknown selections before launch", async () => {
+  const root = await mkdtemp(join(tmpdir(), "tillpool-secretary-runner-"));
+  try {
+    const runner = "secretary-browser-checks.mjs";
+    await writeFile(join(root, runner), await readFile(join("scripts", runner)));
+    for (const name of ["queue", "tasks", "bad-case"])
+      await writeFile(
+        join(root, `secretary-${name}-browser-check.mjs`),
+        `console.log("ran ${name}"); process.exitCode = ${name === "bad-case" ? 1 : 0};`,
+      );
+    const run = (...names: string[]) =>
+      spawnSync(process.execPath, [runner, ...names], { cwd: root, encoding: "utf8" });
+    const focused = run("tasks", "queue", "tasks");
+    assert.equal(focused.status, 0, focused.stderr);
+    assert.deepEqual(focused.stdout.match(/^ran .+$/gm), ["ran tasks", "ran queue"]);
+    const unknown = run("queue", "missing");
+    assert.equal(unknown.status, 1);
+    assert.match(unknown.stderr, /Unknown.*missing/);
+    assert.doesNotMatch(unknown.stdout, /ran /);
+    const all = run();
+    assert.equal(all.status, 1);
+    assert.deepEqual(all.stdout.match(/^ran .+$/gm), ["ran bad-case", "ran queue", "ran tasks"]);
+    assert.match(all.stderr, /Failed checks: secretary-bad-case/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Secretary evaluation builds synthetic prompts offline and bounds explicit case selection", () => {
   const plan = (...args: string[]) =>
     spawnSync(process.execPath, ["scripts/secretary-model-eval.mjs", ...args], {

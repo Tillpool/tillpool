@@ -136,9 +136,12 @@ scenario also exercises a failed debt payment save and retry.
 ### Secretary checks
 
 Run `npm run check:secretary-browsers` to build once and run all the scenarios
-below in sequence. After a fresh build, use `node scripts/secretary-browser-checks.mjs`
-for the suite or substitute the scenario name in
-`node scripts/secretary-<scenario>-browser-check.mjs` for a focused check.
+below in sequence. To build and check selected scenarios, use
+`npm run check:secretary-browsers -- queue tasks scope`. With fresh builds, use
+`node scripts/secretary-browser-checks.mjs queue tasks scope` to skip rebuilding.
+Use the exact scenario names in the table. The runner rejects unknown names
+before launching a browser, runs each selection once in the requested order
+and runs the full suite when no names are given.
 
 The Secretary is available in service and desktop editions. These checks exercise
 the **service** in Chromium and Firefox at 1280 and 320 CSS pixels with disposable

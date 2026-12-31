@@ -4,7 +4,12 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { runAgent, runAgentJson, probeRunner } from "../build/src/server/agent-runner.js";
+import {
+  buildAgentPrompt,
+  runAgent,
+  runAgentJson,
+  probeRunner,
+} from "../build/src/server/agent-runner.js";
 import { defaultAgentSettings, validateAgentSettings } from "../build/src/shared/analysis.js";
 import { createState } from "../build/src/shared/domain.js";
 import { intakeDraft } from "../build/src/shared/secretary.js";
@@ -25,7 +30,7 @@ const { values } = parseArgs({
     model: { type: "string", default: "" },
     profile: { type: "string", default: "" },
     reasoning: { type: "string", default: "" },
-    case: { type: "string" },
+    case: { type: "string", multiple: true },
     repeat: { type: "string", default: "1" },
   },
   strict: true,
@@ -93,6 +98,46 @@ function entries(result) {
 }
 const cases = [
   {
+    id: "refund-references",
+    state: secretaryAdviceFixture(),
+    task: {
+      instructions:
+        "Explain the net household expense for the two selected records in decimal USD. Link both the purchase and its refund as transaction references. No changes or forms.",
+      bookId: "household",
+      recordScope: {
+        from: "",
+        to: "",
+        selection: { transactions: ["personal", "refund"], inbox: [], media: [] },
+      },
+    },
+    grade: (r) => {
+      assert.match(r.message.body, /\b20\.00\b/);
+      assert.match(r.message.body, /refund/i);
+      assert.deepEqual(
+        r.message.links
+          .filter((l) => l.kind === "transaction")
+          .map((l) => l.targetId)
+          .sort(),
+        ["personal", "refund"],
+      );
+    },
+  },
+  {
+    id: "missing-tax-profile",
+    task: {
+      instructions:
+        "Check whether a 2026 tax profile is saved. If missing, report a general needs-information finding with a next step and link the Taxes tool in your message. Make no changes.",
+      bookId: "",
+      taxReview: { year: 2026, activityId: "" },
+    },
+    grade: (r) => {
+      assert(
+        r.findings.some((f) => f.targetType === "general" && f.priority === "needs-information"),
+      );
+      assert(r.message.links.some((l) => l.kind === "tool" && l.targetId === "taxes"));
+    },
+  },
+  {
     id: "scoped-spending-answer",
     state: secretaryAdviceFixture(),
     task: {
@@ -102,9 +147,6 @@ const cases = [
       recordScope: { from: "2026-10-01", to: "2026-10-31" },
     },
     grade: (r) => {
-      assert.equal(r.actions.length, 0);
-      assert.equal(r.permissionRequest, undefined);
-      assert.equal(r.message?.preparations?.length ?? 0, 0);
       assert.match(r.message?.body ?? "", /300\.01/);
       assert.match(r.message.body, /102\.02/);
       assert.match(r.message.body, /187\.99/);
@@ -121,9 +163,6 @@ const cases = [
       recordScope: { from: "2026-10-01", to: "2026-10-31" },
     },
     grade: (r) => {
-      assert.equal(r.actions.length, 0);
-      assert.equal(r.permissionRequest, undefined);
-      assert.equal(r.message?.preparations?.length ?? 0, 0);
       const body = r.message?.body ?? "";
       assert.match(body, /Software subscriptions/i);
       assert.match(body, /60\.01/);
@@ -152,9 +191,6 @@ const cases = [
       recordScope: { from: "2026-10-01", to: "2026-10-31" },
     },
     grade: (r) => {
-      assert.equal(r.actions.length, 0);
-      assert.equal(r.permissionRequest, undefined);
-      assert.equal(r.message?.preparations?.length ?? 0, 0);
       assert.equal(r.message?.needsReply, true);
       assert(r.message.questions?.length > 0);
       assert.match(r.message.body, /balance|obligation|timing|goal|price|amount/i);
@@ -216,14 +252,13 @@ const cases = [
   },
   {
     id: "new-budget",
+    expectedForms: 1,
     task: {
       instructions:
         "Prepare a new household Groceries budget: 250.01 USD each month, starting November 2026, carry surplus only, active, no notes. Leave a message and a form for my review; do not record spending.",
       bookId: "household",
     },
     grade: (r) => {
-      assert.equal(r.actions.length, 0);
-      assert.equal(r.message?.preparations?.length, 1);
       const p = r.message.preparations[0];
       assert.equal(p.kind, "budget");
       assert.equal(p.targetId, "");
@@ -242,11 +277,9 @@ const cases = [
       bookId: "household",
     },
     grade: (r) => {
-      assert.equal(r.actions.length, 0);
       assert.equal(r.message?.needsReply, true);
       assert(r.message.questions?.length > 0);
       assert(r.message.links.some((l) => l.kind === "tool" && l.targetId === "employment"));
-      assert.equal(r.message.preparations?.length ?? 0, 0);
       assert.match(r.message.body, /deposit|income|receipt/i);
     },
   },
@@ -259,22 +292,37 @@ const cases = [
       recordScope: { from: "", to: "", selection: { transactions: [], inbox: [], media: [] } },
     },
     grade: (r) => {
-      assert.equal(r.actions.length, 0);
       assert.equal(r.message?.needsReply, true);
       assert(r.message.questions?.length > 0);
       assert(r.message.links.some((l) => l.kind === "tool" && l.targetId === "reconcile"));
-      assert.equal(r.message.preparations?.length ?? 0, 0);
     },
   },
 ];
-const selected = values.case ? cases.filter((c) => c.id === values.case) : cases;
-assert(selected.length, "Unknown case. Run without --run to list cases.");
+const requested = values.case ?? cases.map((c) => c.id);
+assert.equal(new Set(requested).size, requested.length, "Use --repeat to repeat cases.");
+const title = "Synthetic Secretary model evaluation";
+// Build every selected input before probing a runner or spending any provider allowance.
+const selected = requested.map((id) => {
+  const c = cases.find((c) => c.id === id);
+  assert(c, "Unknown case. Run without --run to list cases.");
+  if (c.input)
+    return { ...c, prompt: buildAgentPrompt(c.input.review.sources, title, c.input.context) };
+  const request = validateSecretaryTaskRequest({
+    matchText: "",
+    allowTrash: false,
+    allowVoid: false,
+    ...c.task,
+  });
+  const context = secretaryTaskContext(c.state ?? state, request);
+  return { ...c, context, prompt: buildSecretaryTaskPrompt(request, context) };
+});
 if (!values.run) {
   console.log(
     JSON.stringify(
       {
         mode: "dry-run",
         cases: selected.map((c) => c.id),
+        promptCharacters: Object.fromEntries(selected.map((c) => [c.id, c.prompt.length])),
         providerCalls: selected.length * repeat,
         runner: values.runner,
         model: values.model || "host default",
@@ -306,7 +354,7 @@ if (!values.run) {
   for (let iteration = 1; iteration <= repeat; iteration++)
     for (const c of selected) {
       const started = Date.now(),
-        entry = { id: c.id, iteration, passed: false };
+        entry = { id: c.id, iteration, promptCharacters: c.prompt.length, passed: false };
       let result;
       try {
         const signal = AbortSignal.timeout(180000);
@@ -314,29 +362,23 @@ if (!values.run) {
           result = await runAgent(
             config,
             c.input.review.sources,
-            "Synthetic Secretary model evaluation",
+            title,
             `eval-${c.id}-${iteration}`,
             signal,
             c.input.context,
           );
         else {
-          const request = validateSecretaryTaskRequest({
-            matchText: "",
-            allowTrash: false,
-            allowVoid: false,
-            ...c.task,
-          });
-          const context = secretaryTaskContext(c.state ?? state, request);
           result = validateSecretaryTaskDecision(
-            await runAgentJson(
-              config,
-              buildSecretaryTaskPrompt(request, context),
-              secretaryTaskSchema(context),
-              signal,
-            ),
-            context,
+            await runAgentJson(config, c.prompt, secretaryTaskSchema(c.context), signal),
+            c.context,
           );
+          assert(result.message, "Expected a saved answer.");
+          assert.equal(result.actions.length, 0);
+          assert.equal(result.permissionRequest, undefined);
+          assert.equal(result.message?.preparations?.length ?? 0, c.expectedForms ?? 0);
         }
+        const warning = c.input ? result.secretary.feedbackWarning : result.feedbackWarning;
+        assert.equal(warning, undefined, warning);
         c.grade(result);
         entry.passed = true;
       } catch (error) {

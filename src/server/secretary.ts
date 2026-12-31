@@ -37,6 +37,8 @@ import {
 import {
   actionKey,
   actionPermission,
+  needsPermissionFollowUp,
+  permissionLabels,
   taskPermissions,
   withTaskPermissions,
   validatePermissionApproval,
@@ -927,7 +929,7 @@ export class SecretaryService {
           report.outcome !== "completed" ||
           report.actions.some((a) => a.result !== "applied") ||
           report.previousActions?.some((a) => a.result === "applying") === true ||
-          !!report.permissions?.followUp ||
+          needsPermissionFollowUp(report.permissions) ||
           !!report.findings?.some((f) => f.priority !== "observation");
         await this.leaveMessage(
           w.slotId,
@@ -1122,10 +1124,13 @@ export class SecretaryService {
         };
         break;
       }
+      const missing = followUp.permissions.filter((p) => !permissions.includes(p));
       audit.followUp = {
         ...followUp,
-        status: "approved",
-        detail: "Additional access was approved for a follow-up within the original scope.",
+        status: missing.length ? "partial" : "approved",
+        detail: missing.length
+          ? `Only part of the requested access was granted. Still unavailable: ${missing.map((p) => permissionLabels[p]).join(", ")}.`
+          : "Additional access was approved for a follow-up within the original scope.",
       };
       this.saveInstructionReport(w.slotId, report);
       const current = await this.workspace();

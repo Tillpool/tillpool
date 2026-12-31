@@ -62,3 +62,39 @@ test("focused runner excludes unselected failures while a default run propagates
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Secretary evaluation builds synthetic prompts offline and bounds explicit case selection", () => {
+  const plan = (...args: string[]) =>
+    spawnSync(process.execPath, ["scripts/secretary-model-eval.mjs", ...args], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: "" },
+    });
+  const all = plan();
+  assert.equal(all.status, 0, all.stderr);
+  const report = JSON.parse(all.stdout);
+  assert.equal(report.mode, "dry-run");
+  assert.equal(report.providerCalls, report.cases.length);
+  assert(report.cases.includes("grouped-order-tax"));
+  assert(report.cases.includes("missing-tax-profile"));
+  assert(report.cases.every((id: string) => report.promptCharacters[id] > 0));
+  const pair = plan(
+    "--case",
+    "missing-tax-profile",
+    "--case",
+    "refund-references",
+    "--repeat",
+    "2",
+  );
+  assert.equal(pair.status, 0, pair.stderr);
+  const selected = JSON.parse(pair.stdout);
+  assert.deepEqual(selected.cases, ["missing-tax-profile", "refund-references"]);
+  assert.deepEqual(Object.keys(selected.promptCharacters), selected.cases);
+  assert.equal(selected.providerCalls, 4);
+  for (const args of [
+    ["--case", ""],
+    ["--case", "new-budget", "--case", "unknown"],
+    ["--case", "new-budget", "--case", "new-budget"],
+    ["--repeat", "4"],
+  ])
+    assert.equal(plan(...args).status, 1);
+});

@@ -23,9 +23,11 @@ const classificationProperties = {
 };
 const templateProperties = {
   ...classificationProperties,
-  anchors: { type: "array", items: stringSchema },
+  anchors: { type: "array", minItems: 2, maxItems: 8, items: stringSchema },
   selectors: {
     type: "array",
+    minItems: 3,
+    maxItems: 3,
     items: {
       type: "object",
       additionalProperties: false,
@@ -45,7 +47,9 @@ const templateEntrySchema = {
   required: Object.keys(templateProperties),
   properties: templateProperties,
 };
-const candidateIndexSchema = { anyOf: [{ type: "integer" }, { type: "null" }] };
+const candidateIndexSchema = {
+  anyOf: [{ type: "integer", minimum: 0, maximum: 199 }, { type: "null" }],
+};
 const transactionProperties = {
   draftId: stringSchema,
   questions: { type: "array", maxItems: 5, items: stringSchema },
@@ -63,7 +67,7 @@ const templateSchemaProperties = {
   id: stringSchema,
   name: stringSchema,
   enabled: { type: "boolean" },
-  additionalEntries: { type: "array", items: templateEntrySchema },
+  additionalEntries: { type: "array", maxItems: 19, items: templateEntrySchema },
 };
 const secretaryProperties = {
   message: SECRETARY_MESSAGE_SCHEMA,
@@ -72,6 +76,7 @@ const secretaryProperties = {
   ...classificationProperties,
   transactions: {
     type: "array",
+    maxItems: 20,
     items: {
       type: "object",
       additionalProperties: false,
@@ -96,6 +101,8 @@ const secretarySchema = {
   required: [...AGENT_RESPONSE_SCHEMA.required, "secretary"],
   properties: {
     ...AGENT_RESPONSE_SCHEMA.properties,
+    questions: { ...AGENT_RESPONSE_SCHEMA.properties.questions, maxItems: 10 },
+    candidates: { ...AGENT_RESPONSE_SCHEMA.properties.candidates, maxItems: 200 },
     secretary: {
       type: "object",
       additionalProperties: false,

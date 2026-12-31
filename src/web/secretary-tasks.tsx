@@ -36,6 +36,7 @@ import { SecretaryFeedback } from "./secretary-controls.js";
 
 import {
   SECRETARY_PERMISSIONS,
+  needsPermissionFollowUp,
   permissionLabels,
   taskPermissions,
   withTaskPermissions,
@@ -60,12 +61,6 @@ export interface PreparedSecretaryFollowUp {
 }
 const emptyReports: SecretaryTaskReport[] = [];
 export type SecretaryView = "inbox" | "task" | "reports";
-function needsPermissions(report: SecretaryTaskReport) {
-  return (
-    !!report.permissions?.followUp &&
-    ["requested", "denied", "limit"].includes(report.permissions.followUp.status)
-  );
-}
 function reportMessage(
   report: SecretaryTaskReport,
   messagesById: ReadonlyMap<string, SecretaryMessage>,
@@ -106,7 +101,7 @@ function needsAttention(
     report.actions.some((action) => ["blocked", "proposed", "applying"].includes(action.result)) ||
     report.previousActions?.some((action) => action.result === "applying") ||
     report.findings?.some((finding) => finding.priority !== "observation") ||
-    needsPermissions(report) ||
+    needsPermissionFollowUp(report.permissions) ||
     pendingPreparedForms(report, state, messagesById)
   );
 }
@@ -124,7 +119,7 @@ function outcomeLabel(
     report.actions.some((a) => a.result === "blocked" || a.result === "applying") ||
     report.previousActions?.some((a) => a.result === "applying") ||
     report.findings?.some((finding) => finding.priority !== "observation") ||
-    needsPermissions(report)
+    needsPermissionFollowUp(report.permissions)
   )
     return "Needs review";
   return pendingPreparedForms(report, state, messagesById)
@@ -1148,47 +1143,48 @@ export function SecretaryTasks({
                         .join(" · ")}
                     </p>
                     {r.permissions.followUp.detail && <p>{r.permissions.followUp.detail}</p>}
-                    {r.outcome !== "running" &&
-                      ["requested", "denied", "limit"].includes(r.permissions.followUp.status) && (
-                        <button
-                          className="secondary"
-                          disabled={busy || running || generating}
-                          onClick={() => {
-                            clearFeedback();
-                            setRequest(
-                              withTaskPermissions(
-                                {
-                                  ...r.request,
-                                  previewRevision: undefined,
-                                  permissionMode: "manual",
-                                  followUpOf: r.id,
-                                },
-                                [
-                                  ...new Set([
-                                    ...(r.permissions?.grants ?? taskPermissions(r.request)),
-                                    ...r.permissions!.followUp!.permissions,
-                                  ]),
-                                ],
-                              ),
-                            );
-                            setChoice("manual");
-                            setSuggestion(
-                              "Review the requested permissions before starting the follow-up.",
-                            );
-                            onView("task");
-                            requestAnimationFrame(() => {
-                              composer.current?.scrollIntoView({ block: "start" });
-                              composer.current
-                                ?.querySelector<HTMLInputElement>(
-                                  ".secretary-permission-modes input:checked",
-                                )
-                                ?.focus({ preventScroll: true });
-                            });
-                          }}
-                        >
-                          Review follow-up permissions
-                        </button>
-                      )}
+                    {r.outcome !== "running" && needsPermissionFollowUp(r.permissions) && (
+                      <button
+                        className="secondary"
+                        disabled={busy || running || generating}
+                        onClick={() => {
+                          clearFeedback();
+                          setRequest(
+                            withTaskPermissions(
+                              {
+                                ...r.request,
+                                previewRevision: undefined,
+                                permissionMode: "manual",
+                                followUpOf: r.id,
+                              },
+                              [
+                                ...new Set([
+                                  ...(r.permissions?.grants ?? taskPermissions(r.request)),
+                                  ...r.permissions!.followUp!.permissions.filter(
+                                    (p) => p !== "delete-media" || r.request.allowMediaDelete,
+                                  ),
+                                ]),
+                              ],
+                            ),
+                          );
+                          setChoice("manual");
+                          setSuggestion(
+                            "Review the requested permissions before starting the follow-up.",
+                          );
+                          onView("task");
+                          requestAnimationFrame(() => {
+                            composer.current?.scrollIntoView({ block: "start" });
+                            composer.current
+                              ?.querySelector<HTMLInputElement>(
+                                ".secretary-permission-modes input:checked",
+                              )
+                              ?.focus({ preventScroll: true });
+                          });
+                        }}
+                      >
+                        Review follow-up permissions
+                      </button>
+                    )}
                   </div>
                 )}
                 <ol>

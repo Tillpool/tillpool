@@ -95,8 +95,9 @@ entry and its questions. A failed preparation retains that source. Use its inbox
 reply/continuation controls to finish entries. The final message also keeps
 structured questions for a separate follow-up task. Answering those questions
 does not change the saved list or its filing permissions. Starting another
-independent entry task creates another source. Retrying the same submitted request retains its identity
-and cannot capture or post it twice, even after its report ages out.
+independent entry task creates another source. Retrying the same submitted
+request retains its identity and cannot capture or post it twice, even after its
+report ages out.
 
 Transaction tasks have their own filing grants and cannot combine cleanup/media
 permissions or an all-books scope. They run immediately when the hosted Secretary
@@ -575,6 +576,11 @@ data in their Secretary instructions. Void their linked test transactions and mo
 those inbox items to Trash. Keep real purchases and medical tests.” Example buttons
 fill text without granting permissions.
 
+Permission generation sees the instructions, book, text filter, date limits
+and counts for any explicit selection. It receives no list of selected IDs or
+record contents. The independent reviewer also receives the admitted context
+and the proposed actions. The service enforces the actual record limits.
+
 Auto-approve has a separate, initially unchecked **Include permanent file deletion
 when explicitly requested** ceiling. Neither permission generation nor an approval
 agent can enable permanent deletion without this user choice. Generic cleanup is
@@ -591,7 +597,12 @@ latest status and evidence, including notes the task itself moved to Trash. The
 context limit also includes continuation history; if it is exceeded after partial
 work, the report retains completed actions and explains that continuation stopped.
 An unchanged action/target is not retried automatically. Denied access or a request with no new
-permission stops continuation. Each grant expires with the task.
+permission stops continuation. Each grant expires with the task. An approved
+follow-up alone does not mark a completed task as needing your reply. Unresolved
+requests, declined actions and outstanding questions still need review.
+A partial approval lets work continue with just the granted permissions. The
+report lists the missing permissions. A follow-up never preselects permanent
+deletion if it was disabled in the original task.
 
 In manual mode, requests remain in the report. **Review follow-up permissions**
 fills a linked task for user review and a separate start action. The server checks
@@ -1083,11 +1094,18 @@ there is no converter or implicit expansion of existing income permissions.
 
 ## Repeatable model evaluations
 
-After building, `node scripts/secretary-model-eval.mjs` lists nine synthetic cases
-and the maximum provider calls without running inference. Add `--run` to use the
-existing restricted host adapter; `--case grouped-order-tax` selects one case and
-`--repeat 2` repeats each selected case (maximum three). Optional `--runner codex`
-or `--runner opencode`, `--model`, `--profile` and `--reasoning` use explicit runner
+After building, `node scripts/secretary-model-eval.mjs` constructs the synthetic
+prompts and reports their character counts and the maximum number of provider
+calls. This default check runs offline. Add `--run` to use the existing restricted
+host adapter. Choose one or more cases with `--case` and use `--repeat 2` to
+repeat each selected case (maximum three). Empty, duplicate and unknown case
+names fail before the runner starts.
+
+```sh
+node scripts/secretary-model-eval.mjs --case refund-references --case missing-tax-profile
+```
+
+Optional `--runner codex` or `--runner opencode`, `--model`, `--profile` and `--reasoning` use explicit runner
 settings. Omitted model settings use the host defaults; the report does not claim
 a resolved model identity in that case. No household store or private app settings
 are opened or changed. Calls require the host runner's existing authentication
@@ -1098,8 +1116,10 @@ tax facts, separate income receipts, a complete monthly budget, payroll question
 guidance with an empty record selection, exact scoped spending/category totals and
 missing affordability facts. Use `--case scoped-spending-answer`,
 `--case category-spending-answer` or `--case spending-decision-missing-facts` for
-the advice cases. Deterministic assertions verify source-validated results and
-accepted forms/messages rather than exact wording.
+the advice cases. The two cases above check links to a selected expense and
+refund, and a read-only review with no saved tax profile. The checks reject
+unexpected actions, permission requests, form counts and omitted feedback.
+They check amounts, references and required details without requiring exact wording.
 Results, failures, runner version and durations are retained in a private temporary
 directory. The command exits unsuccessfully if any case fails; a single run is a
 regression sample, not a broad accuracy estimate or independent approval audit.

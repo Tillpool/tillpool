@@ -147,7 +147,7 @@ bank payments or real providers. Keep screenshots and logs private.
 
 | Scenario | Service coverage |
 | --- | --- |
-| `advice` | Question examples, clearing grants, exact ledger and fee context, retry, answer links, clarification drafts, long messages and omitted-form warnings |
+| `advice` | Question examples, clearing grants, exact ledger and fee context, retry, valid answer links beside rejected references, clarification drafts, long messages and omitted-form warnings |
 | `budgets` | New and existing plans, edited targets, failed and lost saves, reload, stale alternatives, navigation and example instructions |
 | `conversations` | Original request across replies, fresh permissions, edited saves, retry without duplicates, history, latest reply and results after a void or schedule edit |
 | `drafts` | Task and reply restoration, multi-tab conflicts, quota and transaction failures, submission identity after reload, discard, attention and workspace isolation |
@@ -156,9 +156,9 @@ bank payments or real providers. Keep screenshots and logs private.
 | `preparations` | Transfer and recurring forms, exact links, done messages, history, explicit saves, retry, duplicate prevention and unavailable targets |
 | `queue` | Busy queue, retry, pause and resume, monthly restoration, month-end clamping, one run per local day, cancellation, one-time dates and results |
 | `references` | Keyboard and history navigation to transactions, inbox items and tools, full mixed-book amounts, voided, archived and unavailable sources, literal titles and messages without links |
-| `scope` | Inclusive dates, exact record selection and inspection, empty previews, concurrent edits, restoration, lost responses and follow-up permissions |
+| `scope` | Inclusive dates, exact record selection and inspection, empty previews, concurrent edits, restoration, lost responses and follow-up permissions with permanent deletion left unchecked |
 | `settlements` | Repayment proposals, edited saves, lost responses, stale forms, voided results, invoice allocation, navigation and missing targets |
-| `tasks` | Standalone expense and income tasks, grants, submission retry, persistent messages, follow-ups, manual tools, status failures and reopening |
+| `tasks` | Standalone expense and income tasks, grants, submission retry, persistent messages, structured answers in follow-ups, manual tools, status failures and reopening |
 | `work` | Grouped conversations, history search, pending forms, status batches, partial retry, separate answers, restored drafts and follow-up without execution |
 
 In **browser-only** mode the same scenarios exercise legacy links using portable

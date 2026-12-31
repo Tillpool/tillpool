@@ -212,7 +212,10 @@ export function secretaryNotesNeedReview(item: IntakeItem): boolean {
 }
 export function validateSecretaryDecision(value: unknown): SecretaryDecision {
   const v = object(value);
-  check(["prepare", "skip", "trash"].includes(String(v.action)), "Invalid Secretary action.");
+  check(
+    v.action === "prepare" || v.action === "skip" || v.action === "trash",
+    "Invalid Secretary action.",
+  );
   check(v.kind === "expense" || v.kind === "income", "Invalid Secretary entry type.");
   check(
     Array.isArray(v.transactions) && v.transactions.length <= 20,
@@ -254,7 +257,7 @@ export function validateSecretaryDecision(value: unknown): SecretaryDecision {
     "Skip and trash decisions cannot contain transaction drafts.",
   );
   return {
-    action: v.action as SecretaryDecision["action"],
+    action: v.action,
     ...readSecretaryMessage(v.message),
     reason: text(v.reason, "Secretary explanation", 1500),
     kind: v.kind,

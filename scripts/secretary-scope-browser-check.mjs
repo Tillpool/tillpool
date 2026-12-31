@@ -47,6 +47,10 @@ const analysis = {
       decision: {
         summary: "Reviewed exactly the selected November purchase.",
         actions: [],
+        permissionRequest: {
+          permissions: ["process-media", "delete-media"],
+          reason: "Synthetic request for additional media access.",
+        },
         message: {
           title: "Selected November purchase reviewed",
           body: "One selected payment and its source were reviewed. No changes were made.",
@@ -352,6 +356,21 @@ try {
         .waitFor();
       await page.goForward();
       await page.getByLabel("Task instructions", { exact: true }).waitFor();
+      await page.getByRole("button", { name: /Task reports \(/ }).click();
+      const details = page.locator("details[data-task-report]").first();
+      if ((await details.getAttribute("open")) === null)
+        await details.locator(":scope > summary").click();
+      await details.getByRole("button", { name: "Review follow-up permissions" }).click();
+      await draftReady(page);
+      assert(await page.getByRole("checkbox", { name: "Optimize files and run OCR" }).isChecked());
+      assert.equal(
+        await page
+          .getByRole("checkbox", { name: "Permanently delete eligible originals" })
+          .isChecked(),
+        false,
+      );
+      await shot(page, `${engine}-service-follow-up-permissions`);
+      assert.equal(calls, 1);
       assert.equal(finances((await store.load()).state), financial);
       assert.deepEqual(errors, []);
       const state = (await store.load()).state;

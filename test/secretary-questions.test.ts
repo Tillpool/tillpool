@@ -46,6 +46,7 @@ test("structured questions keep bounded, distinct facts and preserve exact parti
     [...questions, questions[0]],
     [{ ...questions[0], options: ["Guess"] }],
     [{ ...questions[0], type: "execute" }],
+    [{ ...questions[0], type: ["date"] }],
     [{ ...questions[2], options: ["Bank", "Bank"] }],
     [{ ...questions[2], options: ["Bank"] }],
     [{ ...questions[0], permission: true }],

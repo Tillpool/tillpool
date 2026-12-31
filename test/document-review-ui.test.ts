@@ -3083,6 +3083,23 @@ test("oversized conversations block follow-up submission and offer a fresh task 
   assert.equal(h.submissions[0]!.request.allowVoid, false);
 });
 
+test("a partial approval cannot preselect permanent deletion outside the original ceiling", async (t) => {
+  const parent = taskReport("partial");
+  parent.request = { ...parent.request, permissionMode: "auto", allowMediaDelete: false };
+  parent.permissions = {
+    grants: ["void"],
+    reviews: [],
+    rounds: 2,
+    followUp: { status: "partial", reason: "Synthetic", permissions: ["void", "delete-media"] },
+  };
+  const h = await secretaryTasks(t, [parent]);
+  button(h.r, "Review follow-up permissions").props.onClick();
+  h.r.refresh();
+  await one(h.r.tree, (e) => e.type === "form").props.onSubmit({ preventDefault() {} });
+  assert.equal(h.submissions[0]!.request.allowVoid, true);
+  assert.equal(h.submissions[0]!.request.allowMediaDelete, false);
+});
+
 test("Secretary follow-up keeps its grants and scope while independent reuse clears every permission", async (t) => {
   const parent = taskReport("parent");
   parent.request = {

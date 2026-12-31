@@ -512,6 +512,13 @@ test("Secretary prompt distinguishes bounded household note decisions from untru
     people: [],
     prefill: intakeDraft(value, state),
   });
+  const schema = JSON.parse(prompt.split("matching this schema: ")[1]!.split("\n")[0]!);
+  assert.equal(schema.properties.candidates.maxItems, 200);
+  assert.equal(schema.properties.questions.maxItems, 10);
+  const fields = schema.properties.secretary.properties;
+  assert.equal(fields.transactions.maxItems, 20);
+  assert.equal(fields.transactions.items.properties.amountCandidate.anyOf[0].maximum, 199);
+  assert.equal(fields.template.anyOf[1].properties.additionalEntries.maxItems, 19);
   assert.match(prompt, /CONTEXT\.prefill\.originalNotes/);
   assert.match(prompt, /Trash retains originals and is reversible/);
   assert.match(
@@ -1761,6 +1768,10 @@ test("Secretary decisions require transaction arrays and retain empty non-prepar
     category: "",
   };
   assert.throws(() => validateSecretaryDecision(decision), /transactions/);
+  assert.throws(
+    () => validateSecretaryDecision({ ...decision, action: ["trash"], transactions: [] }),
+    /Invalid Secretary action/,
+  );
   assert.deepEqual(validateSecretaryDecision({ ...decision, transactions: [] }).transactions, []);
   assert.equal(
     validateSecretaryDecision({ ...decision, action: "trash", transactions: [] }).template,

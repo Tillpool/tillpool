@@ -17,7 +17,7 @@ export function validateSecretaryQuestions(value: unknown): SecretaryQuestion[] 
       "Use a question ID that is not a reserved object field.",
     );
     check(
-      ["text", "date", "amount", "choice"].includes(String(v.type)),
+      typeof v.type === "string" && ["text", "date", "amount", "choice"].includes(v.type),
       "Choose a supported question type.",
     );
     check(Array.isArray(v.options) && v.options.length <= 6, "Use at most six answer choices.");
@@ -50,11 +50,11 @@ export const SECRETARY_QUESTIONS_SCHEMA = {
     additionalProperties: false,
     required: ["id", "label", "type", "hint", "options"],
     properties: {
-      id: { type: "string" },
-      label: { type: "string" },
-      hint: { type: "string" },
+      id: { type: "string", maxLength: 100 },
+      label: { type: "string", maxLength: 180 },
+      hint: { type: "string", maxLength: 300 },
       type: { type: "string", enum: ["text", "date", "amount", "choice"] },
-      options: { type: "array", maxItems: 6, items: { type: "string" } },
+      options: { type: "array", maxItems: 6, items: { type: "string", maxLength: 120 } },
     },
   },
 };

@@ -313,6 +313,10 @@ try {
         .getByText("Task submitted. Follow its progress in Task reports.", { exact: true })
         .waitFor();
       await page
+        .locator(`details[data-task-report="${report.id}"][open] > summary:focus`)
+        .waitFor();
+      await openComposer(page);
+      await page
         .getByText("This task was submitted. Edit the instructions to start different work.", {
           exact: true,
         })

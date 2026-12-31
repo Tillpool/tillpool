@@ -4,8 +4,8 @@ import { validateSecretaryTaskRequest, type SecretaryTaskRequest } from "./secre
 import { check, id, integer, object, text, timestamp, validDate } from "./validation.js";
 
 export type SecretaryTaskTiming =
-  | { kind: "available" }
-  | { kind: "once"; at: string }
+  | { kind: "available"; timeZone?: string }
+  | { kind: "once"; at: string; timeZone?: string }
   | {
       kind: "repeat";
       frequency: "daily" | "weekly" | "monthly";
@@ -34,23 +34,38 @@ export interface SecretaryQueuedTask {
     feedbackError?: string;
   };
 }
-export function validateSecretaryTaskTiming(value: unknown): SecretaryTaskTiming {
-  const v = object(value);
-  if (v.kind === "available") return { kind: "available" };
-  if (v.kind === "once") return { kind: "once", at: timestamp(v.at) };
-  check(v.kind === "repeat", "Choose when to run this review.");
-  check(["daily", "weekly", "monthly"].includes(String(v.frequency)), "Choose a review frequency.");
-  const time = text(v.time, "Review time", 5),
-    timeZone = text(v.timeZone, "Review time zone", 100);
-  check(/^([01]\d|2[0-3]):[0-5]\d$/.test(time), "Use a valid review time.");
+export function oneTimeReviewRunning(job: SecretaryQueuedTask) {
+  return job.timing.kind !== "repeat" && job.lastRun?.outcome === "running";
+}
+function reviewTimeZone(value: unknown) {
+  const timeZone = text(value, "Review time zone", 100);
   try {
     new Intl.DateTimeFormat("en", { timeZone }).format();
   } catch {
     check(false, "Choose a valid IANA time zone.");
   }
+  return timeZone;
+}
+export function validateSecretaryTaskTiming(value: unknown): SecretaryTaskTiming {
+  const v = object(value);
+  if (v.kind === "available" || v.kind === "once") {
+    // Preserve the exact submission of older clients for idempotent retries.
+    const zone = v.timeZone === undefined ? {} : { timeZone: reviewTimeZone(v.timeZone) };
+    return v.kind === "once"
+      ? { kind: "once", at: timestamp(v.at), ...zone }
+      : { kind: "available", ...zone };
+  }
+  check(v.kind === "repeat", "Choose when to run this review.");
+  check(
+    v.frequency === "daily" || v.frequency === "weekly" || v.frequency === "monthly",
+    "Choose a review frequency.",
+  );
+  const time = text(v.time, "Review time", 5),
+    timeZone = reviewTimeZone(v.timeZone);
+  check(/^([01]\d|2[0-3]):[0-5]\d$/.test(time), "Use a valid review time.");
   return {
     kind: "repeat",
-    frequency: v.frequency as "daily" | "weekly" | "monthly",
+    frequency: v.frequency,
     startDate: validDate(v.startDate),
     time,
     timeZone,

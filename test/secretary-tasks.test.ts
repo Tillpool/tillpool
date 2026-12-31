@@ -1165,7 +1165,7 @@ test("scope previews reject changed records but accepted-request retries retain 
   }
 });
 
-test("permission follow-ups cannot broaden the original date or explicit-ID filters", async () => {
+test("permission follow-ups retain the conversation, date and explicit-ID filters", async () => {
   const f = await fixture(async () => ({
     summary: "Void needs approval",
     actions: [],
@@ -1188,6 +1188,16 @@ test("permission follow-ups cannot broaden the original date or explicit-ID filt
     await f.service.instruct(scoped);
     const report = await f.wait();
     assert.equal(report.outcome, "completed", report.summary);
+    assert(report.messageId);
+    await assert.rejects(
+      f.service.instruct({
+        ...scoped,
+        allowVoid: true,
+        followUpOf: report.id,
+        replyTo: report.messageId,
+      }),
+      /retain the original instructions and scope/,
+    );
     await assert.rejects(
       f.service.instruct({
         ...scoped,

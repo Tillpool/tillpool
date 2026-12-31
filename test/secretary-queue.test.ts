@@ -101,6 +101,8 @@ test("queue admission rejects durable financial grants, unsupported work and inv
     );
   for (const timing of [
     { ...repeat, timeZone: "not/a-zone" },
+    { kind: "available", timeZone: "not/a-zone" },
+    { ...repeat, frequency: ["monthly"], day: 1 },
     { ...repeat, time: "24:00" },
     { ...repeat, frequency: "weekly", day: 7 },
     { ...repeat, frequency: "monthly", day: 0 },
@@ -232,6 +234,7 @@ test("queued work persists while busy, deduplicates lost responses and starts on
     assert.equal(f.calls, 1);
     assert.deepEqual(f.contexts[0]!.scheduledReview, {
       asOf: "2026-11-03T15:00:00.000Z",
+      localDate: "2026-11-03",
       timeZone: "UTC",
       occurrence: "once",
     });
@@ -378,6 +381,141 @@ test("restart consumes an interrupted occurrence without replay and preflight fa
     assert.match(failed.lastRun!.summary, /Too many records/);
     assert(failed.lastRun!.messageId);
     assert.equal(f.calls, 0);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a one-time review can only be paused or cancelled before admission", async () => {
+  const f = await fixture();
+  let finish!: () => void;
+  f.setGate(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  let work: Promise<void> | undefined;
+  try {
+    await f.service.enqueue({ id: "once", request, timing: { kind: "available" } });
+    work = f.service.tick();
+    for (let n = 0; n < 100 && !f.calls; n++) await new Promise((r) => setImmediate(r));
+    const running = (await f.service.status()).queuedTasks![0]!;
+    assert.equal(running.lastRun?.outcome, "running");
+    for (const action of ["pause", "cancel"])
+      await assert.rejects(
+        f.service.changeQueuedTask({ id: running.id, revision: running.revision, action }),
+        /already started/,
+      );
+    finish();
+    await work;
+    assert.equal((await f.service.status()).queuedTasks![0]!.state, "completed");
+    assert.equal(f.calls, 1);
+  } finally {
+    finish();
+    await work;
+    await f.close();
+  }
+});
+
+test("restart recovers an already saved review result only for its exact run", async () => {
+  const f = await fixture();
+  try {
+    await f.service.enqueue({ id: "review", request, timing: { kind: "available" } });
+    await f.service.tick();
+    const finished = (await f.service.status()).queuedTasks![0]!;
+    const workspace = (await f.store.load())!.slotId;
+    assert(finished.lastRun?.messageId);
+    for (const scenario of ["saved", "stranded", "mismatched"]) {
+      await f.service.close();
+      const db = new DatabaseSync(join(f.dir, "secretary.sqlite"));
+      try {
+        const { id, occurrence, startedAt, reportId } = finished.lastRun;
+        const stale = {
+          ...finished,
+          state: "paused",
+          lastRun:
+            scenario === "stranded"
+              ? finished.lastRun
+              : {
+                  id: scenario === "mismatched" ? "other-run" : id,
+                  occurrence,
+                  startedAt,
+                  reportId,
+                  outcome: "running",
+                  summary: "Starting",
+                },
+        };
+        db.prepare("UPDATE queued_tasks SET payload=? WHERE workspace=? AND id=?").run(
+          JSON.stringify(stale),
+          workspace,
+          finished.id,
+        );
+      } finally {
+        db.close();
+      }
+      f.restart();
+      await f.service.tick();
+      const recovered = (await f.service.status()).queuedTasks![0]!;
+      if (scenario !== "mismatched") assert.deepEqual(recovered.lastRun, finished.lastRun);
+      else {
+        assert.equal(recovered.lastRun?.outcome, "interrupted");
+        assert.equal(recovered.lastRun?.messageId, undefined);
+        assert.equal(recovered.lastRun?.reportId, undefined);
+      }
+      assert.equal(recovered.state, "completed");
+      assert.equal(f.calls, 1);
+      assert.equal(workspaceData((await f.store.load())!.state).secretaryMessages.length, 1);
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test("an older schedule cancelled today remains among the latest 20 closed reviews", async () => {
+  const f = await fixture();
+  try {
+    await f.service.enqueue({ id: "old", request, timing: repeat });
+    for (let i = 0; i < 20; i++) {
+      const id = "new-" + i;
+      await f.service.enqueue({ id, request, timing: repeat });
+      await f.service.changeQueuedTask({ id, revision: 0, action: "cancel" });
+    }
+    f.setNow("2026-11-04T04:00:00Z");
+    await f.service.changeQueuedTask({ id: "old", revision: 0, action: "cancel" });
+    const jobs = (await f.service.status()).queuedTasks!;
+    assert.equal(jobs.length, 20);
+    assert.equal(jobs[0]!.id, "old");
+    assert.equal(f.calls, 0);
+  } finally {
+    await f.close();
+  }
+});
+
+test("one-time execution and retry use the submitted review zone across midnight UTC", async () => {
+  const f = await fixture();
+  try {
+    const at = "2026-11-04T04:00:00.000Z";
+    const timing = { kind: "once", at, timeZone: "America/Chicago" };
+    const submission = { id: "local", request, timing };
+    await f.service.enqueue(submission);
+    await f.service.tick();
+    assert.equal(f.calls, 0);
+    f.restart();
+    await assert.rejects(
+      f.service.enqueue({ ...submission, timing: { ...timing, timeZone: "UTC" } }),
+      /already used/,
+    );
+    f.setNow(at);
+    await f.service.tick();
+    await f.service.enqueue(submission);
+    await f.service.tick();
+    assert.equal(f.calls, 1);
+    assert.deepEqual(f.contexts[0]!.scheduledReview, {
+      asOf: at,
+      occurrence: "once",
+      timeZone: "America/Chicago",
+      localDate: "2026-11-03",
+    });
   } finally {
     await f.close();
   }

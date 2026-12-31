@@ -12,7 +12,7 @@ import {
 import { SecretaryDraftFeedback } from "./secretary-draft-feedback.js";
 import { SecretaryScope } from "./secretary-scope.js";
 import { SecretaryDelivery } from "./secretary-delivery.js";
-import { SecretaryQueue } from "./secretary-queue.js";
+import { SecretaryQueue, timingLabel } from "./secretary-queue.js";
 import {
   validateSecretaryQueuedRequest,
   type SecretaryTaskTiming,
@@ -287,7 +287,7 @@ export function SecretaryTasks({
   }
   const composer = useRef<HTMLElement>(null);
   const reportPanel = useRef<HTMLElement>(null);
-  const awaitingReport = useRef<Set<string> | undefined>(undefined);
+  const [submittedRequestId, setSubmittedRequestId] = useState<string>();
   const reports = status?.instructionReports ?? emptyReports;
   const messagesById = useMemo(
     () => new Map(workspaceData(state).secretaryMessages.map((m) => [m.id, m])),
@@ -299,22 +299,20 @@ export function SecretaryTasks({
   );
   const visibleReports = reportFilter === "attention" ? attentionReports : reports;
   useEffect(() => {
-    const previous = awaitingReport.current;
-    const newest = previous && reports.find((report) => !previous.has(report.id));
+    if (!submittedRequestId) return;
+    const submitted = reports.find((report) => report.request.requestId === submittedRequestId);
     const panel = reportPanel.current;
-    if (!newest || !panel) return;
-    setReportFilter("all");
-    onView("reports");
+    if (!submitted || !panel) return;
+    setSubmittedRequestId(undefined);
     requestAnimationFrame(() => {
       const detail = [
         ...panel.querySelectorAll<HTMLDetailsElement>("details[data-task-report]"),
-      ].find((node) => node.dataset.taskReport === newest.id);
+      ].find((node) => node.dataset.taskReport === submitted.id);
       if (detail) detail.open = true;
       detail?.scrollIntoView({ block: "start" });
       detail?.querySelector("summary")?.focus({ preventScroll: true });
     });
-    awaitingReport.current = undefined;
-  }, [reports, onView]);
+  }, [reports, submittedRequestId]);
   let conversationCount = 0,
     conversationError = "";
   if (request.replyTo && !request.entries) {
@@ -387,9 +385,6 @@ export function SecretaryTasks({
                 })))
               )
                 return;
-              awaitingReport.current = timing
-                ? undefined
-                : new Set(reports.map((report) => report.id));
               const started = await action(
                 timing ? "queue" : "instructions",
                 timing ? { id: requestId, request, timing } : { ...request, requestId },
@@ -397,12 +392,13 @@ export function SecretaryTasks({
                   ? "Review saved. Manage it in Queue & scheduled reviews under Task reports."
                   : "Task submitted. Follow its progress in Task reports.",
               );
-              if (!started) awaitingReport.current = undefined;
-              else {
+              if (started) {
+                setReportFilter("all");
+                setSubmittedRequestId(timing ? undefined : requestId);
+                onView("reports");
                 await draft.update((current) =>
                   current.request === request ? { ...current, submitted: true } : current,
                 );
-                if (timing) onView("reports");
               }
             } finally {
               submittingRef.current = false;
@@ -862,11 +858,10 @@ export function SecretaryTasks({
                 </p>
               )}
               {deliveryError && <p role="alert">{deliveryError}</p>}
-              {draft.value.submittedTiming?.kind === "once" && (
+              {draft.value.submittedTiming && draft.value.submittedTiming.kind !== "repeat" && (
                 <p className="quiet">
-                  Saved one-time submission:{" "}
-                  {new Date(draft.value.submittedTiming.at).toLocaleString()}. An unchanged retry
-                  keeps this exact time; editing the task or delivery creates a new submission.
+                  Saved delivery · {timingLabel(draft.value.submittedTiming)}. An unchanged retry
+                  keeps this schedule. Editing the task or delivery creates a new submission.
                 </p>
               )}
               <button

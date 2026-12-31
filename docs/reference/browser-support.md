@@ -157,11 +157,11 @@ bank payments or real providers. Keep screenshots and logs private.
 | `execution` | Batch review and cancellation, uncertain responses, paychecks, receipts, statement matches, skipped rows, reopening, reconciliation and source-backed corrections |
 | `expanded-preparations` | Returns, owner funding and withdrawals, recurring edits, twelve-item messages, concurrent changes, failed and lost saves, stable IDs and current results |
 | `preparations` | Transfer and recurring forms, exact links, done messages, history, explicit saves, retry, duplicate prevention and unavailable targets |
-| `queue` | Busy queue, retry, pause and resume, monthly restoration, month-end clamping, one run per local day, cancellation, one-time dates and results |
+| `queue` | Busy queue, retry, pause and resume, monthly restoration, month-end clamping, one run per local day, cancellation, one-time dates across UTC midnight, skipped local times, running controls and results |
 | `references` | Keyboard and history navigation to transactions, inbox items and tools, full mixed-book amounts, voided, archived and unavailable sources, literal titles and messages without links |
 | `scope` | Inclusive dates, exact record selection and inspection, empty previews, concurrent edits, restoration, lost responses and follow-up permissions with permanent deletion left unchecked |
 | `settlements` | Repayment proposals, edited saves, lost responses, stale forms, voided results, invoice allocation, navigation and missing targets |
-| `tasks` | Standalone expense and income tasks, grants, submission retry, persistent messages, structured answers in follow-ups, manual tools, status failures and reopening |
+| `tasks` | Standalone expense and income tasks, grants, report focus after reload and lost-response retry, persistent messages, structured answers in follow-ups, manual tools, status failures and reopening |
 | `work` | Grouped conversations, history search, pending forms, status batches, partial retry, separate answers, restored drafts and follow-up without execution |
 
 In **browser-only** mode the same scenarios exercise legacy links using portable

@@ -1,10 +1,16 @@
-import type { SecretaryQueuedTask, SecretaryTaskTiming } from "../shared/secretary-queue.js";
+import {
+  oneTimeReviewRunning,
+  type SecretaryQueuedTask,
+  type SecretaryTaskTiming,
+} from "../shared/secretary-queue.js";
 import { RouteLink } from "./route-link.js";
 import { useSecretary } from "./secretary-context.js";
 
-function timingLabel(timing: SecretaryTaskTiming) {
-  if (timing.kind === "available") return "Once, when available";
-  if (timing.kind === "once") return `Once, ${new Date(timing.at).toLocaleString()}`;
+export function timingLabel(timing: SecretaryTaskTiming) {
+  const timeZone = timing.timeZone ?? "UTC";
+  if (timing.kind === "available") return `Once, when available · ${timeZone}`;
+  if (timing.kind === "once")
+    return `Once, ${new Date(timing.at).toLocaleString(undefined, { timeZone })} · ${timeZone}`;
   const day =
     timing.frequency === "weekly"
       ? ` on ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][timing.day]}`
@@ -101,25 +107,31 @@ export function SecretaryQueue() {
                   )}
                 </div>
               )}
-              {["active", "paused"].includes(job.state) && (
-                <div className="button-row">
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => void change(job, job.state === "paused" ? "resume" : "pause")}
-                  >
-                    {job.state === "paused" ? "Resume review" : "Pause review"}
-                  </button>
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() => void change(job, "cancel")}
-                  >
-                    Cancel review
-                  </button>
-                </div>
+              {oneTimeReviewRunning(job) ? (
+                <p className="quiet">
+                  This one-time review has started and will finish automatically.
+                </p>
+              ) : (
+                ["active", "paused"].includes(job.state) && (
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => void change(job, job.state === "paused" ? "resume" : "pause")}
+                    >
+                      {job.state === "paused" ? "Resume review" : "Pause review"}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => void change(job, "cancel")}
+                    >
+                      Cancel review
+                    </button>
+                  </div>
+                )
               )}
             </details>
           ))}

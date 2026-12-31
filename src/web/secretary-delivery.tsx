@@ -57,13 +57,13 @@ export function SecretaryDelivery({
       {value?.mode === "available" && (
         <p className="quiet">
           Runs once when the Secretary and host agent are free, including while your browser is
-          closed.
+          closed. Relative dates use {Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}.
         </p>
       )}
       {value?.mode === "once" && (
         <Field
           label="Review date and time"
-          hint={`Uses this browser's time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}. A missed one-time review runs when the service becomes available.`}
+          hint={`Uses ${Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"} for scheduling and relative dates. If the clock repeats, the earlier time applies. Missed reviews run when the service becomes available.`}
         >
           <input
             type="datetime-local"

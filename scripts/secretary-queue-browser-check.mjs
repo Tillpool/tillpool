@@ -27,6 +27,7 @@ const store = new SQLiteStore(join(dir, "ledger.sqlite"));
 await store.create(setup);
 let now = new Date("2026-11-03T15:00:00Z"),
   calls = 0,
+  lastReview,
   gate,
   release;
 const analysis = {
@@ -37,6 +38,7 @@ const analysis = {
   }),
   processInstruction: async (request, context) => {
     calls++;
+    lastReview = context.scheduledReview;
     assert.equal(request.allowVoid, false);
     assert.equal(request.allowTrash, false);
     assert.equal(context.transactions.length, 1);
@@ -164,7 +166,7 @@ try {
     const browser = await type.launch({ headless: true });
     console.log(`${engine} ${browser.version()}`);
     try {
-      const context = await browser.newContext({ timezoneId: "UTC" });
+      const context = await browser.newContext({ timezoneId: "America/Chicago" });
       await context.request.post(base + "/api/login", {
         headers: { Origin: base, "X-Tillpool-Request": "1" },
         data: { key: "synthetic-queue-key" },
@@ -210,6 +212,7 @@ try {
       await page.getByRole("button", { name: "Queue review", exact: true }).click();
       await page.getByRole("alert").filter({ hasText: "Synthetic lost queue response" }).waitFor();
       assert.equal((await secretary.status()).queuedTasks.length, 1);
+      assert.deepEqual(lost.timing, { kind: "available", timeZone: "America/Chicago" });
       await page.unroute("**/api/secretary/queue");
       await page.reload();
       await composer(page);
@@ -251,6 +254,7 @@ try {
       await waitManual();
       await secretary.tick();
       assert.equal(calls, 2);
+      assert.equal(lastReview.timeZone, "America/Chicago");
       await item.locator(":scope > summary").filter({ hasText: "Finished" }).waitFor();
       await openJob(item);
       await item.getByRole("link", { name: "Open review message", exact: true }).click();
@@ -325,7 +329,14 @@ try {
       await composer(page);
       await delivery(page);
       assert.equal(await page.getByLabel("Review date and time", { exact: true }).inputValue(), "");
-      await page.getByLabel("Review date and time", { exact: true }).fill("2027-02-01T10:00");
+      await page.getByLabel("Review date and time", { exact: true }).fill("2027-03-14T02:30");
+      await page.getByRole("button", { name: "Schedule review", exact: true }).click();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "does not exist in America/Chicago" })
+        .waitFor();
+      assert.equal((await secretary.status()).queuedTasks.length, 2);
+      await page.getByLabel("Review date and time", { exact: true }).fill("2027-02-01T22:00");
       await shot(page, `${engine}-service-one-time-delivery`);
       await page.getByRole("button", { name: "Schedule review", exact: true }).click();
       await page
@@ -333,11 +344,37 @@ try {
           exact: true,
         })
         .waitFor();
-      now = new Date("2027-02-01T09:59:59Z");
+      now = new Date("2027-02-02T03:59:59Z");
       await secretary.tick();
       assert.equal(calls, 4);
-      now = new Date("2027-02-01T10:00:00Z");
-      await secretary.tick();
+      now = new Date("2027-02-02T04:00:00Z");
+      gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const running = secretary.tick();
+      const onceJob = queued(page, "One-time synthetic review");
+      try {
+        await onceJob.locator(":scope > summary").filter({ hasText: "Working" }).waitFor();
+        await openJob(onceJob);
+        await onceJob.getByText(/will finish automatically/).waitFor();
+        await onceJob.getByText(/Once, .*America\/Chicago/).waitFor();
+        assert.equal(
+          await onceJob.getByRole("button", { name: /Pause review|Cancel review/ }).count(),
+          0,
+        );
+        assert.deepEqual(lastReview, {
+          asOf: now.toISOString(),
+          localDate: "2027-02-01",
+          timeZone: "America/Chicago",
+          occurrence: "once",
+        });
+        await shot(page, `${engine}-service-one-time-running`);
+      } finally {
+        release();
+        gate = undefined;
+        await running;
+      }
+      await onceJob.locator(":scope > summary").filter({ hasText: "Finished" }).waitFor();
       await secretary.tick();
       assert.equal(calls, 5);
       const final = (await store.load()).state;
@@ -357,7 +394,7 @@ try {
         messageId: message.id,
       });
       console.log(
-        `${engine}: busy queue/lost-response retry, pause failure/retry/resume, monthly draft/reload/clamp/once-per-day/cancel, result navigation and service feedback at 1280/320 passed`,
+        `${engine}: busy queue/lost-response retry, pause failure/retry/resume, monthly draft/reload/clamp/once-per-day/cancel, daylight-saving gap, local date and running one-time controls, result navigation and service feedback at 1280/320 passed`,
       );
     } finally {
       release?.();

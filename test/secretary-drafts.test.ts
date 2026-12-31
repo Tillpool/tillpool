@@ -74,6 +74,22 @@ test("review delivery drafts preserve unfinished fields while dispatch requires 
     submitted,
     "A lost-response retry retains its original absolute time across a browser time-zone change.",
   );
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = "America/Chicago";
+    assert.throws(
+      () => secretaryDeliveryTiming({ ...submitted.delivery, at: "2027-03-14T02:30" }),
+      /does not exist/,
+    );
+    assert.deepEqual(secretaryDeliveryTiming({ ...submitted.delivery, at: "2026-11-01T01:30" }), {
+      kind: "once",
+      at: "2026-11-01T06:30:00.000Z",
+      timeZone: "America/Chicago",
+    });
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
   assert.throws(() => secretaryDeliveryTiming({ ...ready, frequency: "weekly", day: "" }));
   assert.throws(() => secretaryDeliveryTiming({ ...ready, mode: "once", at: "2026-02-30T09:00" }));
   assert.throws(() =>

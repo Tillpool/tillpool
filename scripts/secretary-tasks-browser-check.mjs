@@ -273,6 +273,14 @@ try {
       await submit.click();
       await page.getByText("Synthetic lost response", { exact: true }).waitFor();
       await waitTask();
+      const original = (await secretary.status()).instructionReports[0];
+      assert.equal(original.request.requestId, requests[0].requestId);
+      await page.reload();
+      await page.getByRole("button", { name: "Give a task", exact: true }).click();
+      await composer.locator('[data-draft-ready="true"]').waitFor();
+      await page
+        .locator(`details[data-task-report="${original.id}"]`)
+        .waitFor({ state: "attached" });
       await page.route(
         "**/api/secretary/instructions",
         async (route) => {
@@ -291,10 +299,9 @@ try {
       assert.equal(filed.householdTransactions.length, 2);
       assert.equal(accountBalance(filed, "household.bank"), 108791n);
       assert.equal(workspaceData(filed).inbox.length, 1);
-      await page.getByRole("button", { name: /Task reports \(/ }).click();
-      const taskReport = page.locator("details[data-task-report]").first();
-      if ((await taskReport.getAttribute("open")) === null)
-        await taskReport.locator(":scope > summary").click();
+      await page
+        .locator(`details[data-task-report="${original.id}"][open] > summary:focus`)
+        .waitFor();
       await page.getByRole("button", { name: "Open transaction list", exact: true }).waitFor();
       await shot(page, engine + "-service-entry-report");
       const nav = page.getByRole("navigation", { name: "Inbox workspace", exact: true });

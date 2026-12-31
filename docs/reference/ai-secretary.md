@@ -430,33 +430,44 @@ start a separate task before making one repeat.
 Book, text, date and selected-ID limits remain attached to the review. The preview
 checks current records when saving; execution refreshes records within those bounds.
 An oversized or unavailable context fails explicitly and attempts to save an
-attention message. Scheduled reviews receive their actual execution time and
-review time zone for interpreting relative periods. State the intended period
-explicitly when it could be ambiguous.
+attention message. Scheduled reviews receive the actual start time, local date and
+review time zone. For example, a review that starts at 10 pm in Chicago uses the
+Chicago date for “today” even when UTC has already advanced to tomorrow. Specify
+exact dates when the intended period could be ambiguous.
 
 Manage **Queue & scheduled reviews** in **Task reports**. It shows every active or
-paused review and the latest 20 finished/cancelled reviews, with the last result
-and a link to its saved message. **Pause review**, **Resume review** and **Cancel
-review** use revision checks. Current work finishes after pause or cancellation;
-future occurrences stop. Global **Pause processing** and disabling the Secretary
-also stop new queued admissions. Queued reviews run independently of the inbox
-schedule and its session time allowance. Keep at most 50 active/paused reviews.
+paused review, followed by the 20 most recently finished or cancelled reviews.
+Each result links to its message when available. You can pause, resume or cancel
+a one-time review until it starts. Once it starts, it runs to completion. For
+a repeating review, pausing or cancelling during a run stops future occurrences
+and lets the current review finish. The service checks for changes from other tabs
+before applying these controls. Global **Pause processing** and disabling the
+Secretary also stop new queued admissions. Queued reviews run independently
+of the inbox schedule and its session time allowance. Keep at most 50 active
+or paused reviews.
 
-One-time dates use the browser's time zone when submitted. The exact absolute time
-and submission identity save before dispatch, so a lost-response retry survives
-reload or a time-zone change. Editing instructions, scope, permissions or delivery
-creates a new identity. Repeating schedules use their explicit IANA time zone;
-monthly days beyond a month's end clamp to its last day. A repeated daylight-saving
-hour runs once; a skipped time runs after the clock advances. Missed repeating
-days are skipped, while overdue one-time work runs when available. If today's
-repeating time has already passed, an eligible review may start as soon as saved.
+One-time reviews, including **When the Secretary is available**, use the browser's
+time zone at submission. If a clock change skips the chosen time, select another
+time. A repeated time uses its first occurrence. The saved submission keeps its
+zone, exact scheduled instant and identity across reloads and retries, even if
+the browser changes zones. Older submissions without a saved zone retain their
+original instant and use UTC for relative dates. Editing instructions, scope,
+permissions or delivery creates a new submission.
 
-The service retains queued reviews across restart. An interrupted occurrence is
-marked for inspection rather than replayed automatically. Repeating schedules
-can continue on their next eligible day. Queue settings, retry receipts and runtime
-history remain on that service and outside ledger/recovery exports. Saved result
-messages, including their queued-review origin, travel with the workspace. A
-restored replacement workspace does not admit a previous slot's queued work.
+Repeating schedules use their explicit IANA time zone. Monthly days beyond the
+end of a month fall on its last day. A repeated daylight-saving hour runs once.
+A skipped time runs after the clock advances. Missed repeating days are skipped,
+while overdue one-time work runs when available. If today's repeating time has
+already passed, an eligible review may start as soon as saved.
+
+After a restart, the queue recovers a saved report and message link for the
+matching run. If the run was interrupted without a result, inspect its status
+before starting another review. The service never replays the occurrence.
+Repeating schedules can continue on their next eligible day. Queue settings,
+retry receipts and runtime history remain on that service and outside ledger
+and recovery exports. Saved result messages, including their queued-review
+origin, travel with the workspace. A restored replacement workspace does not
+admit a previous slot's queued work.
 
 ### Process the inbox
 
@@ -606,10 +617,11 @@ deletion if it was disabled in the original task.
 
 In manual mode, requests remain in the report. **Review follow-up permissions**
 fills a linked task for user review and a separate start action. The server checks
-that its parent belongs to the same household and its instructions/book/text scope
-are unchanged. New reports retain their admitted target IDs, so a user-started
-follow-up takes a fresh snapshot of those same targets, including retained Trash
-evidence, without admitting later matches. Older reports without saved target IDs
+that the parent is a review in the same household and that the conversation,
+instructions, book, text filter, dates and selected records are unchanged.
+New reports retain their admitted target IDs. A user-started follow-up takes a
+fresh snapshot of those same targets, including retained Trash evidence, without
+admitting later matches. Older reports without saved target IDs
 keep their original filter-based behavior. Start a new task to admit new records.
 Linked follow-ups also retain a compact history of prior results, including
 earlier links in the chain. Completed actions are never repeated, even if the
@@ -679,8 +691,9 @@ reversed before their sources. This order does not bypass unselected dependencie
 reconciliation or source-evidence checks; blocked actions remain in the report.
 New financial action labels retain their record type, description, date and exact
 amount so a refund can be distinguished from its original purchase in the audit.
-Starting a task opens its newest report for progress and
-results; failed starts retain the draft. Tasks with blocked actions are headed
+Starting an immediate task opens its report for progress and results. An unchanged
+retry after a lost response opens that same report if it is still retained, even
+after a reload. Failed starts retain the draft. Tasks with blocked actions are headed
 **Needs review**, even when the agent finished normally; the individual reasons
 explain what was left unchanged. Automatic reports also retain generation
 and per-run approval models, requested access, actual grants, reviewer decisions

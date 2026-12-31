@@ -66,6 +66,7 @@ import {
   defaultSecretarySettings,
   validateSecretarySettings,
   secretaryWindow,
+  secretaryClock,
   intakeDraft,
   draftScope,
   completeSecretaryDraft,
@@ -97,6 +98,7 @@ import {
 import { estimateSecretaryDuration } from "./secretary-timing.js";
 import {
   secretaryQueueOccurrence,
+  oneTimeReviewRunning,
   validateSecretaryQueueSubmission,
   type SecretaryQueuedTask,
 } from "../shared/secretary-queue.js";
@@ -176,23 +178,16 @@ export class SecretaryService {
       "SELECT payload FROM instruction_reports WHERE workspace=? ORDER BY rowid DESC LIMIT 20",
     );
     this.stmtQueuedTasks = this.db.prepare(
-      "SELECT payload FROM queued_tasks WHERE workspace=? AND (json_extract(payload,'$.state') IN ('active','paused') OR id IN (SELECT id FROM queued_tasks WHERE workspace=? AND json_extract(payload,'$.state') IN ('cancelled','completed') ORDER BY rowid DESC LIMIT 20)) ORDER BY rowid DESC",
+      `SELECT payload FROM queued_tasks WHERE workspace=? AND (
+        json_extract(payload,'$.state') IN ('active','paused') OR id IN (
+          SELECT id FROM queued_tasks WHERE workspace=?
+          AND json_extract(payload,'$.state') IN ('cancelled','completed')
+          ORDER BY json_extract(payload,'$.updatedAt') DESC, rowid DESC LIMIT 20
+        ))
+        ORDER BY json_extract(payload,'$.state') IN ('active','paused') DESC,
+          CASE WHEN json_extract(payload,'$.state') IN ('cancelled','completed')
+            THEN json_extract(payload,'$.updatedAt') END DESC, rowid DESC`,
     );
-    for (const row of this.db
-      .prepare(
-        "SELECT workspace,id,payload FROM queued_tasks WHERE json_extract(payload,'$.lastRun.outcome')='running'",
-      )
-      .all() as { workspace: string; id: string; payload: string }[]) {
-      const job = JSON.parse(row.payload) as SecretaryQueuedTask;
-      job.lastRun!.outcome = "interrupted";
-      job.lastRun!.finishedAt = this.clock().toISOString();
-      job.lastRun!.summary =
-        "Service restarted during this review. Inspect its report before starting another task.";
-      if (job.timing.kind !== "repeat" && job.state === "active") job.state = "completed";
-      job.revision++;
-      job.updatedAt = this.clock().toISOString();
-      this.saveQueuedTask(row.workspace, job);
-    }
     for (const row of this.db
       .prepare(
         "SELECT id,payload FROM instruction_reports WHERE json_extract(payload,'$.outcome')='running'",
@@ -210,6 +205,25 @@ export class SecretaryService {
       this.db
         .prepare("UPDATE instruction_reports SET payload=? WHERE id=?")
         .run(JSON.stringify(report), row.id);
+    }
+    // A report may have finished just before shutdown, before its queue row was updated.
+    // Older versions also left one-time jobs paused after the only run had finished.
+    for (const row of this.db
+      .prepare(
+        `SELECT workspace,payload FROM queued_tasks WHERE json_extract(payload,'$.lastRun.outcome')='running'
+        OR (json_type(payload,'$.lastRun')='object' AND json_extract(payload,'$.timing.kind') <> 'repeat'
+            AND json_extract(payload,'$.state') IN ('active','paused'))`,
+      )
+      .all() as { workspace: string; payload: string }[]) {
+      const job = JSON.parse(row.payload) as SecretaryQueuedTask;
+      const run = job.lastRun!;
+      const saved =
+        run.outcome === "running" && run.reportId
+          ? (this.db
+              .prepare("SELECT payload FROM instruction_reports WHERE workspace=? AND id=?")
+              .get(row.workspace, run.reportId) as { payload: string } | undefined)
+          : undefined;
+      this.finishQueuedTask(row.workspace, job, saved ? JSON.parse(saved.payload) : undefined);
     }
     for (const row of this.db
       .prepare("SELECT id,payload FROM reports WHERE json_extract(payload,'$.outcome')='running'")
@@ -460,25 +474,83 @@ export class SecretaryService {
       v.action === "resume" ? job.state === "paused" : ["active", "paused"].includes(job.state),
       "This review is already finished or cancelled.",
     );
+    check(
+      !oneTimeReviewRunning(job),
+      "This one-time review has already started and will finish automatically.",
+    );
     job.state = v.action === "pause" ? "paused" : v.action === "resume" ? "active" : "cancelled";
     job.updatedAt = this.clock().toISOString();
     job.revision++;
     this.saveQueuedTask(w.slotId, job);
     return this.status();
   }
-  private async processQueuedTask(w: Workspace, job: SecretaryQueuedTask, occurrence: string) {
+  private finishQueuedTask(
+    workspace: string,
+    job: SecretaryQueuedTask,
+    report?: SecretaryTaskReport,
+  ) {
+    const run = job.lastRun!;
+    const now = this.clock().toISOString();
+    if (run.outcome === "running") {
+      if (
+        report &&
+        report.outcome !== "running" &&
+        report.queuedTaskId === job.id &&
+        report.request.requestId === run.id &&
+        (!run.reportId || report.id === run.reportId)
+      ) {
+        job.lastRun = {
+          ...run,
+          outcome: report.outcome,
+          finishedAt: report.finishedAt ?? now,
+          summary: report.summary,
+          reportId: report.id,
+          messageId: report.messageId,
+          feedbackError: report.feedbackError,
+        };
+      } else {
+        job.lastRun = {
+          id: run.id,
+          occurrence: run.occurrence,
+          startedAt: run.startedAt,
+          outcome: "interrupted",
+          finishedAt: now,
+          summary:
+            "Review interrupted without a matching result. Check task reports before starting another review.",
+        };
+      }
+    }
+    if (job.timing.kind !== "repeat" && job.state !== "cancelled") job.state = "completed";
+    job.revision++;
+    job.updatedAt = now;
+    this.saveQueuedTask(workspace, job);
+  }
+  private async processQueuedTask(
+    w: Workspace,
+    job: SecretaryQueuedTask,
+    occurrence: string,
+    now: Date,
+  ) {
     const request = { ...job.request, requestId: randomUUID() };
     delete request.previewRevision;
     job.lastRun = {
       id: request.requestId,
       occurrence,
-      startedAt: this.clock().toISOString(),
+      startedAt: now.toISOString(),
       outcome: "running",
       summary: "Starting your queued review.",
     };
     job.revision++;
-    job.updatedAt = this.clock().toISOString();
+    job.updatedAt = now.toISOString();
     this.saveQueuedTask(w.slotId, job);
+    const beginReview = (context: SecretaryTaskContext) => {
+      const report = this.beginInstruction(w, request, context);
+      report.queuedTaskId = job.id;
+      this.saveInstructionReport(w.slotId, report);
+      job.lastRun!.reportId = report.id;
+      this.saveQueuedTask(w.slotId, job);
+      return report;
+    };
     let report: SecretaryTaskReport | undefined;
     try {
       check(
@@ -490,28 +562,25 @@ export class SecretaryService {
         "Enable a host agent in Document analysis settings first.",
       );
       const context = secretaryTaskContext(w.state, request);
+      const timeZone = job.timing.timeZone ?? "UTC";
       context.scheduledReview = {
-        asOf: this.clock().toISOString(),
-        timeZone: job.timing.kind === "repeat" ? job.timing.timeZone : "UTC",
+        asOf: now.toISOString(),
+        timeZone,
+        localDate: secretaryClock(now, timeZone).date,
         occurrence,
       };
       checkSecretaryTaskSize(context);
-      report = this.beginInstruction(w, request, context);
-      report.queuedTaskId = job.id;
-      this.saveInstructionReport(w.slotId, report);
-      job.lastRun.reportId = report.id;
-      this.saveQueuedTask(w.slotId, job);
+      report = beginReview(context);
       this.activeTask = { workspace: w.slotId, id: report.id };
       await this.processInstruction(w, context, report);
     } catch (error) {
       if (!this.closed) {
-        report ??= this.beginInstruction(w, request, {
+        report ??= beginReview({
           inbox: [],
           transactions: [],
           media: [],
           books: [],
         });
-        report.queuedTaskId = job.id;
         report.outcome = "failed";
         report.finishedAt = this.clock().toISOString();
         report.summary = error instanceof Error ? error.message : "Queued review could not start.";
@@ -540,25 +609,8 @@ export class SecretaryService {
     } finally {
       this.activeTask = undefined;
       if (!this.closed) {
-        const current = this.queuedTask(w.slotId, job.id)!;
-        current.lastRun = {
-          ...job.lastRun,
-          outcome: report?.outcome === "running" ? "interrupted" : (report?.outcome ?? "failed"),
-          finishedAt: this.clock().toISOString(),
-          summary: report?.summary ?? "Review interrupted before a report was saved.",
-          ...(report
-            ? {
-                reportId: report.id,
-                messageId: report.messageId,
-                feedbackError: report.feedbackError,
-              }
-            : {}),
-        };
-        if (current.timing.kind !== "repeat" && current.state === "active")
-          current.state = "completed";
-        current.revision++;
-        current.updatedAt = this.clock().toISOString();
-        this.saveQueuedTask(w.slotId, current);
+        // A repeating schedule may have been paused or cancelled during the review.
+        this.finishQueuedTask(w.slotId, this.queuedTask(w.slotId, job.id)!, report);
       }
     }
   }
@@ -644,6 +696,8 @@ export class SecretaryService {
         check(
           parent.outcome !== "running" &&
             !parent.request.taxReview &&
+            !parent.request.entries &&
+            parent.request.replyTo === request.replyTo &&
             parent.request.instructions === request.instructions &&
             parent.request.bookId === request.bookId &&
             parent.request.matchText === request.matchText &&
@@ -1576,10 +1630,11 @@ export class SecretaryService {
         this.phaseWorkspace = w.slotId;
         const config = this.config(w.slotId);
         if (config.settings.enabled && !config.paused && !this.analysis.isBusy()) {
+          const now = this.clock();
           for (const job of this.queuedTasks(w.slotId).reverse()) {
-            const occurrence = secretaryQueueOccurrence(job, this.clock());
+            const occurrence = secretaryQueueOccurrence(job, now);
             if (occurrence) {
-              await this.processQueuedTask(w, job, occurrence);
+              await this.processQueuedTask(w, job, occurrence, now);
               return;
             }
           }

@@ -1,3 +1,4 @@
+import { secretaryClock } from "../shared/secretary.js";
 import { check, id, object, text, validDate } from "../shared/validation.js";
 import {
   validateSecretaryTaskTiming,
@@ -44,14 +45,22 @@ function parseSecretaryDelivery(value: unknown): SecretaryDeliveryDraft {
   return v as unknown as SecretaryDeliveryDraft;
 }
 export function secretaryDeliveryTiming(delivery: SecretaryDeliveryDraft): SecretaryTaskTiming {
-  if (delivery.mode === "available") return { kind: "available" };
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  if (delivery.mode === "available") return { kind: "available", timeZone };
   if (delivery.mode === "once") {
     validDate(delivery.at.slice(0, 10));
     check(
       /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(delivery.at),
       "Choose a date and time for this review.",
     );
-    return validateSecretaryTaskTiming({ kind: "once", at: new Date(delivery.at).toISOString() });
+    const at = new Date(delivery.at);
+    const local = secretaryClock(at, timeZone);
+    check(
+      local.date === delivery.at.slice(0, 10) &&
+        local.minutes === Number(delivery.at.slice(11, 13)) * 60 + Number(delivery.at.slice(14)),
+      `That local time does not exist in ${timeZone}. Choose another review time.`,
+    );
+    return validateSecretaryTaskTiming({ kind: "once", at: at.toISOString(), timeZone });
   }
   check(
     delivery.frequency === "daily" || /^\d{1,2}$/.test(delivery.day),

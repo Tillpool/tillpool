@@ -39,7 +39,7 @@ const controls = `data:text/javascript,${encodeURIComponent(`
     SecretaryInstructions = control("SecretaryInstructions"), SecretaryFilingPermissions = control("SecretaryFilingPermissions"), SecretaryMessages = control("SecretaryMessages"), InboxReplies = control("InboxReplies"),
     ReviewRulesPanel = control("ReviewRulesPanel"), SecretaryPanel = control("SecretaryPanel"),
     SecretaryPreparedItems = control("SecretaryPreparedItems"), SecretaryConversation = control("SecretaryConversation"), SecretaryReferences = control("SecretaryReferences"),
-    SecretaryTasks = control("SecretaryTasks"), SecretaryScope = control("SecretaryScope"), SecretaryDelivery = control("SecretaryDelivery"), SecretaryQueue = control("SecretaryQueue"), SecretaryRunControls = control("SecretaryRunControls"), SecretaryDraftFeedback = control("SecretaryDraftFeedback"),
+    SecretaryTasks = control("SecretaryTasks"), SecretaryScope = control("SecretaryScope"), SecretaryDelivery = control("SecretaryDelivery"), SecretaryRunControls = control("SecretaryRunControls"), SecretaryDraftFeedback = control("SecretaryDraftFeedback"),
     SecretarySchedule = control("SecretarySchedule"), SecretaryFeedback = control("SecretaryFeedback"),
     TaxReviewReport = control("TaxReviewReport"),
     RouteLink = control("RouteLink"), TaxSecretary = control("TaxSecretary"),
@@ -77,6 +77,7 @@ const componentSources = new Map([
   ["./portfolio-forms.js", "portfolio-forms.tsx"],
   ["./portfolio-ui.js", "portfolio-ui.tsx"],
   ["./record-version.js", "record-version.ts"],
+  ["./secretary-queue.js", "secretary-queue.tsx"],
   ["./use-secretary-draft.js", "use-secretary-draft.ts"],
 ]);
 async function uiModule(name: string): Promise<string> {
@@ -3731,7 +3732,10 @@ test("Secretary queues reviews while busy, clears financial grants and retains r
   h.r.refresh();
   assert.equal(h.submissions[0]!.path, "queue");
   const first = h.submissions[0]!.request;
-  assert.deepEqual(first.timing, { kind: "available" });
+  assert.deepEqual(first.timing, {
+    kind: "available",
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
   assert.equal(first.request.allowVoid, false);
   assert.equal(first.request.allowTrash, false);
   assert.equal(first.request.permissionMode, "manual");
@@ -3753,7 +3757,11 @@ test("Secretary queues reviews while busy, clears financial grants and retains r
     await one(h.r.tree, (e) => e.type === "form").props.onSubmit({ preventDefault() {} });
     h.r.refresh();
     const once = h.submissions[3]!.request;
-    assert.deepEqual(once.timing, { kind: "once", at: "2026-11-03T09:00:00.000Z" });
+    assert.deepEqual(once.timing, {
+      kind: "once",
+      at: "2026-11-03T09:00:00.000Z",
+      timeZone: "UTC",
+    });
     process.env.TZ = "America/Los_Angeles";
     await one(h.r.tree, (e) => e.type === "form").props.onSubmit({ preventDefault() {} });
     assert.deepEqual(

@@ -2716,22 +2716,21 @@
     },
     {
       "name": "glob",
-      "version": "14.0.9",
+      "version": "15.0.20",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "git@github.com:isaacs/node-glob.git"
       },
-      "integrity": "sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==",
+      "integrity": "sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ==",
       "lifecycleScripts": {
-        "prepare": "tshy && bash scripts/build.sh"
+        "prepare": "npm run build"
       },
-      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-23. Install scripts disabled.",
+      "maintenance": "Reviewed the exact npm artifact, source, license, Node 24 compatibility, dependencies and lifecycle hooks on 2026-12-30. Installation scripts remain disabled.",
       "dependencies": {
-        "minimatch": "^11.0.8",
-        "minipass": "^7.1.3",
-        "path-scurry": "^3.0.0"
+        "minimatch": "^11.0.31",
+        "path-scurry": "^4.1.8"
       }
     },
     {
@@ -3023,21 +3022,6 @@
       "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
     },
     {
-      "name": "lru-cache",
-      "version": "11.6.6",
-      "scope": "development",
-      "license": "BlueOak-1.0.0",
-      "source": {
-        "type": "git",
-        "url": "git+ssh://git@github.com/isaacs/node-lru-cache.git"
-      },
-      "integrity": "sha512-Heyr7jU6mBSH7OHibrSrq9YqnGbWmIoYpJgGwhht+5bKBRHK1yPNf/OFk+1MnWTewID1IoALBqctcte5zvu/Kw==",
-      "lifecycleScripts": {
-        "prepare": "tshy"
-      },
-      "maintenance": "Reviewed exact npm registry manifest, source, license, dependency edges, lifecycle scripts and locked integrity on 2026-12-23. Install scripts disabled."
-    },
-    {
       "name": "mimic-fn",
       "version": "2.1.0",
       "scope": "development",
@@ -3075,18 +3059,6 @@
         "@isaacs/nonrecursive-glob-match": "^1.1.14",
         "brace-expansion": "^5.1.6"
       }
-    },
-    {
-      "name": "minipass",
-      "version": "7.1.3",
-      "scope": "development",
-      "license": "BlueOak-1.0.0",
-      "source": "https://github.com/isaacs/minipass",
-      "integrity": "sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==",
-      "lifecycleScripts": {
-        "prepare": "tshy"
-      },
-      "maintenance": "Reviewed 2026-11-01 for pinned Electron 45.2.1 / Forge 8.0.1 desktop tooling: exact locked integrity, installed license and published source, dependency edges, Node 24 compatibility and lifecycle hooks inspected. Hooks remain disabled. Tooling is pruned from application packages; ZIP packaging and packaged integration validate the admitted graph."
     },
     {
       "name": "ms",
@@ -3235,18 +3207,18 @@
     },
     {
       "name": "path-scurry",
-      "version": "3.0.3",
+      "version": "4.1.8",
       "scope": "development",
       "license": "BlueOak-1.0.0",
       "source": {
         "type": "git",
         "url": "git+https://github.com/isaacs/path-scurry"
       },
-      "integrity": "sha512-Ie3c3F+7WJOUCr0r8V8uEunY5Sj4PGFDoBZvFw7JmHJs/+H5GZK+GsIM8tHMcZy7c27Zj+U1NOcVzqlC7tBJpg==",
+      "integrity": "sha512-Mv6fY5Eyc8PaF4BzBYbAWaTzpcF8nEzFF9O6hRVuiPI7TdJg5HYVtqgkilP8HbGAHpfHzI5jtlaB8GDKFMAr3Q==",
       "lifecycleScripts": {
-        "prepare": "tshy"
+        "prepare": "npm run build"
       },
-      "maintenance": "Reviewed 2026-11-29 against the exact registry artifact, installed manifest, license, dependency edges and installation hooks. Build tooling only. Lifecycle scripts disabled during installation."
+      "maintenance": "Reviewed the exact npm artifact, source, license, Node 24 compatibility, dependencies and lifecycle hooks on 2026-12-30. Installation scripts remain disabled."
     },
     {
       "name": "pe-library",
@@ -4380,6 +4352,24 @@
       "platform": "Linux x64",
       "verifiedRegistrySignatures": 176,
       "verifiedAttestations": 65
+    }
+  },
+  "desktopDependencyRefresh20261230": {
+    "date": "2026-12-30",
+    "node": "v24.24.0",
+    "scope": "Development only. Electron ASAR 4.3.4 uses the named glob function to collect package files. Its pinned override now selects glob 15.0.20 with path-scurry 4.1.8. Both use BlueOak-1.0.0 and declare a prepare script. The graph drops minipass and lru-cache. Production packages are unchanged.",
+    "advisories": [
+      "GHSA-ph72-6qx5-m2gq"
+    ],
+    "advisoryAudit": {
+      "command": "npm run audit:dependencies",
+      "vulnerabilities": 0
+    },
+    "signatureAudit": {
+      "command": "npm run audit:signatures",
+      "platform": "Linux x64",
+      "verifiedRegistrySignatures": 174,
+      "verifiedAttestations": 64
     }
   }
 }
